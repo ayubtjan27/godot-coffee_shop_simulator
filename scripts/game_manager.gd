@@ -8,12 +8,12 @@ signal customer_at_pickup(customer: Node3D)
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
 const STATION_POSITIONS := {
-	"cashier": Vector3(-3.1, 0, -1.9),
-	"espresso": Vector3(-0.65, 0, -1.75),
-	"milk": Vector3(0.65, 0, -1.75),
-	"syrup": Vector3(2.25, 0, -1.75),
-	"mixing": Vector3(3.65, 0, -1.75),
-	"pickup": Vector3(4.9, 0, -0.85),
+	"cashier": Vector3(-2.2, 0, -2.45),
+	"espresso": Vector3(-0.65, 0, -2.4),
+	"milk": Vector3(0.65, 0, -2.4),
+	"syrup": Vector3(2.25, 0, -2.4),
+	"mixing": Vector3(3.65, 0, -2.4),
+	"pickup": Vector3(5.15, 0, -2.4),
 }
 const STATION_LABELS := {
 	"cashier": "Kasir",
@@ -69,10 +69,10 @@ var mistakes := 0
 var active_customer: Node3D
 var queued_customers: Array[Node3D] = []
 var pickup_orders: Array[Dictionary] = []
-var cashier_position := Vector3(0, 0, 1.8)
+var cashier_position := Vector3(-2.2, 0, 0.45)
 var seat_position := Vector3(3.2, 0, 2.4)
 var exit_position := Vector3(0, 0, 4.2)
-var pickup_position := Vector3(5.15, 0, 1.65)
+var pickup_position := Vector3(5.15, 0, 0.45)
 var api_player_id := 0
 var _profile_loaded := false
 var _save_in_flight := false
@@ -176,7 +176,7 @@ func register_customer(customer: Node3D) -> void:
 	else:
 		queued_customers.append(customer)
 		var queue_index := queued_customers.size() - 1
-		var queue_position := cashier_position + Vector3(0.8, 0, 1.0 + queue_index * 0.9)
+		var queue_position := cashier_position + Vector3(0.95, 0, 0.85 + queue_index * 0.9)
 		customer.call("assign_order", customer_order, queue_position, "queue")
 		_reposition_queue()
 	order_changed.emit()
@@ -429,7 +429,7 @@ func _reposition_queue() -> void:
 	for index in range(queued_customers.size()):
 		var customer := queued_customers[index]
 		if is_instance_valid(customer):
-			var queue_position := cashier_position + Vector3(0.8, 0, 1.0 + index * 0.9)
+			var queue_position := cashier_position + Vector3(0.95, 0, 0.85 + index * 0.9)
 			customer.call("move_to", queue_position, "queue")
 
 

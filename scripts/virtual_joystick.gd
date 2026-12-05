@@ -19,32 +19,33 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed and _pointer == -1:
 			_pointer = event.index
-			_origin = _to_local_position(event.position)
-			_update_knob(event.position)
+			_origin = event.position
+			_update_knob(_origin)
+			accept_event()
 		elif not event.pressed and event.index == _pointer:
 			_release()
+			accept_event()
 	elif event is InputEventScreenDrag and event.index == _pointer:
 		_update_knob(event.position)
+		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and _pointer == -1:
 			_pointer = 0
-			_origin = _to_local_position(event.position)
+			_origin = event.position
 			_update_knob(event.position)
+			accept_event()
 		elif not event.pressed and _pointer == 0:
 			_release()
+			accept_event()
 	elif event is InputEventMouseMotion and _pointer == 0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		_update_knob(event.position)
+		accept_event()
 
 
-func _update_knob(position: Vector2) -> void:
-	var local_position := _to_local_position(position)
+func _update_knob(local_position: Vector2) -> void:
 	_knob = (local_position - _origin).limit_length(_travel)
 	input_changed.emit(Vector2(_knob.x / _travel, _knob.y / _travel))
 	queue_redraw()
-
-
-func _to_local_position(position: Vector2) -> Vector2:
-	return get_global_transform_with_canvas().affine_inverse() * position
 
 
 func _release() -> void:

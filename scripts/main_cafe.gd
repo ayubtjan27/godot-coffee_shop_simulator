@@ -74,16 +74,16 @@ func _build_navigation() -> void:
 	region.navigation_mesh = navigation_mesh
 	add_child(region)
 
-	GameManager.cashier_position = Vector3(-3.1, 0, 1.55)
+	GameManager.cashier_position = Vector3(-2.2, 0, 0.45)
 	GameManager.seat_position = Vector3(3.6, 0, 2.3)
 	GameManager.exit_position = Vector3(0, 0, 4.1)
-	GameManager.pickup_position = Vector3(5.15, 0, 1.65)
+	GameManager.pickup_position = Vector3(5.15, 0, 0.45)
 
 
 func _spawn_barista() -> void:
 	_barista = BARISTA_SCENE.instantiate()
 	_barista.name = "PlayerBarista"
-	_barista.position = Vector3(-3.1, 0, -2.1)
+	_barista.position = Vector3(-2.2, 0, -2.65)
 	add_child(_barista)
 
 

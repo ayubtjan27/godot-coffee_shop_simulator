@@ -44,12 +44,12 @@ func assign_order(next_order: Dictionary, target: Vector3, next_state: String = 
 	customer_name = str(order.get("customer_name", "Guest"))
 	var bubble := Label3D.new()
 	bubble.name = "OrderBubble"
-	bubble.position = Vector3(0, 2.45, 0)
+	bubble.position = Vector3(0, 2.25, 0)
 	bubble.text = "%s\n%s" % [customer_name, order.get("drink", "Coffee")]
-	bubble.font_size = 30
-	bubble.pixel_size = 0.006
+	bubble.font_size = 18
+	bubble.pixel_size = 0.002
 	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	bubble.no_depth_test = true
+	bubble.no_depth_test = false
 	add_child(bubble)
 	move_to(target, next_state)
 

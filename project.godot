@@ -17,7 +17,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="Coffee Shop Simulator"
 run/main_scene="res://scenes/main_cafe.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/version_code=0
+config/version_code=1796452625
 
 [autoload]
 
