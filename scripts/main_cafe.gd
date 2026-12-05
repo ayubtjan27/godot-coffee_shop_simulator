@@ -46,7 +46,7 @@ func _build_lighting() -> void:
 	sunlight.rotation_degrees = Vector3(-42, -24, 0)
 	sunlight.light_color = Color(1.0, 0.82, 0.63)
 	sunlight.light_energy = 1.15
-	sunlight.shadow_enabled = true
+	sunlight.shadow_enabled = false
 	sunlight.directional_shadow_max_distance = 22.0
 	add_child(sunlight)
 

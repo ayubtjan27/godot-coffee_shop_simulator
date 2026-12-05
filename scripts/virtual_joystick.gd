@@ -2,10 +2,17 @@ extends Control
 class_name CoffeeShopVirtualJoystick
 
 signal input_changed(value: Vector2)
+signal sprint_changed(pressed: bool)
+
+const RUN_TRIGGER_RATIO := 0.68
+const RUN_ICON_DISTANCE := 50.0
+const RUN_ICON_RADIUS := 14.0
 
 var _pointer := -1
 var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
+var _run_icon_visible := false
+var _sprint_active := false
 var _travel := 44.0
 
 
@@ -19,7 +26,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed and _pointer == -1:
 			_pointer = event.index
-			_origin = event.position
+			_origin = size * 0.5
 			_update_knob(_origin)
 			accept_event()
 		elif not event.pressed and event.index == _pointer:
@@ -31,8 +38,8 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and _pointer == -1:
 			_pointer = 0
-			_origin = event.position
-			_update_knob(event.position)
+			_origin = size * 0.5
+			_update_knob(_origin)
 			accept_event()
 		elif not event.pressed and _pointer == 0:
 			_release()
@@ -43,16 +50,31 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _update_knob(local_position: Vector2) -> void:
-	_knob = (local_position - _origin).limit_length(_travel)
+	var drag_offset := local_position - _origin
+	_knob = drag_offset.limit_length(_travel)
 	input_changed.emit(Vector2(_knob.x / _travel, _knob.y / _travel))
+	_run_icon_visible = _pointer != -1 and drag_offset.length() >= _travel * RUN_TRIGGER_RATIO
+	var run_icon_position := _origin + drag_offset.normalized() * RUN_ICON_DISTANCE
+	_set_sprint_active(
+		_run_icon_visible and local_position.distance_to(run_icon_position) <= RUN_ICON_RADIUS
+	)
 	queue_redraw()
 
 
 func _release() -> void:
 	_pointer = -1
 	_knob = Vector2.ZERO
+	_run_icon_visible = false
+	_set_sprint_active(false)
 	input_changed.emit(Vector2.ZERO)
 	queue_redraw()
+
+
+func _set_sprint_active(active: bool) -> void:
+	if _sprint_active == active:
+		return
+	_sprint_active = active
+	sprint_changed.emit(active)
 
 
 func _draw() -> void:
@@ -61,3 +83,21 @@ func _draw() -> void:
 	draw_arc(center, 55.0, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
 	draw_circle(center + _knob, 19.0, Color(0.89, 0.82, 0.68, 0.96))
 	draw_arc(center + _knob, 19.0, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
+	if _run_icon_visible:
+		_draw_run_icon(_origin + _knob.normalized() * RUN_ICON_DISTANCE)
+
+
+func _draw_run_icon(icon_center: Vector2) -> void:
+	draw_circle(
+		icon_center,
+		RUN_ICON_RADIUS,
+		Color(0.82, 0.69, 0.43, 0.98) if _sprint_active else Color(0.035, 0.12, 0.08, 0.96)
+	)
+	draw_arc(icon_center, RUN_ICON_RADIUS, 0.0, TAU, 32, Color(0.9, 0.75, 0.42), 2.0)
+	var icon_color := Color(0.035, 0.12, 0.08) if _sprint_active else Color(0.98, 0.94, 0.82)
+	draw_circle(icon_center + Vector2(1, -6), 2.4, icon_color)
+	draw_line(icon_center + Vector2(0, -3), icon_center + Vector2(-2, 2), icon_color, 2.4, true)
+	draw_line(icon_center + Vector2(-1, -1), icon_center + Vector2(5, -3), icon_color, 2.0, true)
+	draw_line(icon_center + Vector2(-1, 0), icon_center + Vector2(-6, -1), icon_color, 2.0, true)
+	draw_line(icon_center + Vector2(-2, 2), icon_center + Vector2(4, 5), icon_color, 2.2, true)
+	draw_line(icon_center + Vector2(-2, 2), icon_center + Vector2(-6, 6), icon_color, 2.2, true)

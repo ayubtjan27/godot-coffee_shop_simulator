@@ -21,31 +21,51 @@ func _test() -> void:
 	await physics_frame
 	await physics_frame
 
-	var directions := [
-		Vector2(-1, 0),
-		Vector2(-1, -1),
-		Vector2(0, -1),
-		Vector2(1, -1),
-		Vector2(1, 0),
-		Vector2(1, 1),
-		Vector2(0, 1),
-		Vector2(-1, 1),
-	]
 	var distance_travelled := 0.0
 	var previous_position := barista.global_position
-	for direction in directions:
-		barista.call("set_move_input", direction)
-		for _frame in range(12):
+	var animation_player := barista.get("_animation_player") as AnimationPlayer
+	var sample_count := 72
+	for sample in range(sample_count):
+		var angle := TAU * float(sample) / float(sample_count)
+		barista.call("set_move_input", Vector2(cos(angle), sin(angle)))
+		for _frame in range(2):
 			await physics_frame
 			distance_travelled += previous_position.distance_to(barista.global_position)
 			previous_position = barista.global_position
-			if not barista.is_on_floor() or absf(barista.global_position.y) > 0.03:
-				push_error("The barista must stay grounded while the joystick changes direction.")
+			if (
+				not barista.is_on_floor()
+				or absf(barista.global_position.y) > 0.03
+				or absf(barista.velocity.y) > 0.01
+			):
+				push_error("The barista must stay grounded through a continuous 360-degree joystick turn.")
 				quit(1)
 				return
 			var visual_root := barista.get_node("CharacterVisual") as Node3D
 			if absf(visual_root.position.y) > 0.001:
 				push_error("The barista visual must not bob above the floor while walking.")
+				quit(1)
+				return
+			var horizontal_speed := Vector2(barista.velocity.x, barista.velocity.z).length()
+			if horizontal_speed > 0.12:
+				var expected_animation_scale := clampf(horizontal_speed / float(barista.get("walk_speed")), 0.15, 1.0)
+				if (
+					animation_player.current_animation != "HumanArmature|Man_Walk"
+					or absf(animation_player.speed_scale - expected_animation_scale) > 0.01
+				):
+					push_error(
+						"Walking animation mismatch at sample %d: %s, scale %.3f, expected %.3f, speed %.3f"
+						% [
+							sample,
+							animation_player.current_animation,
+							animation_player.speed_scale,
+							expected_animation_scale,
+							horizontal_speed,
+						]
+					)
+					quit(1)
+					return
+			elif animation_player.current_animation != "HumanArmature|Man_Idle":
+				push_error("The barista should stop walking animation when horizontal movement stalls.")
 				quit(1)
 				return
 
@@ -62,5 +82,5 @@ func _test() -> void:
 		quit(1)
 		return
 
-	print("Barista stayed grounded through a full joystick rotation.")
+	print("Barista stayed grounded through a continuous 360-degree joystick turn.")
 	quit()

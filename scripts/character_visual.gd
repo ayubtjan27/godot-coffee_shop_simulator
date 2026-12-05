@@ -58,6 +58,8 @@ static func _set_walking(animation_player: AnimationPlayer, walking: bool) -> vo
 	var action := "Walk" if walking else "Idle"
 	var animation_name := "HumanArmature|%s_%s" % [character_type, action]
 	if animation_player.has_animation(animation_name):
+		var animation := animation_player.get_animation(animation_name)
+		animation.loop_mode = Animation.LOOP_LINEAR
 		animation_player.play(animation_name)
 	else:
 		push_error("Character animation is missing: %s" % animation_name)

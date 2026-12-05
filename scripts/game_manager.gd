@@ -46,6 +46,7 @@ const DRINKS := [
 		"iced": true,
 	},
 ]
+const LOCAL_SAVE_PATH := "user://coffee_shop_save.cfg"
 
 var cash := 150000
 var reputation := 60
@@ -85,6 +86,7 @@ func _ready() -> void:
 	_http.timeout = 15.0
 	add_child(_http)
 	customer_at_pickup.connect(_on_customer_at_pickup)
+	_load_local_progress()
 	api_player_id = _read_player_id()
 	if api_player_id > 0:
 		_load_profile()
@@ -197,9 +199,11 @@ func _activate_customer(customer: Node3D, customer_order: Dictionary) -> void:
 func _create_order() -> Dictionary:
 	var drink: Dictionary = DRINKS[randi_range(0, DRINKS.size() - 1)].duplicate()
 	var steps: Array[Dictionary] = [
+		{"kind": "beans", "label": "Choose the coffee beans.", "choice": "coffee_bean", "stock": ""},
 		{"kind": "espresso", "label": "Grind and pull the espresso shot.", "choice": "shots", "stock": "coffee"},
 	]
 	if drink["milk"]:
+		steps.append({"kind": "milk_type", "label": "Choose the requested milk.", "choice": "milk_type", "stock": ""})
 		steps.append({"kind": "milk", "label": "Steam milk to the requested temperature.", "choice": "milk_temp", "stock": "milk"})
 	if drink["syrup"]:
 		steps.append({"kind": "syrup", "label": "Pump the requested syrup.", "choice": "syrup_pumps", "stock": "syrup"})
@@ -213,8 +217,10 @@ func _create_order() -> Dictionary:
 		"drink": drink["name"],
 		"price": drink["price"],
 		"steps": steps,
+		"coffee_bean": ["House Blend", "Single Origin"][randi_range(0, 1)],
 		"shots": randi_range(1, 2),
 		"syrup_pumps": randi_range(1, 3) if drink["syrup"] else 0,
+		"milk_type": ["Full cream", "Oat", "Soy"][randi_range(0, 2)] if drink["milk"] else "",
 		"milk_temp": [55, 60, 65][randi_range(0, 2)] if drink["milk"] else 0,
 		"sugar_level": randi_range(0, 2),
 		"ice_level": randi_range(0, 2) if drink["iced"] else 0,
@@ -230,11 +236,15 @@ func _random_customer_name() -> String:
 
 
 func _format_order_notes(order: Dictionary) -> String:
-	var notes := "%s — %d shot" % [order["drink"], order["shots"]]
+	var notes := "%s — %s, %d shot" % [
+		order["drink"],
+		order["coffee_bean"],
+		order["shots"],
+	]
 	if order["syrup_pumps"] > 0:
 		notes += ", %d pump syrup" % order["syrup_pumps"]
 	if order["milk_temp"] > 0:
-		notes += ", milk %d°C" % order["milk_temp"]
+		notes += ", %s %d°C" % [order["milk_type"], order["milk_temp"]]
 	notes += ", sugar %d, ice %d, %s" % [
 		order["sugar_level"],
 		order["ice_level"],
@@ -273,7 +283,10 @@ func perform_next_step(choices: Dictionary) -> void:
 		return
 	var step: Dictionary = steps[current_step]
 	var choice_key: String = step["choice"]
-	if not choice_key.is_empty() and int(choices.get(choice_key, -1)) != int(current_order[choice_key]):
+	if not choice_key.is_empty() and (
+		not choices.has(choice_key)
+		or str(choices[choice_key]) != str(current_order[choice_key])
+	):
 		mistakes += 1
 		_report("That choice does not match the order. Correct it and retry this step.")
 		return
@@ -438,6 +451,12 @@ func _report(message: String) -> void:
 
 
 func save_progress() -> void:
+	var local_error := _save_local_progress()
+	if local_error != OK:
+		push_error("Local save failed: %s" % error_string(local_error))
+		_report("Local save failed: %s" % error_string(local_error))
+	else:
+		_report("Progress saved on this device.")
 	if api_player_id <= 0 or not _profile_loaded:
 		return
 	if _save_in_flight:
@@ -468,3 +487,37 @@ func save_progress() -> void:
 		if not _save_pending:
 			break
 	_save_in_flight = false
+
+
+func _load_local_progress() -> void:
+	var config := ConfigFile.new()
+	var error := config.load(LOCAL_SAVE_PATH)
+	if error == ERR_FILE_NOT_FOUND:
+		return
+	if error != OK:
+		push_error("Local save could not be loaded: %s" % error_string(error))
+		_report("Local save could not be loaded: %s" % error_string(error))
+		return
+	cash = int(config.get_value("profile", "cash", cash))
+	reputation = int(config.get_value("profile", "reputation", reputation))
+	cups_sold = int(config.get_value("profile", "cups_sold", cups_sold))
+	stamina = int(config.get_value("profile", "stamina", stamina))
+	max_stamina = int(config.get_value("profile", "max_stamina", max_stamina))
+	business_level = int(config.get_value("profile", "business_level", business_level))
+	player_level = int(config.get_value("profile", "player_level", player_level))
+	day_count = int(config.get_value("profile", "day_count", day_count))
+	shop_is_open = bool(config.get_value("profile", "shop_is_open", shop_is_open))
+
+
+func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
+	var config := ConfigFile.new()
+	config.set_value("profile", "cash", cash)
+	config.set_value("profile", "reputation", reputation)
+	config.set_value("profile", "cups_sold", cups_sold)
+	config.set_value("profile", "stamina", stamina)
+	config.set_value("profile", "max_stamina", max_stamina)
+	config.set_value("profile", "business_level", business_level)
+	config.set_value("profile", "player_level", player_level)
+	config.set_value("profile", "day_count", day_count)
+	config.set_value("profile", "shop_is_open", shop_is_open)
+	return config.save(path)

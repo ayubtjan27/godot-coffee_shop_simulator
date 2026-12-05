@@ -4,8 +4,8 @@ const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 
 @export var walk_speed := 3.3
 @export var run_speed := 5.2
-@export var movement_acceleration := 11.0
-@export var movement_braking := 15.0
+@export var movement_acceleration := 18.0
+@export var movement_braking := 20.0
 @export var look_sensitivity := 0.008
 @export var min_camera_pitch := deg_to_rad(-12.0)
 @export var max_camera_pitch := deg_to_rad(38.0)
@@ -120,8 +120,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= float(ProjectSettings.get_setting("physics/3d/default_gravity")) * delta
 	else:
 		velocity.y = 0
-	if horizontal_velocity.length_squared() > 0.025:
+	var horizontal_speed := horizontal_velocity.length()
+	if horizontal_speed > 0.12:
 		_set_walking(true)
+		if is_instance_valid(_animation_player):
+			_animation_player.speed_scale = clampf(horizontal_speed / current_speed, 0.15, 1.0)
 		var turn_weight := 1.0 - exp(-12.0 * delta)
 		var facing_direction := direction if movement_strength > 0.01 else Vector3(
 			horizontal_velocity.x, 0.0, horizontal_velocity.y
@@ -129,6 +132,8 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, _facing_yaw(Vector2(facing_direction.x, facing_direction.z)), turn_weight)
 	else:
 		_set_walking(false)
+		if is_instance_valid(_animation_player):
+			_animation_player.speed_scale = 1.0
 	move_and_slide()
 	_update_camera()
 
