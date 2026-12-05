@@ -1,0 +1,16 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/barista.gd" id="1_barista"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape_barista"]
+radius = 0.32
+height = 1.75
+
+[node name="Barista" type="CharacterBody3D"]
+collision_layer = 1
+collision_mask = 1
+script = ExtResource("1_barista")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.88, 0)
+shape = SubResource("CapsuleShape_barista")

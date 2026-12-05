@@ -1,0 +1,95 @@
+extends RefCounted
+class_name CharacterVisual
+
+const BARISTA_SCENE := "res://assets/models/characters/Male_Casual.fbx"
+const CUSTOMER_SCENES: Array[String] = [
+	"res://assets/models/characters/Male_LongSleeve.fbx",
+	"res://assets/models/characters/Male_Shirt.fbx",
+	"res://assets/models/characters/Male_Suit.fbx",
+	"res://assets/models/characters/Female_Alternative.fbx",
+	"res://assets/models/characters/Female_Casual.fbx",
+	"res://assets/models/characters/Female_Dress.fbx",
+	"res://assets/models/characters/Female_TankTop.fbx",
+]
+
+const CHARACTER_SCALE := 0.36
+const UNIFORM_GREEN := Color(0.035, 0.25, 0.16)
+const UNIFORM_TROUSERS := Color(0.12, 0.14, 0.15)
+
+
+static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPlayer:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed if seed != 0 else randi()
+	var scene_path := BARISTA_SCENE
+	if not is_barista:
+		scene_path = CUSTOMER_SCENES[rng.randi_range(0, CUSTOMER_SCENES.size() - 1)]
+	var character_scene := load(scene_path) as PackedScene
+	if character_scene == null:
+		push_error("Character model could not be loaded: %s" % scene_path)
+		return null
+
+	var character := character_scene.instantiate() as Node3D
+	if character == null:
+		push_error("Character model root is not Node3D: %s" % scene_path)
+		return null
+	character.name = "HumanModel"
+	character.scale = Vector3.ONE * CHARACTER_SCALE
+	root.add_child(character)
+	if is_barista:
+		_recolor_uniform(character)
+		_add_apron(root)
+
+	var animation_player := character.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if animation_player == null:
+		push_error("Character model has no AnimationPlayer: %s" % scene_path)
+		return null
+	_set_walking(animation_player, false)
+	return animation_player
+
+
+static func set_walking(animation_player: AnimationPlayer, walking: bool) -> void:
+	if not is_instance_valid(animation_player):
+		return
+	_set_walking(animation_player, walking)
+
+
+static func _set_walking(animation_player: AnimationPlayer, walking: bool) -> void:
+	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
+	var action := "Walk" if walking else "Idle"
+	var animation_name := "HumanArmature|%s_%s" % [character_type, action]
+	if animation_player.has_animation(animation_name):
+		animation_player.play(animation_name)
+	else:
+		push_error("Character animation is missing: %s" % animation_name)
+
+
+static func _recolor_uniform(character: Node) -> void:
+	for node in character.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in range(mesh_instance.mesh.get_surface_count()):
+			var source_material := mesh_instance.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source_material == null:
+				continue
+			var material := source_material.duplicate() as StandardMaterial3D
+			var material_name := source_material.resource_name.to_lower()
+			if material_name.contains("shirt") or material_name.contains("jacket"):
+				material.albedo_color = UNIFORM_GREEN
+			elif material_name.contains("pants"):
+				material.albedo_color = UNIFORM_TROUSERS
+			mesh_instance.set_surface_override_material(surface, material)
+
+
+static func _add_apron(root: Node3D) -> void:
+	var apron := MeshInstance3D.new()
+	apron.name = "GreenApron"
+	var apron_mesh := BoxMesh.new()
+	apron_mesh.size = Vector3(0.4, 0.56, 0.045)
+	apron.mesh = apron_mesh
+	var apron_material := StandardMaterial3D.new()
+	apron_material.albedo_color = Color(0.025, 0.19, 0.12)
+	apron_material.roughness = 0.9
+	apron.material_override = apron_material
+	apron.position = Vector3(0, 0.92, -0.18)
+	root.add_child(apron)
