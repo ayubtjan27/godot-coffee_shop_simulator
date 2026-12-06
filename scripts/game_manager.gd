@@ -9,12 +9,12 @@ signal profile_changed
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
 const STATION_POSITIONS := {
-	"cashier": Vector3(-2.2, 0, -2.45),
-	"espresso": Vector3(-0.65, 0, -2.4),
-	"milk": Vector3(0.65, 0, -2.4),
-	"syrup": Vector3(2.25, 0, -2.4),
-	"mixing": Vector3(3.65, 0, -2.4),
-	"pickup": Vector3(5.15, 0, -2.4),
+	"cashier": Vector3(-2.2, 0, -2.65),
+	"espresso": Vector3(-0.65, 0, -2.65),
+	"milk": Vector3(0.65, 0, -2.65),
+	"syrup": Vector3(2.25, 0, -2.65),
+	"mixing": Vector3(3.65, 0, -2.65),
+	"pickup": Vector3(5.15, 0, -2.65),
 }
 const STATION_LABELS := {
 	"cashier": "Kasir",

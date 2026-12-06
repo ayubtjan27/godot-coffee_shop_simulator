@@ -9,7 +9,8 @@ digunakan untuk APK Godot.
 
 ## Fitur prototipe
 
-- Layar pembuka beranimasi memakai logo Ayub Tjan Corporation, lalu memuat
+- Layar pembuka beranimasi memakai logo Ayub Tjan Corporation transparan dengan
+  ruang aman di sekeliling mark agar tidak tertutup atau terpotong, lalu memuat
   scene kedai sebelum menampilkan menu Lanjutkan Main, Shop, Cloud, dan Keluar.
   Menu Cloud dapat memilih profil biodata yang ada atau membuat biodata dan
   listing coffee shop baru; profil aktif disimpan untuk pemuatan lokal berikutnya.
@@ -27,13 +28,19 @@ digunakan untuk APK Godot.
   diselesaikan saat pelanggan mengambil minumannya.
 - Interior kafe 3D prosedural: kasir, mesin espresso, steamer susu, syrup,
   pickup counter, tempat duduk, pencahayaan hangat, dan batas tabrakan.
-- Kedai dua lantai dengan tangga dua flight dan landing di dalam bangunan,
+- Kedai dua lantai dengan tangga dua flight dan landing ringkas di dalam bangunan,
+  permukaan collision tangga berbentuk bidang agar tepi flight tidak menjadi
+  dinding penghalang, serta rute otomatis menuju mezzanine yang mengikuti posisi
+  tangga aktual,
   lounge mezzanine, patio/pergola parsial, taman, serta jalan sisi timur.
   Tangga memiliki permukaan collision miring agar barista tetap menapak saat
   berpindah flight; furnitur dan struktur utama menghalangi karakter.
 - Barista dapat duduk/berdiri di kursi. Pelanggan dine-in mengambil kursi kosong,
   menunggu sebentar, lalu meninggalkan kursi; jam kedai bergerak satu jam game
   per menit nyata dan cuaca berganti cerah, berawan, atau hujan.
+- Peta dibuka dari aplikasi Peta di HP, dapat diperluas memenuhi layar, memiliki
+  tampilan terpisah untuk lantai dasar, mezzanine, dan outdoor, serta mendukung
+  teleport ke area atau stasiun yang dipilih.
 - Avatar barista orang ketiga dengan joystick sentuh, kontrol keyboard, kamera
   orbit, dan pinch-to-zoom.
 - Pelanggan prosedural dengan balon pesanan, tiket yang dibuat sejak masuk

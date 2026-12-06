@@ -41,6 +41,32 @@ func _test_hud_layout() -> void:
 	root.add_child(player)
 	hud.call("set_barista", player)
 	await process_frame
+	player.global_position = Vector3(0, 0, 4.2)
+	var cashier_position: Vector3 = manager.get_script().get_script_constant_map()["STATION_POSITIONS"]["cashier"]
+	var cashier_route: Array = player.call("_route_to_target", cashier_position)
+	if (
+		cashier_route.size() != 4
+		or cashier_route[0].x > -5.5
+		or cashier_route[1].x != cashier_route[0].x
+		or cashier_route[1].z > -2.5
+		or cashier_route[2].x != cashier_position.x
+		or cashier_route[2].z != cashier_route[1].z
+	):
+		push_error("The cashier route should go around the left end before entering the bartender side.")
+		quit(1)
+		return
+	var mezzanine_route: Array = player.call(
+		"_route_to_target",
+		Vector3(3.4, 4.19, -4.8)
+	)
+	if mezzanine_route.size() != 4 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 1.95)) > 0.1:
+		push_error("Auto movement to the mezzanine should use the current interior stair entrance.")
+		quit(1)
+		return
+	if mezzanine_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1 or mezzanine_route[2].distance_to(Vector3(1.9, 4.19, -1.25)) > 0.1:
+		push_error("The mezzanine route should follow the compact two-flight stairs and landing.")
+		quit(1)
+		return
 	root.size = Vector2i(800, 360)
 	await process_frame
 	hud.call("_layout_ui")
@@ -258,14 +284,30 @@ func _test_hud_layout() -> void:
 	if (
 		lower_ramp.rotation.x <= 0.0
 		or upper_ramp.rotation.z >= 0.0
-		or not is_equal_approx(lower_ramp.rotation.x, lower_ramp_collision.rotation.x)
-		or not is_equal_approx(upper_ramp.rotation.z, upper_ramp_collision.rotation.z)
+		or not ((lower_ramp_collision.get_node("WalkableSurface") as CollisionShape3D).shape is ConcavePolygonShape3D)
+		or not ((upper_ramp_collision.get_node("WalkableSurface") as CollisionShape3D).shape is ConcavePolygonShape3D)
 	):
-		push_error("Both compact stair flights must keep their ramp collision aligned with the visual slope.")
+		push_error("Both compact stair flights need one-sided, non-blocking walkable ramp collision surfaces.")
 		quit(1)
 		return
 	if environment.get_node_or_null("Lounge table 0 collision") == null or environment.get_node_or_null("Chair seat collision") == null:
 		push_error("Tables and chairs must block characters rather than remain decorative meshes.")
+		quit(1)
+		return
+	for chair_index in range(3):
+		if (
+			environment.get_node_or_null("Mezzanine dining chair seat %d collision" % chair_index) == null
+			or environment.get_node_or_null("Mezzanine dining chair back %d collision" % chair_index) == null
+		):
+			push_error("Every mezzanine dine-in table should have a physical chair and collision.")
+			quit(1)
+			return
+	if (
+		environment.get_node_or_null("Half-height stair landing collision") != null
+		or environment.get_node_or_null("Garden tree trunk collision") == null
+		or lower_ramp.position.z > 1.0
+	):
+		push_error("The stair turn should stay compact and clear, and outdoor tree trunks should block characters.")
 		quit(1)
 		return
 	var interior_floor := environment.get_node("Warm stone tile floor") as MeshInstance3D
@@ -293,7 +335,7 @@ func _test_hud_layout() -> void:
 		push_error("The lower stair's walkable collision surface should be active: %s." % stair_hit)
 		quit(1)
 		return
-	player.call("teleport_to", Vector3(4.25, 0, 2.45))
+	player.call("teleport_to", Vector3(4.25, 0, 1.95))
 	player.set("_camera_yaw", 0.0)
 	player.set("_movement_reference_yaw", 0.0)
 	player.set("_movement_input_active", false)
@@ -313,11 +355,11 @@ func _test_hud_layout() -> void:
 		return
 	player.call("set_move_input", Vector2(0, 1))
 	var landing_frames := 0
-	while player.global_position.z > -1.62 and landing_frames < 30:
+	while player.global_position.z > -1.1 and landing_frames < 30:
 		await physics_frame
 		landing_frames += 1
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 2.0 or player.global_position.z > -1.35 or player.global_position.z < -2.0:
+	if player.global_position.y < 2.0 or player.global_position.z > -0.9 or player.global_position.z < -1.65:
 		push_error("The player should cross the half-height landing without walking off it: %s." % player.global_position)
 		quit(1)
 		return
@@ -327,6 +369,44 @@ func _test_hud_layout() -> void:
 	player.call("set_move_input", Vector2.ZERO)
 	if player.global_position.y < 3.9 or player.global_position.x > 2.4:
 		push_error("The turned stair flight should reach the mezzanine without leaving the interior: %s." % player.global_position)
+		quit(1)
+		return
+	var seat_spots: Array = environment.get("_seat_spots")
+	var upper_seat: Dictionary = {}
+	for index in range(seat_spots.size()):
+		var candidate: Dictionary = seat_spots[index]
+		if float(candidate["position"].y) > 1.0:
+			upper_seat = candidate.duplicate()
+			upper_seat["index"] = index
+			break
+	if upper_seat.is_empty():
+		push_error("The mezzanine should expose reserved dine-in seat positions.")
+		quit(1)
+		return
+	var upper_stand_position: Vector3 = upper_seat["stand_position"]
+	player.call("teleport_to", upper_stand_position)
+	player.call("sit_at", upper_seat)
+	await physics_frame
+	for _frame in range(120):
+		await physics_frame
+		if bool(player.call("is_sitting")):
+			break
+	if not bool(player.call("is_sitting")):
+		push_error("The player should reach and sit at a mezzanine seat.")
+		quit(1)
+		return
+	var upper_seat_position: Vector3 = upper_seat["position"]
+	for _frame in range(60):
+		await physics_frame
+		if player.global_position.distance_to(upper_seat_position) > 0.02:
+			push_error("The seated barista must remain anchored on the mezzanine floor.")
+			quit(1)
+			return
+	player.call("stand_up")
+	for _frame in range(6):
+		await physics_frame
+	if absf(player.global_position.y - upper_seat_position.y) > 0.05:
+		push_error("Standing from a mezzanine seat should not drop the barista through the floor.")
 		quit(1)
 		return
 	var expected_station_top := 0.35 if root.get_visible_rect().size.y < 440.0 else 0.38
@@ -385,8 +465,8 @@ func _test_hud_layout() -> void:
 		push_error("Auto direction should guide the barista from cashier to the espresso machine.")
 		quit(1)
 		return
-	if not is_equal_approx(float(player.get("_auto_move_radius")), 1.15):
-		push_error("Auto direction should stop within the service interaction radius.")
+	if not is_equal_approx(float(player.get("_auto_move_radius")), 0.45):
+		push_error("Auto direction should stop beside, not in front of, the assigned service station.")
 		quit(1)
 		return
 	hud.call("_toggle_auto_direction")
@@ -529,7 +609,14 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	hud.call("_toggle_phone")
-	hud.call("_show_full_map")
+	var phone_body: Control = hud.get("_phone_body")
+	var app_grid := phone_body.get_child(3) as GridContainer
+	var map_app_button := app_grid.get_child(0).get_child(0) as Button
+	map_app_button.emit_signal("pressed")
+	if not is_instance_valid(map_app_button) or map_app_button.is_inside_tree():
+		push_error("Opening a phone app should defer freeing the button while its pressed signal is emitted.")
+		quit(1)
+		return
 	var phone_frame: Control = hud.get("_phone_frame")
 	if not is_equal_approx(phone_frame.anchor_left, 0.0) or not is_equal_approx(phone_frame.anchor_right, 1.0):
 		push_error("The map should expand to the full screen from the phone app drawer.")
@@ -550,10 +637,7 @@ func _test_hud_layout() -> void:
 	await process_frame
 	var map_floor := Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
 	var milk_position: Vector3 = station_positions["milk"]
-	var map_point := map_floor.position + Vector2(
-		(milk_position.x + 7.0) / 14.0 * map_floor.size.x,
-		(milk_position.z + 7.0) / 26.0 * map_floor.size.y
-	)
+	var map_point: Vector2 = map_board.call("_world_to_map", map_floor, milk_position)
 	var map_touch := InputEventScreenTouch.new()
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
@@ -566,12 +650,46 @@ func _test_hud_layout() -> void:
 	hud.call("_show_full_map")
 	await process_frame
 	map_board = hud.get("_map_board")
+	var map_floor_buttons: Dictionary = hud.get("_map_floor_buttons")
+	if map_floor_buttons.size() != 3:
+		push_error("The full-screen map should provide separate ground, mezzanine, and outdoor floor tabs.")
+		quit(1)
+		return
+	(map_floor_buttons["mezzanine"] as Button).emit_signal("pressed")
+	if str(map_board.get("map_floor")) != "mezzanine":
+		push_error("Selecting the mezzanine map tab should show its dedicated floor plan.")
+		quit(1)
+		return
+	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
+	var mezzanine_position := Vector3(0.0, 4.19, -2.8)
+	map_point = map_board.call("_world_to_map", map_floor, mezzanine_position)
+	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
+	map_touch.pressed = true
+	map_board.call("_gui_input", map_touch)
+	if player.global_position.distance_to(mezzanine_position) > 0.01 or phone_overlay.visible:
+		push_error("Selecting the mezzanine marker should teleport from its dedicated floor map.")
+		quit(1)
+		return
+	player.set("_camera_yaw", 0.0)
+	player.call("_update_camera")
+	await physics_frame
+	var camera := player.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
+	if camera.global_position.z <= -6.84:
+		push_error("The mezzanine teleport should keep the third-person camera inside the rear wall.")
+		quit(1)
+		return
+	hud.call("_toggle_phone")
+	hud.call("_show_full_map")
+	await process_frame
+	map_board = hud.get("_map_board")
+	(map_floor_buttons["garden"] as Button).emit_signal("pressed")
+	if str(map_board.get("map_floor")) != "garden":
+		push_error("Selecting the outdoor map tab should show the garden and east road plan.")
+		quit(1)
+		return
 	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
 	var garden_position := Vector3(0, 0, 12.0)
-	map_point = map_floor.position + Vector2(
-		(garden_position.x + 7.0) / 14.0 * map_floor.size.x,
-		(garden_position.z + 7.0) / 26.0 * map_floor.size.y
-	)
+	map_point = map_board.call("_world_to_map", map_floor, garden_position)
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
 	map_board.call("_gui_input", map_touch)

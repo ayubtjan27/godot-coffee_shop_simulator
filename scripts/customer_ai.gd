@@ -1,6 +1,9 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
+const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
+const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
+const STAIR_TOP := Vector3(1.9, 4.19, -1.25)
 
 @export var walk_speed := 2.0
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
@@ -22,6 +25,9 @@ var _is_walking := false
 var _walk_clock := 0.0
 var _collision_shape: CollisionShape3D
 var _order_bubble: Label3D
+var _move_target := Vector3.ZERO
+var _route_waypoints: Array[Vector3] = []
+var _route_waypoint_index := 0
 
 
 func _ready() -> void:
@@ -70,66 +76,104 @@ func assign_order(next_order: Dictionary, target: Vector3, next_state: String = 
 
 func move_to(target: Vector3, next_state: String) -> void:
 	_state = next_state
+	_route_waypoints.clear()
+	_route_waypoint_index = 0
+	if target.y > 1.0 and global_position.y < 1.0:
+		_route_waypoints.assign([STAIR_BOTTOM, STAIR_LANDING, STAIR_TOP, target])
+	elif target.y < 1.0 and global_position.y > 1.0:
+		_route_waypoints.assign([STAIR_TOP, STAIR_LANDING, STAIR_BOTTOM, target])
+	_move_target = _route_waypoints[0] if not _route_waypoints.is_empty() else target
 	if is_instance_valid(navigation_agent):
-		navigation_agent.target_position = target
+		navigation_agent.target_position = _move_target
 
 
 func _physics_process(delta: float) -> void:
-	if _state == "idle" or _state == "seated" or _state == "pickup_wait" or _state == "leaving":
-		_set_walking(false)
-		velocity = Vector3.ZERO
-		if _state == "seated":
-			_idle_time += delta
-			if _idle_time >= _seat_wait_time:
-				_state = "seat_exit"
-				navigation_agent.target_position = _seat_record.get("stand_position", _exit_position)
-		if _state == "leaving" and navigation_agent.is_navigation_finished():
-			queue_free()
+	if _state == "idle" or _state == "seated" or _state == "pickup_wait":
+		_process_idle_state(delta)
 		return
-	if navigation_agent.is_navigation_finished():
-		_set_walking(false)
-		velocity = Vector3.ZERO
-		if _state == "seat":
-			global_position = _seat_position
-			_collision_shape.set_deferred("disabled", true)
-			_visual_root.position.y = -0.2
-			if is_instance_valid(_order_bubble):
-				_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
-			_state = "seated"
-			_idle_time = 0.0
-		elif _state == "seat_exit":
-			global_position = _seat_record.get("stand_position", _exit_position)
-			_collision_shape.set_deferred("disabled", false)
-			_visual_root.position.y = 0.0
-			if is_instance_valid(_cafe):
-				_cafe.release_customer_seat(self)
-			_seat_record.clear()
-			move_to(_exit_position, "leaving")
-		elif _state == "counter":
-			_state = "waiting"
-		elif _state == "pickup_travel":
-			_state = "pickup_wait"
-			GameManager.customer_at_pickup.emit(self)
-		return
-	var next_position := navigation_agent.get_next_path_position()
+	if navigation_agent.is_navigation_finished() and global_position.distance_to(_move_target) <= navigation_agent.target_desired_distance:
+		if _route_waypoint_index < _route_waypoints.size() - 1:
+			_route_waypoint_index += 1
+			_move_target = _route_waypoints[_route_waypoint_index]
+			navigation_agent.target_position = _move_target
+			_set_walking(false)
+			velocity = Vector3.ZERO
+			return
+		_route_waypoints.clear()
+		_complete_move()
+		if not is_inside_tree() or _state == "seated" or _state == "pickup_wait" or _state == "leaving":
+			return
+	var next_position := _move_target
+	if not navigation_agent.is_navigation_finished():
+		next_position = navigation_agent.get_next_path_position()
 	var direction := next_position - global_position
 	direction.y = 0
+	if direction.length_squared() < 0.0025:
+		direction = _move_target - global_position
+		direction.y = 0
 	if direction.length_squared() < 0.0025:
 		_set_walking(false)
 		velocity = Vector3.ZERO
 		return
 	direction = direction.normalized()
+	if is_on_floor():
+		var floor_normal := get_floor_normal()
+		if floor_normal.y > 0.01:
+			direction = direction.slide(floor_normal).normalized()
 	_set_walking(true)
 	_walk_clock += delta * 8.0
 	_visual_root.position.y = absf(sin(_walk_clock)) * 0.035
 	velocity.x = direction.x * walk_speed
 	velocity.z = direction.z * walk_speed
-	if is_on_floor():
-		velocity.y = 0
-	else:
+	if not is_on_floor():
 		velocity.y -= float(ProjectSettings.get_setting("physics/3d/default_gravity")) * delta
+	else:
+		var floor_normal := get_floor_normal()
+		velocity.y = (
+			-(velocity.x * floor_normal.x + velocity.z * floor_normal.z) / floor_normal.y
+			if floor_normal.y > 0.01
+			else 0.0
+		)
 	rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 0.12)
 	move_and_slide()
+
+
+func _process_idle_state(delta: float) -> void:
+	_set_walking(false)
+	velocity = Vector3.ZERO
+	if _state == "seated":
+		_idle_time += delta
+		if _idle_time >= _seat_wait_time:
+			_state = "seat_exit"
+			move_to(_seat_record.get("stand_position", _exit_position), "seat_exit")
+
+
+func _complete_move() -> void:
+	_set_walking(false)
+	velocity = Vector3.ZERO
+	if _state == "seat":
+		global_position = _seat_position
+		_collision_shape.set_deferred("disabled", true)
+		_visual_root.position.y = -0.2
+		if is_instance_valid(_order_bubble):
+			_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
+		_state = "seated"
+		_idle_time = 0.0
+	elif _state == "seat_exit":
+		global_position = _seat_record.get("stand_position", _exit_position)
+		_collision_shape.set_deferred("disabled", false)
+		_visual_root.position.y = 0.0
+		if is_instance_valid(_cafe):
+			_cafe.release_customer_seat(self)
+		_seat_record.clear()
+		move_to(_exit_position, "leaving")
+	elif _state == "counter":
+		_state = "waiting"
+	elif _state == "pickup_travel":
+		_state = "pickup_wait"
+		GameManager.customer_at_pickup.emit(self)
+	elif _state == "leaving":
+		queue_free()
 
 
 func _set_walking(walking: bool) -> void:

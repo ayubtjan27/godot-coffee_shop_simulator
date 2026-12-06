@@ -73,5 +73,24 @@ func _test_customer_queue() -> void:
 		quit(1)
 		return
 
-	print("Queued customer orders persist through promotion.")
+	var customer_scene := load("res://scenes/characters/customer.tscn") as PackedScene
+	var dining_customer := customer_scene.instantiate() as CharacterBody3D
+	dining_customer.position = Vector3(5.15, 0, 0.45)
+	root.add_child(dining_customer)
+	await process_frame
+	var mezzanine_seat := Vector3(3.4, 4.19, -4.8)
+	dining_customer.call("move_to", mezzanine_seat, "seat")
+	var dining_route: Array = dining_customer.get("_route_waypoints")
+	if (
+		dining_route.size() != 4
+		or dining_route[0].distance_to(Vector3(4.25, 0.0, 1.95)) > 0.1
+		or dining_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1
+		or dining_route[2].distance_to(Vector3(1.9, 4.19, -1.25)) > 0.1
+		or dining_route[3].distance_to(mezzanine_seat) > 0.1
+	):
+		push_error("Dine-in customers should use the current two-flight stairs to reach mezzanine seats.")
+		quit(1)
+		return
+
+	print("Queued orders persist, and dine-in customers receive upstairs stair routes.")
 	quit()

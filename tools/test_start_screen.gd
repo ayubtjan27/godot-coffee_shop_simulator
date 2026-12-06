@@ -10,8 +10,35 @@ func _test_start_screen() -> void:
 		push_error("The game should boot to the branded start screen.")
 		quit(1)
 		return
-	if not ResourceLoader.exists("res://assets/branding/ayub_tjan_corporation.png"):
-		push_error("The supplied company logo should be bundled for the splash and app icon.")
+	const logo_path := "res://assets/branding/ayub_tjan_corporation_transparent.png"
+	if not ResourceLoader.exists(logo_path):
+		push_error("The padded transparent company logo should be bundled for the splash and app icon.")
+		quit(1)
+		return
+	var logo_texture := load(logo_path) as Texture2D
+	if logo_texture == null:
+		push_error("The company logo should load as a texture.")
+		quit(1)
+		return
+	var logo_image := logo_texture.get_image()
+	if logo_image.get_width() != logo_image.get_height():
+		push_error("The company logo must load as a square texture without being cropped.")
+		quit(1)
+		return
+	if logo_image.get_pixel(0, 0).a > 0.01:
+		push_error("The company logo should have a transparent background.")
+		quit(1)
+		return
+	var logo_art_bounds := logo_image.get_used_rect()
+	if (
+		logo_art_bounds.size.x < 200
+		or logo_art_bounds.size.y < 200
+		or logo_art_bounds.position.x < 24
+		or logo_art_bounds.position.y < 24
+		or logo_art_bounds.end.x > logo_image.get_width() - 24
+		or logo_art_bounds.end.y > logo_image.get_height() - 24
+	):
+		push_error("The company logo artwork should be intact with clear padding on every edge.")
 		quit(1)
 		return
 

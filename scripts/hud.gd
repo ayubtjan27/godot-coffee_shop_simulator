@@ -2,7 +2,7 @@ extends CanvasLayer
 
 const JOYSTICK_SCRIPT = preload("res://scripts/virtual_joystick.gd")
 const INTERACT_DISTANCE := 1.45
-const AUTO_DIRECTION_STOP_DISTANCE := 1.15
+const AUTO_DIRECTION_STOP_DISTANCE := 0.45
 const PANEL_COLOR := Color(0.035, 0.075, 0.06, 0.93)
 const PANEL_BORDER := Color(0.48, 0.63, 0.48, 0.82)
 const TEXT_PRIMARY := Color(0.96, 0.94, 0.86)
@@ -33,7 +33,7 @@ class CafeMap extends Control:
 
 	const AREA_POSITIONS := {
 		"ground_floor": Vector3(0, 0, 3.8),
-		"mezzanine": Vector3(-2.0, 4.2, -5.4),
+		"mezzanine": Vector3(0.0, 4.19, -2.8),
 		"garden": Vector3(0, 0, 12.0),
 	}
 	const AREA_LABELS := {
@@ -41,10 +41,16 @@ class CafeMap extends Control:
 		"mezzanine": "Mezzanine",
 		"garden": "Taman outdoor",
 	}
+	const MAP_BOUNDS := {
+		"ground_floor": Rect2(-7.0, -7.0, 14.0, 12.0),
+		"mezzanine": Rect2(-7.0, -7.0, 14.0, 10.5),
+		"garden": Rect2(-7.0, 5.0, 22.7, 15.8),
+	}
 
 	var player_position := Vector3.ZERO
 	var target_station := ""
 	var expanded := false
+	var map_floor := "ground_floor"
 
 	func _draw() -> void:
 		var map_rect := Rect2(Vector2(8, 8), size - Vector2(16, 16))
@@ -53,34 +59,33 @@ class CafeMap extends Control:
 		draw_rect(map_rect, Color(0.08, 0.13, 0.105, 0.98), true)
 		draw_rect(map_rect, Color(0.38, 0.49, 0.38, 0.75), false, 1.0)
 		var floor_rect := Rect2(map_rect.position + Vector2(8, 8), map_rect.size - Vector2(16, 16))
-		draw_rect(floor_rect, Color(0.24, 0.33, 0.25, 0.96), true)
-		_draw_world_box(floor_rect, Vector2(-7.0, -7.0), Vector2(7.0, 7.0), Color(0.61, 0.55, 0.42, 0.96))
-		_draw_world_box(floor_rect, Vector2(-7.0, 5.0), Vector2(7.0, 19.0), Color(0.37, 0.44, 0.32, 0.96))
-		for index in range(8):
-			var path_z := 5.4 + index * 1.35
-			_draw_world_box(floor_rect, Vector2(-1.1, path_z), Vector2(1.1, path_z + 0.95), Color(0.72, 0.65, 0.52))
-		_draw_world_box(floor_rect, Vector2(-4.6, -1.36), Vector2(4.6, -0.14), Color(0.25, 0.16, 0.1))
-		_draw_world_box(floor_rect, Vector2(-6.0, 1.8), Vector2(0.7, 3.25), Color(0.22, 0.31, 0.22))
-		_draw_world_box(floor_rect, Vector2(4.1, 0.05), Vector2(6.2, 0.91), Color(0.56, 0.37, 0.22))
-		_draw_world_box(floor_rect, Vector2(-0.9, -6.8), Vector2(2.2, -6.3), Color(0.18, 0.2, 0.17))
-		_draw_world_box(floor_rect, Vector2(-0.85, 4.2), Vector2(0.85, 4.9), Color(0.32, 0.22, 0.13))
-		var station_positions: Dictionary = GameManager.STATION_POSITIONS
-		for station_id in station_positions:
-			var point := _world_to_map(floor_rect, station_positions[station_id])
-			if station_id == target_station:
-				draw_arc(point, 8.0, 0.0, TAU, 28, ACCENT, 2.0)
-			draw_circle(point, 3.5, ACCENT if station_id == target_station else Color(0.14, 0.35, 0.25))
-			if expanded:
-				draw_string(
-					ThemeDB.fallback_font,
-					point + Vector2(6, 4),
-					str(GameManager.STATION_LABELS[station_id]),
-					HORIZONTAL_ALIGNMENT_LEFT,
-					-1,
-					10,
-					TEXT_PRIMARY
-				)
+		draw_rect(floor_rect, Color(0.12, 0.19, 0.15, 0.96), true)
+		match map_floor:
+			"mezzanine":
+				_draw_mezzanine(floor_rect)
+			"garden":
+				_draw_garden(floor_rect)
+			_:
+				_draw_ground_floor(floor_rect)
+		if map_floor == "ground_floor":
+			for station_id in GameManager.STATION_POSITIONS:
+				var point := _world_to_map(floor_rect, GameManager.STATION_POSITIONS[station_id])
+				if station_id == target_station:
+					draw_arc(point, 11.0, 0.0, TAU, 28, ACCENT, 2.0)
+				draw_circle(point, 5.0, ACCENT if station_id == target_station else Color(0.14, 0.35, 0.25))
+				if expanded:
+					draw_string(
+						ThemeDB.fallback_font,
+						point + Vector2(7, 4),
+						str(GameManager.STATION_LABELS[station_id]),
+						HORIZONTAL_ALIGNMENT_LEFT,
+						-1,
+						11,
+						TEXT_PRIMARY
+					)
 		for area_id in AREA_POSITIONS:
+			if _floor_for_area(area_id) != map_floor:
+				continue
 			var point := _world_to_map(floor_rect, AREA_POSITIONS[area_id])
 			var marker := PackedVector2Array([
 				point + Vector2(0, -8),
@@ -100,8 +105,9 @@ class CafeMap extends Control:
 					TEXT_PRIMARY
 				)
 		var player_point := _world_to_map(floor_rect, player_position)
-		draw_circle(player_point, 5.0, Color(0.32, 0.72, 0.94))
-		draw_arc(player_point, 7.5, 0.0, TAU, 24, Color(0.06, 0.13, 0.18), 1.5)
+		if _floor_for_position(player_position) == map_floor:
+			draw_circle(player_point, 6.0, Color(0.32, 0.72, 0.94))
+			draw_arc(player_point, 9.0, 0.0, TAU, 24, Color(0.06, 0.13, 0.18), 1.5)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -120,20 +126,23 @@ class CafeMap extends Control:
 		var closest_id := ""
 		var closest_is_area := false
 		var closest_distance := INF
-		for station_id in GameManager.STATION_POSITIONS:
-			var station_position: Vector3 = GameManager.STATION_POSITIONS[station_id]
-			var distance := _world_to_map(floor_rect, station_position).distance_to(position)
-			if distance < closest_distance:
-				closest_distance = distance
-				closest_id = str(station_id)
-				closest_is_area = false
+		if map_floor == "ground_floor":
+			for station_id in GameManager.STATION_POSITIONS:
+				var station_position: Vector3 = GameManager.STATION_POSITIONS[station_id]
+				var distance := _world_to_map(floor_rect, station_position).distance_to(position)
+				if distance < closest_distance:
+					closest_distance = distance
+					closest_id = str(station_id)
+					closest_is_area = false
 		for area_id in AREA_POSITIONS:
+			if _floor_for_area(area_id) != map_floor:
+				continue
 			var distance := _world_to_map(floor_rect, AREA_POSITIONS[area_id]).distance_to(position)
 			if distance < closest_distance:
 				closest_distance = distance
 				closest_id = str(area_id)
 				closest_is_area = true
-		if not closest_id.is_empty() and closest_distance <= 28.0:
+		if not closest_id.is_empty() and closest_distance <= 34.0:
 			if closest_is_area:
 				area_selected.emit(closest_id)
 			else:
@@ -145,10 +154,80 @@ class CafeMap extends Control:
 		var second := _world_to_map(rect, Vector3(bottom_right.x, 0, bottom_right.y))
 		draw_rect(Rect2(first, second - first), color, true)
 
+	func _draw_ground_floor(rect: Rect2) -> void:
+		_draw_world_box(rect, Vector2(-7.0, -7.0), Vector2(7.0, 5.0), Color(0.61, 0.55, 0.42, 0.96))
+		_draw_world_box(rect, Vector2(-6.65, -6.65), Vector2(6.65, 4.65), Color(0.72, 0.68, 0.58))
+		_draw_world_box(rect, Vector2(-4.6, -2.2), Vector2(4.6, -0.95), Color(0.25, 0.16, 0.1))
+		_draw_world_box(rect, Vector2(-4.6, -1.35), Vector2(4.6, -1.15), Color(0.48, 0.38, 0.27))
+		_draw_world_box(rect, Vector2(4.1, -2.0), Vector2(6.2, -1.08), Color(0.56, 0.37, 0.22))
+		_draw_world_box(rect, Vector2(-6.0, 1.65), Vector2(0.7, 3.4), Color(0.27, 0.37, 0.28))
+		_draw_world_box(rect, Vector2(3.61, -0.65), Vector2(4.89, 1.95), Color(0.42, 0.29, 0.19))
+		_draw_world_box(rect, Vector2(-6.8, -6.8), Vector2(-6.45, 4.8), Color(0.27, 0.21, 0.15))
+		_draw_world_box(rect, Vector2(6.45, -6.8), Vector2(6.8, 4.8), Color(0.27, 0.21, 0.15))
+		for x in [-5.2, -3.25, -1.3]:
+			_draw_world_box(rect, Vector2(x - 0.55, 2.2), Vector2(x + 0.55, 2.7), Color(0.46, 0.31, 0.2))
+		_draw_world_box(rect, Vector2(5.55, 3.15), Vector2(6.55, 3.85), Color(0.46, 0.31, 0.2))
+		_draw_world_box(rect, Vector2(-0.85, -6.8), Vector2(2.2, -6.55), Color(0.18, 0.2, 0.17))
+		_draw_world_box(rect, Vector2(-1.15, 4.7), Vector2(1.15, 4.9), Color(0.32, 0.22, 0.13))
+
+	func _draw_mezzanine(rect: Rect2) -> void:
+		_draw_world_box(rect, Vector2(-7.0, -7.0), Vector2(7.0, 3.5), Color(0.61, 0.55, 0.42))
+		_draw_world_box(rect, Vector2(-6.7, -6.7), Vector2(6.7, -3.05), Color(0.76, 0.71, 0.59))
+		_draw_world_box(rect, Vector2(-6.7, -3.05), Vector2(1.9, 1.55), Color(0.76, 0.71, 0.59))
+		_draw_world_box(rect, Vector2(5.4, -3.05), Vector2(6.7, 1.55), Color(0.76, 0.71, 0.59))
+		_draw_world_box(rect, Vector2(-1.9, 0.95), Vector2(6.45, 3.5), Color(0.12, 0.2, 0.16))
+		_draw_world_box(rect, Vector2(3.61, -0.65), Vector2(4.89, 1.95), Color(0.42, 0.29, 0.19))
+		_draw_world_box(rect, Vector2(4.25, -1.89), Vector2(4.4, -0.61), Color(0.52, 0.38, 0.25))
+		_draw_world_box(rect, Vector2(1.9, -1.89), Vector2(4.25, -0.61), Color(0.52, 0.38, 0.25))
+		for x in [-4.8, -1.8, 1.2]:
+			_draw_world_box(rect, Vector2(x - 0.95, -5.8), Vector2(x + 0.95, -4.9), Color(0.23, 0.34, 0.25))
+			_draw_world_box(rect, Vector2(x - 0.62, -4.25), Vector2(x + 0.62, -3.55), Color(0.46, 0.31, 0.2))
+		_draw_world_box(rect, Vector2(-1.95, 3.35), Vector2(2.4, 3.5), Color(0.3, 0.2, 0.13))
+
+	func _draw_garden(rect: Rect2) -> void:
+		_draw_world_box(rect, Vector2(-7.0, 5.0), Vector2(7.0, 19.0), Color(0.39, 0.48, 0.34))
+		_draw_world_box(rect, Vector2(-6.7, 5.3), Vector2(6.7, 18.7), Color(0.57, 0.58, 0.46))
+		_draw_world_box(rect, Vector2(7.0, -5.0), Vector2(9.35, 17.0), Color(0.64, 0.59, 0.49))
+		_draw_world_box(rect, Vector2(9.35, 3.8), Vector2(10.7, 6.2), Color(0.64, 0.59, 0.49))
+		_draw_world_box(rect, Vector2(10.7, -10.0), Vector2(15.7, 20.0), Color(0.19, 0.22, 0.21))
+		_draw_world_box(rect, Vector2(-4.95, 10.9), Vector2(2.4, 15.1), Color(0.42, 0.3, 0.21))
+		_draw_world_box(rect, Vector2(-1.1, 5.4), Vector2(1.1, 16.3), Color(0.76, 0.67, 0.52))
+		for index in range(8):
+			var z := 5.4 + index * 1.35
+			_draw_world_box(rect, Vector2(-1.1, z), Vector2(1.1, z + 0.95), Color(0.76, 0.67, 0.52))
+		for table in [
+			Vector2(-4.5, 10.2),
+			Vector2(0.0, 14.5),
+			Vector2(4.5, 10.2),
+		]:
+			_draw_world_box(rect, table - Vector2(0.65, 0.45), table + Vector2(0.65, 0.45), Color(0.46, 0.31, 0.2))
+		for z in [-8.0, -5.45, -2.9, -0.35, 2.2, 4.75, 7.3, 9.85, 12.4, 14.95, 17.5]:
+			_draw_world_box(rect, Vector2(13.13, z), Vector2(13.27, z + 1.1), Color(0.86, 0.76, 0.53))
+
+	func _floor_for_area(area_id: String) -> String:
+		match area_id:
+			"mezzanine":
+				return "mezzanine"
+			"garden":
+				return "garden"
+			_:
+				return "ground_floor"
+
+	func _floor_for_position(position: Vector3) -> String:
+		if position.y > 1.0:
+			return "mezzanine"
+		if position.z > 5.0:
+			return "garden"
+		return "ground_floor"
+
 	func _world_to_map(rect: Rect2, world_position: Vector3) -> Vector2:
-		return rect.position + Vector2(
-			(world_position.x + 7.0) / 14.0 * rect.size.x,
-			(world_position.z + 7.0) / 26.0 * rect.size.y
+		var bounds: Rect2 = MAP_BOUNDS.get(map_floor, MAP_BOUNDS["ground_floor"])
+		var scale := minf(rect.size.x / bounds.size.x, rect.size.y / bounds.size.y)
+		var fitted_size := bounds.size * scale
+		var offset := rect.position + (rect.size - fitted_size) * 0.5
+		return offset + Vector2(
+			(world_position.x - bounds.position.x) * scale,
+			(world_position.z - bounds.position.y) * scale
 		)
 
 
@@ -183,6 +262,7 @@ var _feedback_label: Label
 var _order_panel: PanelContainer
 var _pickup_panel: PanelContainer
 var _map_board: CafeMap
+var _map_floor_buttons: Dictionary = {}
 var _phone_button: Button
 var _sit_button: Button
 var _phone_overlay: Control
@@ -824,7 +904,8 @@ func _layout_overlays() -> void:
 
 func _clear_phone_body() -> void:
 	for child in _phone_body.get_children():
-		child.free()
+		_phone_body.remove_child(child)
+		child.queue_free()
 
 
 func _show_phone_apps() -> void:
@@ -962,16 +1043,58 @@ func _show_full_map() -> void:
 		_panel_style(Color(0.055, 0.09, 0.07), PANEL_BORDER, 14)
 	)
 	map_layout.add_child(map_panel)
+	var map_margin := _margin(map_panel, 9, 8, 9, 8)
+	var map_content := VBoxContainer.new()
+	map_content.add_theme_constant_override("separation", 6)
+	map_margin.add_child(map_content)
+	map_content.add_child(_label("PETA AREA • PILIH LANTAI", 10, ACCENT))
+	var floor_tabs := HBoxContainer.new()
+	floor_tabs.add_theme_constant_override("separation", 6)
+	map_content.add_child(floor_tabs)
+	var floor_group := ButtonGroup.new()
+	_map_floor_buttons.clear()
+	for floor_info in [
+		["ground_floor", "LANTAI DASAR"],
+		["mezzanine", "MEZZANINE"],
+		["garden", "OUTDOOR"],
+	]:
+		var floor_id: String = floor_info[0]
+		var floor_button := _button(
+			floor_info[1],
+			Callable(self, "_set_map_floor").bind(floor_id),
+			floor_id == "ground_floor"
+		)
+		floor_button.toggle_mode = true
+		floor_button.button_group = floor_group
+		floor_button.custom_minimum_size = Vector2(110, 32)
+		floor_button.add_theme_font_size_override("font_size", 9)
+		floor_tabs.add_child(floor_button)
+		_map_floor_buttons[floor_id] = floor_button
+	map_content.add_child(_label("Pilih penanda di peta untuk berpindah langsung.", 9, TEXT_MUTED))
 	_map_board = CafeMap.new()
 	_map_board.expanded = true
 	_map_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map_board.custom_minimum_size = Vector2(220, 180)
-	map_panel.add_child(_map_board)
+	_map_board.custom_minimum_size = Vector2(220, 150)
+	map_content.add_child(_map_board)
 	_map_board.station_selected.connect(_teleport_to_station)
 	_map_board.area_selected.connect(_teleport_to_area)
 	_map_board.player_position = _barista.global_position if is_instance_valid(_barista) else Vector3.ZERO
 	_map_board.target_station = _required_station()
+	_map_floor_buttons["ground_floor"].button_pressed = true
+
+
+func _set_map_floor(floor_id: String) -> void:
+	if not is_instance_valid(_map_board):
+		return
+	if not CafeMap.MAP_BOUNDS.has(floor_id):
+		push_error("Unknown map floor: %s" % floor_id)
+		return
+	_map_board.map_floor = floor_id
+	_map_board.queue_redraw()
+	var selected_button := _map_floor_buttons.get(floor_id) as Button
+	if is_instance_valid(selected_button):
+		selected_button.button_pressed = true
 
 
 func _teleport_to_station(station_id: String) -> void:
@@ -1142,14 +1265,14 @@ func _required_station() -> String:
 	return "cashier"
 
 
-func _is_near_station(station_id: String) -> bool:
+func _is_near_station(station_id: String, max_distance: float = INTERACT_DISTANCE) -> bool:
 	if not is_instance_valid(_barista):
 		return false
 	var target: Vector3 = GameManager.STATION_POSITIONS.get(station_id, Vector3.ZERO)
 	var player_position := _barista.global_position
 	player_position.y = 0
 	target.y = 0
-	return player_position.distance_to(target) <= INTERACT_DISTANCE
+	return player_position.distance_to(target) <= max_distance
 
 
 func _update_action_state() -> void:
@@ -1220,7 +1343,7 @@ func _on_primary_action() -> void:
 	if not _is_near_station(station_id):
 		if is_instance_valid(_barista):
 			var target: Vector3 = GameManager.STATION_POSITIONS.get(station_id, Vector3.ZERO)
-			_barista.call("set_move_target", target, INTERACT_DISTANCE - 0.15)
+			_barista.call("set_move_target", target, AUTO_DIRECTION_STOP_DISTANCE)
 			_set_feedback("Berjalan otomatis ke %s." % GameManager.STATION_LABELS.get(station_id, "stasiun"))
 		return
 	if not _selector_key.is_empty() and _selected_choice_index < 0:
@@ -1267,15 +1390,19 @@ func _update_auto_direction() -> void:
 			_update_auto_direction_button()
 			return
 		var customer := GameManager.active_customer
-		if _is_near_station("cashier") and customer.global_position.distance_to(GameManager.cashier_position) <= 0.9:
+		if (
+			_is_near_station("cashier", AUTO_DIRECTION_STOP_DISTANCE)
+			and customer.global_position.distance_to(GameManager.cashier_position) <= 0.9
+		):
 			GameManager.accept_customer()
 		else:
 			_move_auto_direction_to("cashier")
 			return
 	var station_id := _required_station()
 	if _is_near_station(station_id):
-		_barista.call("cancel_auto_move")
-		_auto_direction_station = ""
+		if _auto_direction_station != station_id or not bool(_barista.get("_auto_move_active")):
+			_barista.call("cancel_auto_move")
+			_auto_direction_station = ""
 	else:
 		_move_auto_direction_to(station_id)
 	_update_auto_direction_button()

@@ -1,6 +1,11 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
+const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
+const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
+const STAIR_TOP := Vector3(1.9, 4.19, -1.25)
+const SERVICE_COUNTER_WEST_X := -5.8
+const SERVICE_COUNTER_APPROACH_Z := -2.8
 signal sat_down(seat_index: int)
 signal stood_up(seat_index: int)
 
@@ -23,6 +28,7 @@ var _mouse_camera_drag := false
 var _auto_move_target := Vector3.ZERO
 var _auto_move_radius := 1.0
 var _auto_move_active := false
+var _auto_direct_waypoints := false
 var _auto_waypoints: Array[Vector3] = []
 var _auto_waypoint_index := 0
 var _navigation_wait := 0.0
@@ -68,6 +74,7 @@ func set_move_input(input: Vector2) -> void:
 		if _is_sitting:
 			_stand_up()
 		_auto_move_active = false
+		_auto_direct_waypoints = false
 		_pending_seat = false
 
 
@@ -84,6 +91,10 @@ func set_move_target(target: Vector3, stop_distance: float = 1.0) -> void:
 		_stand_up()
 	_auto_move_target = target
 	_auto_move_radius = maxf(0.35, stop_distance)
+	_auto_direct_waypoints = (
+		global_position.y < 1.0
+		and _needs_service_counter_entry(target, global_position)
+	)
 	_auto_waypoints = _route_to_target(target)
 	_auto_waypoint_index = 0
 	_navigation_wait = 0.0
@@ -102,7 +113,8 @@ func sit_at(seat: Dictionary) -> void:
 	_seat_stand_position = seat.get("stand_position", _seat_target + Vector3(0, 0, -0.8))
 	_seat_facing_yaw = float(seat.get("facing_yaw", rotation.y))
 	_seat_index = int(seat.get("index", -1))
-	set_move_target(_seat_target, 0.48)
+	set_move_target(_seat_stand_position, 0.55)
+	_auto_direct_waypoints = true
 	_pending_seat = true
 
 
@@ -116,15 +128,43 @@ func is_sitting() -> bool:
 
 func _route_to_target(target: Vector3) -> Array[Vector3]:
 	var waypoints: Array[Vector3] = []
-	if target.z <= -2.15 and global_position.y < 1.0 and global_position.z > -1.4:
+	if target.y > 1.0 and global_position.y < 1.0:
 		if global_position.z > 4.5:
-			waypoints.append(Vector3(0.0, 0.02, 4.35))
-		waypoints.append(Vector3(0.0, 0.02, 3.8))
-		waypoints.append(Vector3(-5.8, 0.02, 3.8))
-		waypoints.append(Vector3(-5.8, 0.02, -2.5))
-		waypoints.append(Vector3(-4.9, 0.02, -2.5))
+			waypoints.append(Vector3(0.0, 0.02, 4.2))
+		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
+		waypoints.append(STAIR_LANDING)
+		waypoints.append(STAIR_TOP)
+	elif target.y < 1.0 and global_position.y > 1.0:
+		waypoints.append(STAIR_TOP)
+		waypoints.append(STAIR_LANDING)
+		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
+	var route_origin := global_position if waypoints.is_empty() else waypoints[-1]
+	if _needs_service_counter_entry(target, route_origin):
+		if route_origin.z > 4.5:
+			route_origin = Vector3(0.0, 0.02, 4.2)
+			waypoints.append(route_origin)
+		if route_origin.z > 1.55 and route_origin.z < 3.6:
+			route_origin = Vector3(0.9, 0.02, 4.0)
+			waypoints.append(route_origin)
+		if route_origin.x > SERVICE_COUNTER_WEST_X:
+			route_origin.x = SERVICE_COUNTER_WEST_X
+			waypoints.append(route_origin)
+		if route_origin.z > SERVICE_COUNTER_APPROACH_Z:
+			route_origin = Vector3(SERVICE_COUNTER_WEST_X, 0.02, SERVICE_COUNTER_APPROACH_Z)
+			waypoints.append(route_origin)
+		waypoints.append(Vector3(target.x, 0.02, SERVICE_COUNTER_APPROACH_Z))
 	waypoints.append(target)
 	return waypoints
+
+
+func _needs_service_counter_entry(target: Vector3, route_origin: Vector3) -> bool:
+	return (
+		target.y < 1.0
+		and target.z < -2.0
+		and absf(target.x) <= 4.5
+		and route_origin.y < 1.0
+		and route_origin.z > -2.0
+	)
 
 
 func _set_next_auto_waypoint() -> void:
@@ -171,6 +211,7 @@ func _stand_up() -> void:
 
 func cancel_auto_move() -> void:
 	_auto_move_active = false
+	_auto_direct_waypoints = false
 
 
 func teleport_to(target: Vector3) -> void:
@@ -179,14 +220,15 @@ func teleport_to(target: Vector3) -> void:
 	global_position = target
 	velocity = Vector3.ZERO
 	_auto_move_active = false
+	_auto_direct_waypoints = false
 	_virtual_move = Vector2.ZERO
 	_pending_seat = false
 
 
 func _physics_process(delta: float) -> void:
 	if _is_sitting:
+		global_position = _seat_target
 		velocity = Vector3.ZERO
-		move_and_slide()
 		_update_camera()
 		return
 	var keyboard := Vector2(
@@ -201,15 +243,28 @@ func _physics_process(delta: float) -> void:
 			_movement_reference_yaw = _camera_yaw
 		_movement_input_active = true
 		_auto_move_active = false
+		_auto_direct_waypoints = false
 		movement_strength = minf(input_vector.length(), 1.0)
 		direction = _movement_direction(input_vector, _movement_reference_yaw)
 	elif _auto_move_active:
 		_movement_input_active = false
 		var to_target := _auto_move_target - global_position
 		to_target.y = 0.0
-		if to_target.length() <= _auto_move_radius:
+		var arrival_radius := _auto_move_radius + (0.05 if _pending_seat else 0.0)
+		if to_target.length() <= arrival_radius:
 			_auto_move_active = false
 			_finish_pending_seat()
+		elif _auto_direct_waypoints:
+			var to_waypoint := _auto_waypoints[_auto_waypoint_index] - global_position
+			to_waypoint.y = 0.0
+			if to_waypoint.length() <= navigation_agent.path_desired_distance:
+				_set_next_auto_waypoint()
+				if _auto_move_active:
+					to_waypoint = _auto_waypoints[_auto_waypoint_index] - global_position
+					to_waypoint.y = 0.0
+			if _auto_move_active:
+				direction = to_waypoint.normalized()
+				movement_strength = minf(1.0, (to_target.length() - _auto_move_radius) / 0.7)
 		elif navigation_agent.is_navigation_finished():
 			var waypoint := _auto_waypoints[_auto_waypoint_index]
 			var to_waypoint := waypoint - global_position
@@ -230,10 +285,12 @@ func _physics_process(delta: float) -> void:
 			direction.y = 0.0
 			direction = direction.normalized()
 			movement_strength = minf(1.0, (to_target.length() - _auto_move_radius) / 0.7)
-		if _pending_seat and Vector2(to_target.x, to_target.z).length() <= 0.72:
-			_collision_shape.set_deferred("disabled", true)
 	else:
 		_movement_input_active = false
+
+	if _is_sitting:
+		_update_camera()
+		return
 
 	var current_speed := run_speed if _sprint_pressed and movement_strength > 0.0 else walk_speed
 	if movement_strength > 0.0 and is_on_floor():

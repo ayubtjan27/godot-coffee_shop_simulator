@@ -1,7 +1,7 @@
 extends Control
 
 const GAME_SCENE_PATH := "res://scenes/main_cafe.tscn"
-const LOGO_PATH := "res://assets/branding/ayub_tjan_corporation.png"
+const LOGO_PATH := "res://assets/branding/ayub_tjan_corporation_transparent.png"
 const BACKGROUND := Color(0.035, 0.052, 0.043)
 const PANEL := Color(0.055, 0.081, 0.065, 0.97)
 const PANEL_ALT := Color(0.09, 0.14, 0.105, 0.98)
@@ -387,6 +387,7 @@ func _logo_texture() -> TextureRect:
 	texture.texture = load(LOGO_PATH) as Texture2D
 	texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return texture
 
 

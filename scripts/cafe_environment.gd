@@ -9,6 +9,9 @@ const TILE := Color(0.67, 0.62, 0.52)
 const WALL := Color(0.82, 0.77, 0.66)
 const STEEL := Color(0.40, 0.44, 0.43)
 const MEZZANINE_FLOOR_Y := 4.19
+const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
+const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
+const STAIR_TOP := Vector3(1.9, MEZZANINE_FLOOR_Y, -1.25)
 
 var _customer_display: Label3D
 var _seat_spots: Array[Dictionary] = []
@@ -165,18 +168,18 @@ func _build_second_floor() -> void:
 
 	_build_stair_flight_z(
 		"Lower mezzanine stair flight",
-		Vector3(4.25, 0.0, 2.45),
-		Vector3(4.25, 2.165, -0.82),
+		STAIR_BOTTOM,
+		Vector3(STAIR_LANDING.x, STAIR_LANDING.y, -0.65),
 		1.28,
-		12
+		11
 	)
-	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.18), Vector3(4.25, 2.095, -1.41), WOOD_LIGHT, 0.68, true)
+	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.4), Vector3(4.25, 2.095, -1.25), WOOD_LIGHT, 0.68)
 	_build_stair_flight_x(
 		"Upper mezzanine stair flight",
-		Vector3(4.25, 2.165, -2.0),
-		Vector3(1.9, MEZZANINE_FLOOR_Y, -2.0),
+		STAIR_LANDING,
+		STAIR_TOP,
 		1.28,
-		12
+		11
 	)
 
 	_box("Second floor rear wall", Vector3(14, 4.1, 0.22), Vector3(0, 6.25, -6.95), WALL, 0.9, true)
@@ -198,8 +201,35 @@ func _build_second_floor() -> void:
 		_box("Upper lounge back", Vector3(1.9, 0.82, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -5.68), WOOD, 0.78, true)
 		_box("Upper lounge table", Vector3(1.25, 0.1, 0.72), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -3.9), WOOD_LIGHT, 0.62, true)
 		_cylinder("Upper table pedestal", 0.075, 0.72, Vector3(x, MEZZANINE_FLOOR_Y + 0.39, -3.9), STEEL, 0.52, true)
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), PI, Vector3(0, 0, -0.8))
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), 0.0, Vector3(0, 0, 0.8))
+		_box(
+			"Mezzanine dining chair seat %d" % index,
+			Vector3(0.78, 0.12, 0.72),
+			Vector3(x, MEZZANINE_FLOOR_Y + 0.48, -3.1),
+			FOREST,
+			0.72,
+			true
+		)
+		_box(
+			"Mezzanine dining chair back %d" % index,
+			Vector3(0.78, 0.74, 0.12),
+			Vector3(x, MEZZANINE_FLOOR_Y + 0.83, -2.75),
+			WOOD,
+			0.75,
+			true
+		)
+		for leg in range(4):
+			var leg_x := x + (-0.29 if leg % 2 == 0 else 0.29)
+			var leg_z := -3.35 if leg < 2 else -2.85
+			_box(
+				"Mezzanine dining chair leg %d-%d" % [index, leg],
+				Vector3(0.08, 0.42, 0.08),
+				Vector3(leg_x, MEZZANINE_FLOOR_Y + 0.21, leg_z),
+				WOOD,
+				0.78,
+				true
+			)
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), PI, Vector3(1.3, 0, 0))
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), 0.0, Vector3(1.3, 0, 0))
 
 	_box("Atrium balcony rail left", Vector3(0.1, 0.92, 4.6), Vector3(-1.9, 4.67, 1.2), WOOD, 0.7, true)
 	_box("Atrium balcony rail right", Vector3(0.1, 0.92, 4.6), Vector3(6.45, 4.67, 1.2), WOOD, 0.7, true)
@@ -254,7 +284,7 @@ func _build_outdoor() -> void:
 		for index in range(4):
 			var z := 7.4 + index * 3.2
 			_box("Garden raised planter", Vector3(1.05, 0.58, 1.05), Vector3(side * 6.05, 0.29, z), WOOD, 0.82)
-			_cylinder("Garden tree trunk", 0.12, 1.5, Vector3(side * 6.05, 1.32, z), WOOD_LIGHT, 0.9)
+			_cylinder("Garden tree trunk", 0.12, 1.5, Vector3(side * 6.05, 1.32, z), WOOD_LIGHT, 0.9, true)
 			_sphere("Garden canopy", Vector3(0.9, 0.85, 0.9), Vector3(side * 6.05, 2.1, z), FOREST, 0.94)
 
 	_box("Patio pergola post left", Vector3(0.16, 3.1, 0.16), Vector3(-5.0, 1.55, 13.0), WOOD, 0.68, true)
@@ -282,11 +312,9 @@ func _build_stair_flight_z(label: String, start: Vector3, finish: Vector3, width
 	var length := Vector2(run, rise).length()
 	var angle := atan2(rise, run)
 	var center := (start + finish) * 0.5
-	var ramp := _box("%s support ramp" % label, Vector3(width, 0.16, length), center, WOOD_LIGHT, 0.7, true)
+	var ramp := _box("%s support ramp" % label, Vector3(width, 0.16, length), center, WOOD_LIGHT, 0.7)
 	ramp.rotation.x = angle * -direction
-	var ramp_body := get_node_or_null("%s support ramp collision" % label) as StaticBody3D
-	if is_instance_valid(ramp_body):
-		ramp_body.rotation.x = angle * -direction
+	_add_ramp_surface_collision(label, start, finish, width, true)
 	var tread := run / float(steps)
 	var riser := rise / float(steps)
 	for index in range(steps):
@@ -308,11 +336,9 @@ func _build_stair_flight_x(label: String, start: Vector3, finish: Vector3, width
 	var length := Vector2(run, rise).length()
 	var angle := atan2(rise, run)
 	var center := (start + finish) * 0.5
-	var ramp := _box("%s support ramp" % label, Vector3(length, 0.16, width), center, WOOD_LIGHT, 0.7, true)
+	var ramp := _box("%s support ramp" % label, Vector3(length, 0.16, width), center, WOOD_LIGHT, 0.7)
 	ramp.rotation.z = angle * direction
-	var ramp_body := get_node_or_null("%s support ramp collision" % label) as StaticBody3D
-	if is_instance_valid(ramp_body):
-		ramp_body.rotation.z = angle * direction
+	_add_ramp_surface_collision(label, start, finish, width, false)
 	var tread := run / float(steps)
 	var riser := rise / float(steps)
 	for index in range(steps):
@@ -325,6 +351,35 @@ func _build_stair_flight_x(label: String, start: Vector3, finish: Vector3, width
 		var shade: Color = [WOOD_LIGHT, Color(0.43, 0.28, 0.16), Color(0.52, 0.35, 0.21)][index % 3]
 		_box("%s tread %02d" % [label, index + 1], Vector3(tread + 0.025, step_height, width), position, shade, 0.76)
 	_add_stair_rails(label, start, finish, width, false)
+
+
+func _add_ramp_surface_collision(
+	label: String,
+	start: Vector3,
+	finish: Vector3,
+	width: float,
+	along_z: bool
+) -> void:
+	var side := Vector3(width * 0.5, 0, 0) if along_z else Vector3(0, 0, width * 0.5)
+	var start_left := start - side
+	var start_right := start + side
+	var finish_right := finish + side
+	var finish_left := finish - side
+	var faces := PackedVector3Array()
+	if (start_right - start_left).cross(finish_right - start_left).y > 0.0:
+		faces.append_array([start_left, start_right, finish_right, start_left, finish_right, finish_left])
+	else:
+		faces.append_array([start_left, finish_right, start_right, start_left, finish_left, finish_right])
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	var collision := CollisionShape3D.new()
+	collision.name = "WalkableSurface"
+	collision.shape = shape
+	var body := StaticBody3D.new()
+	body.name = "%s support ramp collision" % label
+	body.add_child(collision)
+	add_child(body)
 
 
 func _add_stair_rails(label: String, start: Vector3, finish: Vector3, width: float, along_z: bool) -> void:
