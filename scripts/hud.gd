@@ -153,9 +153,14 @@ class CafeMap extends Control:
 
 
 var _barista: CharacterBody3D
+var _cafe: CafeEnvironment
 var _safe_area: Control
 var _camera_touch_area: CameraTouchArea
 var _header_label: Label
+var _business_label: Label
+var _player_label: Label
+var _time_weather_label: Label
+var _weather_state := "Cerah"
 var _shop_button: Button
 var _order_name: Label
 var _order_detail: Label
@@ -179,6 +184,7 @@ var _order_panel: PanelContainer
 var _pickup_panel: PanelContainer
 var _map_board: CafeMap
 var _phone_button: Button
+var _sit_button: Button
 var _phone_overlay: Control
 var _phone_backdrop: ColorRect
 var _phone_frame: PanelContainer
@@ -226,9 +232,11 @@ func _process(delta: float) -> void:
 		_map_board.queue_redraw()
 	_update_action_state()
 	_update_auto_direction()
+	_update_seat_button()
 	_update_pickup_list()
+	_update_clock_labels()
 	if is_instance_valid(_phone_time_label):
-		_phone_time_label.text = "%02d:%02d" % [9 + GameManager.day_count % 3, 45]
+		_phone_time_label.text = _format_game_time()
 
 
 func _input(event: InputEvent) -> void:
@@ -240,10 +248,6 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 
-	if _phone_overlay.visible and not _phone_frame.get_global_rect().has_point(tap_position):
-		_close_phone()
-		get_viewport().set_input_as_handled()
-		return
 	if _settings_overlay.visible and not _settings_frame.get_global_rect().has_point(tap_position):
 		_close_settings()
 		get_viewport().set_input_as_handled()
@@ -254,6 +258,11 @@ func _input(event: InputEvent) -> void:
 
 func set_barista(barista: CharacterBody3D) -> void:
 	_barista = barista
+	_cafe = get_parent().get_node_or_null("CafeInterior") as CafeEnvironment
+	if not _barista.is_connected("sat_down", Callable(self, "_on_player_sat_down")):
+		_barista.connect("sat_down", Callable(self, "_on_player_sat_down"))
+	if not _barista.is_connected("stood_up", Callable(self, "_on_player_stood_up")):
+		_barista.connect("stood_up", Callable(self, "_on_player_stood_up"))
 	if is_instance_valid(_safe_area):
 		_add_joystick()
 
@@ -282,9 +291,12 @@ func _build_ui() -> void:
 	var brand_column := VBoxContainer.new()
 	brand_column.add_theme_constant_override("separation", 0)
 	header_row.add_child(brand_column)
-	var brand := _label("BEAN & BLOOM", 14, ACCENT)
-	brand_column.add_child(brand)
-	brand_column.add_child(_label("COFFEE HOUSE", 8, TEXT_MUTED))
+	_business_label = _label(GameManager.business_name, 14, ACCENT)
+	brand_column.add_child(_business_label)
+	_player_label = _label(GameManager.display_name, 8, TEXT_MUTED)
+	brand_column.add_child(_player_label)
+	_time_weather_label = _label("", 8, TEXT_PRIMARY)
+	brand_column.add_child(_time_weather_label)
 	_add_separator(header_row, true)
 	_shop_button = _button("BUKA TOKO", _on_toggle_open, false)
 	_shop_button.custom_minimum_size = Vector2(94, 34)
@@ -379,6 +391,17 @@ func _build_ui() -> void:
 		_panel_style(Color(0.13, 0.2, 0.15), ACCENT, 13)
 	)
 	_safe_area.add_child(_phone_button)
+	_sit_button = _button("DUDUK", _on_sit_button_pressed, false)
+	_sit_button.anchor_left = 0.82
+	_sit_button.anchor_top = 0.84
+	_sit_button.anchor_right = 0.985
+	_sit_button.anchor_bottom = 0.90
+	_sit_button.offset_left = 0
+	_sit_button.offset_top = 0
+	_sit_button.offset_right = 0
+	_sit_button.offset_bottom = 0
+	_sit_button.visible = false
+	_safe_area.add_child(_sit_button)
 
 	_station_panel = _panel(_safe_area, 0.73, 0.35, 0.985, 0.65)
 	var station_content := _margin(_station_panel, 9, 7, 9, 7)
@@ -529,7 +552,74 @@ func _toggle_phone() -> void:
 func _close_phone() -> void:
 	_phone_overlay.visible = false
 	_phone_page = "apps"
-	_phone_frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_layout_overlays()
+
+
+func _on_phone_backdrop_input(event: InputEvent) -> void:
+	var pressed: bool = (
+		event is InputEventScreenTouch and event.pressed
+	) or (
+		event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	)
+	if pressed and _phone_overlay.visible:
+		_close_phone()
+		get_viewport().set_input_as_handled()
+
+
+func _update_seat_button() -> void:
+	if not is_instance_valid(_sit_button) or not is_instance_valid(_barista):
+		return
+	var pending_seat := bool(_barista.get("_pending_seat"))
+	if bool(_barista.call("is_sitting")):
+		_sit_button.text = "BERDIRI"
+		_sit_button.visible = true
+	elif pending_seat:
+		_sit_button.text = "MENUJU KURSI"
+		_sit_button.visible = true
+	else:
+		var seat := _cafe.find_player_seat(_barista.global_position) if is_instance_valid(_cafe) else {}
+		_sit_button.visible = not seat.is_empty()
+		_sit_button.text = "DUDUK"
+
+
+func _on_sit_button_pressed() -> void:
+	if not is_instance_valid(_barista):
+		return
+	if bool(_barista.call("is_sitting")):
+		_barista.call("stand_up")
+		return
+	if not is_instance_valid(_cafe):
+		return
+	var seat := _cafe.find_player_seat(_barista.global_position)
+	if seat.is_empty():
+		return
+	_barista.call("sit_at", seat)
+
+
+func _on_player_sat_down(seat_index: int) -> void:
+	if is_instance_valid(_cafe):
+		_cafe.reserve_seat_for_player(seat_index)
+
+
+func _on_player_stood_up(seat_index: int) -> void:
+	if is_instance_valid(_cafe):
+		_cafe.release_seat_for_player(seat_index)
+
+
+func set_environment_status(weather: String) -> void:
+	_weather_state = weather
+	_update_clock_labels()
+
+
+func _update_clock_labels() -> void:
+	if is_instance_valid(_time_weather_label):
+		_time_weather_label.text = "%s  •  %s" % [_format_game_time(), _weather_state.to_upper()]
+
+
+func _format_game_time() -> String:
+	var hour := int(GameManager.world_time_minutes / 60) % 24
+	var minute := GameManager.world_time_minutes % 60
+	return "%02d:%02d" % [hour, minute]
 
 
 func _toggle_settings() -> void:
@@ -661,6 +751,7 @@ func _build_phone_overlay() -> void:
 	_phone_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_phone_backdrop.color = Color(0.015, 0.025, 0.02, 0.78)
 	_phone_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_phone_backdrop.gui_input.connect(_on_phone_backdrop_input)
 	_phone_overlay.add_child(_phone_backdrop)
 
 	_phone_frame = _panel(_phone_overlay, 0.28, 0.075, 0.72, 0.925)
@@ -708,11 +799,24 @@ func _build_phone_overlay() -> void:
 func _layout_overlays() -> void:
 	if not is_instance_valid(_phone_frame):
 		return
-	if _phone_page == "apps" or _phone_page == "info" or _phone_page == "settings":
+	if _phone_page == "map":
+		_phone_frame.anchor_left = 0.0
+		_phone_frame.anchor_top = 0.0
+		_phone_frame.anchor_right = 1.0
+		_phone_frame.anchor_bottom = 1.0
+		_phone_frame.offset_left = 10
+		_phone_frame.offset_top = 10
+		_phone_frame.offset_right = -10
+		_phone_frame.offset_bottom = -10
+	else:
 		_phone_frame.anchor_left = 0.36
 		_phone_frame.anchor_top = 0.04
 		_phone_frame.anchor_right = 0.64
 		_phone_frame.anchor_bottom = 0.96
+		_phone_frame.offset_left = 0
+		_phone_frame.offset_top = 0
+		_phone_frame.offset_right = 0
+		_phone_frame.offset_bottom = 0
 	if is_instance_valid(_settings_frame):
 		_settings_frame.anchor_left = 0.36
 		_settings_frame.anchor_right = 0.64
@@ -744,7 +848,7 @@ func _show_phone_apps() -> void:
 	var summary_margin := _margin(summary, 10, 7, 10, 7)
 	var summary_column := VBoxContainer.new()
 	summary_column.add_theme_constant_override("separation", 1)
-	summary_column.add_child(_label("BEAN & BLOOM  •  KEDAI AKTIF", 9, TEXT_MUTED))
+	summary_column.add_child(_label("%s  •  KEDAI AKTIF" % GameManager.business_name, 9, TEXT_MUTED))
 	summary_column.add_child(_label("Rp %s     ★ %d" % [_format_money(GameManager.cash), GameManager.reputation], 15, TEXT_PRIMARY))
 	summary_margin.add_child(summary_column)
 	_phone_body.add_child(summary)
@@ -814,10 +918,7 @@ func _open_phone_report() -> void:
 
 func _show_full_map() -> void:
 	_phone_page = "map"
-	_phone_frame.anchor_left = 0.0
-	_phone_frame.anchor_top = 0.0
-	_phone_frame.anchor_right = 1.0
-	_phone_frame.anchor_bottom = 1.0
+	_layout_overlays()
 	_phone_frame.add_theme_stylebox_override(
 		"panel",
 		_panel_style(Color(0.035, 0.06, 0.045, 0.99), Color(0.42, 0.55, 0.44), 0)
@@ -1208,6 +1309,9 @@ func _set_feedback(message: String) -> void:
 func _refresh() -> void:
 	if not is_instance_valid(_header_label):
 		return
+	_business_label.text = GameManager.business_name
+	_player_label.text = GameManager.display_name
+	_update_clock_labels()
 	_shop_button.text = "TUTUP TOKO" if GameManager.shop_is_open else "BUKA TOKO"
 	_header_label.text = "Lv %d • Hari %d • Rp %s • ★ %d" % [
 		GameManager.player_level,

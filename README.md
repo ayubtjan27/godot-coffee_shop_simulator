@@ -9,6 +9,13 @@ digunakan untuk APK Godot.
 
 ## Fitur prototipe
 
+- Layar pembuka beranimasi memakai logo Ayub Tjan Corporation, lalu memuat
+  scene kedai sebelum menampilkan menu Lanjutkan Main, Shop, Cloud, dan Keluar.
+  Menu Cloud dapat memilih profil biodata yang ada atau membuat biodata dan
+  listing coffee shop baru; profil aktif disimpan untuk pemuatan lokal berikutnya.
+- Profil Cloud saat ini belum menggunakan autentikasi. Backend yang tersedia
+  belum menyediakan endpoint Google/email login maupun pengaitan akun ke
+  biodata, sehingga layar Cloud menandai profil sebagai belum terikat akun.
 - Orientasi Android dipaksa landscape saat aplikasi mulai. HUD menampilkan
   profil toko, level, hari, saldo, dan pengaturan di bagian atas; antrean tugas
   yang dapat dilipat di kiri; panel racikan, pickup, dan peta di sisi kanan;
@@ -20,6 +27,13 @@ digunakan untuk APK Godot.
   diselesaikan saat pelanggan mengambil minumannya.
 - Interior kafe 3D prosedural: kasir, mesin espresso, steamer susu, syrup,
   pickup counter, tempat duduk, pencahayaan hangat, dan batas tabrakan.
+- Kedai dua lantai dengan tangga dua flight dan landing di dalam bangunan,
+  lounge mezzanine, patio/pergola parsial, taman, serta jalan sisi timur.
+  Tangga memiliki permukaan collision miring agar barista tetap menapak saat
+  berpindah flight; furnitur dan struktur utama menghalangi karakter.
+- Barista dapat duduk/berdiri di kursi. Pelanggan dine-in mengambil kursi kosong,
+  menunggu sebentar, lalu meninggalkan kursi; jam kedai bergerak satu jam game
+  per menit nyata dan cuaca berganti cerah, berawan, atau hujan.
 - Avatar barista orang ketiga dengan joystick sentuh, kontrol keyboard, kamera
   orbit, dan pinch-to-zoom.
 - Pelanggan prosedural dengan balon pesanan, tiket yang dibuat sejak masuk
@@ -151,15 +165,23 @@ versi berikutnya dapat mengganti versi sebelumnya.
 
 ## Sinkronisasi profil
 
-Untuk memakai profil biodata backend yang sudah ada, jalankan Godot dengan
-argumen ID:
+Menu **Cloud** memakai endpoint publik `GET /api/biodata?category=coffee_shop`
+dan `GET /api/businesses` untuk memuat daftar. Pemilihan profil memuat
+`GET /api/biodata/{id}` dan menyimpan ID profil serta cache gameplay di
+perangkat. Form **Buat Profil Baru** mengirim `POST /api/biodata`, lalu
+memeriksa listing berdasarkan `biodata_id` sebelum membuat `POST /api/businesses`
+bila belum ada. Progres gameplay tersinkron melalui `PUT /api/biodata/{id}`.
+
+Profil Cloud belum merupakan login atau akun privat: endpoint autentikasi
+Google/email dan relasi identitas-akun belum tersedia pada backend. Jangan
+memasukkan password atau token Google ke form profil ini. Untuk memakai profil
+tertentu saat pengujian, Godot tetap menerima argumen ID:
 
 ```bash
 godot --path . -- --player-id=1
 ```
 
-Godot dan service Flutter memakai base URL Vercel yang sama dan endpoint
-`/api/biodata/{id}` untuk memuat profil serta `PUT` untuk menyimpan perubahan.
+Godot dan service Flutter memakai base URL Vercel yang sama.
 Godot saat ini menyinkronkan subset profil—`cash`, reputasi, penjualan,
 stamina, level, hari, dan status toko—bukan seluruh sistem atau fitur gameplay
 Flutter. Nilai `cash` dipetakan ke field `cash`; field `balance` terpisah tidak

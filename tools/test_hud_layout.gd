@@ -36,8 +36,8 @@ func _test_hud_layout() -> void:
 	var hud := hud_scene.instantiate()
 	root.add_child(hud)
 	await process_frame
-	var player := CharacterBody3D.new()
-	player.set_script(load("res://scripts/barista.gd"))
+	var player_scene := load("res://scenes/characters/barista.tscn") as PackedScene
+	var player := player_scene.instantiate() as CharacterBody3D
 	root.add_child(player)
 	hud.call("set_barista", player)
 	await process_frame
@@ -233,7 +233,8 @@ func _test_hud_layout() -> void:
 	var pickup_top := environment.get_node("Pickup stone top") as MeshInstance3D
 	var mezzanine_floor := environment.get_node("Mezzanine rear floor") as MeshInstance3D
 	var garden_floor := environment.get_node("Garden patio stone floor") as MeshInstance3D
-	var ramp := environment.get_node("Mezzanine timber ramp") as MeshInstance3D
+	var lower_ramp := environment.get_node("Lower mezzanine stair flight support ramp") as MeshInstance3D
+	var upper_ramp := environment.get_node("Upper mezzanine stair flight support ramp") as MeshInstance3D
 	var cashier_display := environment.get_node("Barista Register Display") as Label3D
 	var customer_display := environment.get_node("Customer Order Display") as Label3D
 	if counter_top.position.z > -1.4 or absf(pickup_top.position.z - counter_top.position.z) > 0.01:
@@ -252,9 +253,25 @@ func _test_hud_layout() -> void:
 		push_error("The cafe should include an elevated lounge floor and an expanded outdoor patio.")
 		quit(1)
 		return
-	var ramp_collision := environment.get_node("Mezzanine timber ramp collision") as StaticBody3D
-	if ramp.rotation.x <= 0.0 or not is_equal_approx(ramp.rotation.x, ramp_collision.rotation.x):
-		push_error("The mezzanine ramp and its collision surface must share the same slope.")
+	var lower_ramp_collision := environment.get_node("Lower mezzanine stair flight support ramp collision") as StaticBody3D
+	var upper_ramp_collision := environment.get_node("Upper mezzanine stair flight support ramp collision") as StaticBody3D
+	if (
+		lower_ramp.rotation.x <= 0.0
+		or upper_ramp.rotation.z >= 0.0
+		or not is_equal_approx(lower_ramp.rotation.x, lower_ramp_collision.rotation.x)
+		or not is_equal_approx(upper_ramp.rotation.z, upper_ramp_collision.rotation.z)
+	):
+		push_error("Both compact stair flights must keep their ramp collision aligned with the visual slope.")
+		quit(1)
+		return
+	if environment.get_node_or_null("Lounge table 0 collision") == null or environment.get_node_or_null("Chair seat collision") == null:
+		push_error("Tables and chairs must block characters rather than remain decorative meshes.")
+		quit(1)
+		return
+	var interior_floor := environment.get_node("Warm stone tile floor") as MeshInstance3D
+	var interior_floor_mesh := interior_floor.mesh as BoxMesh
+	if interior_floor_mesh.size.z >= 14.0:
+		push_error("The interior and outdoor floors must meet without overlapping and z-fighting.")
 		quit(1)
 		return
 	var test_save_path := "user://coffee_shop_save_hud_test.cfg"
@@ -269,21 +286,47 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_save_path))
-	var player_collider := CollisionShape3D.new()
-	player_collider.position.y = 0.88
-	var player_capsule := CapsuleShape3D.new()
-	player_capsule.radius = 0.32
-	player_capsule.height = 1.75
-	player_collider.shape = player_capsule
-	player.add_child(player_collider)
-	player.call("teleport_to", Vector3(4.3, 0, 6.2))
+	await physics_frame
+	var stair_ray := PhysicsRayQueryParameters3D.create(Vector3(4.25, 4.0, 0.0), Vector3(4.25, -1.0, 0.0))
+	var stair_hit := environment.get_world_3d().direct_space_state.intersect_ray(stair_ray)
+	if stair_hit.is_empty() or not str(stair_hit.get("collider").name).contains("Lower mezzanine stair flight support ramp collision"):
+		push_error("The lower stair's walkable collision surface should be active: %s." % stair_hit)
+		quit(1)
+		return
+	player.call("teleport_to", Vector3(4.25, 0, 2.45))
 	player.set("_camera_yaw", 0.0)
+	player.set("_movement_reference_yaw", 0.0)
+	player.set("_movement_input_active", false)
 	player.call("set_move_input", Vector2(0, 1))
-	for _frame in range(200):
+	var lower_frames := 0
+	while player.global_position.z > -0.75 and lower_frames < 100:
+		await physics_frame
+		lower_frames += 1
+	player.call("set_move_input", Vector2.ZERO)
+	if lower_frames >= 100 or player.global_position.y < 1.75:
+		var collision_details := ""
+		for collision_index in range(player.get_slide_collision_count()):
+			var slide_collision := player.get_slide_collision(collision_index)
+			collision_details += "%s @ %s %s; " % [slide_collision.get_collider().get_path(), slide_collision.get_collider().global_position, slide_collision.get_normal()]
+		push_error("The first stair flight should reach the mid-height landing: %s velocity=%s collisions=%s." % [player.global_position, player.velocity, collision_details])
+		quit(1)
+		return
+	player.call("set_move_input", Vector2(0, 1))
+	var landing_frames := 0
+	while player.global_position.z > -1.62 and landing_frames < 30:
+		await physics_frame
+		landing_frames += 1
+	player.call("set_move_input", Vector2.ZERO)
+	if player.global_position.y < 2.0 or player.global_position.z > -1.35 or player.global_position.z < -2.0:
+		push_error("The player should cross the half-height landing without walking off it: %s." % player.global_position)
+		quit(1)
+		return
+	player.call("set_move_input", Vector2(1, 0))
+	for _frame in range(70):
 		await physics_frame
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 3.7 or player.global_position.z > -2.5:
-		push_error("The barista should reach the mezzanine ramp top; actual position: %s." % player.global_position)
+	if player.global_position.y < 3.9 or player.global_position.x > 2.4:
+		push_error("The turned stair flight should reach the mezzanine without leaving the interior: %s." % player.global_position)
 		quit(1)
 		return
 	var expected_station_top := 0.35 if root.get_visible_rect().size.y < 440.0 else 0.38
@@ -480,7 +523,7 @@ func _test_hud_layout() -> void:
 		push_error("The phone menu should open from its HUD button.")
 		quit(1)
 		return
-	hud.call("_input", outside_tap)
+	hud.call("_on_phone_backdrop_input", outside_tap)
 	if phone_overlay.visible:
 		push_error("Tapping outside the phone should dismiss its app drawer.")
 		quit(1)
@@ -492,6 +535,17 @@ func _test_hud_layout() -> void:
 		push_error("The map should expand to the full screen from the phone app drawer.")
 		quit(1)
 		return
+	hud.call("_close_phone")
+	hud.call("_toggle_phone")
+	phone_frame = hud.get("_phone_frame")
+	if not phone_overlay.visible or phone_frame.anchor_left <= 0.0 or phone_frame.anchor_right >= 1.0:
+		push_error("Reopening the phone after the full-screen map should restore its portrait app drawer.")
+		quit(1)
+		return
+	hud.call("_close_phone")
+	hud.call("_toggle_phone")
+	hud.call("_show_full_map")
+	phone_frame = hud.get("_phone_frame")
 	var map_board: Control = hud.get("_map_board")
 	await process_frame
 	var map_floor := Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
@@ -525,6 +579,7 @@ func _test_hud_layout() -> void:
 		push_error("Selecting the garden area on the map should teleport the barista there.")
 		quit(1)
 		return
+
 	print("Landscape HUD, explicit recipe choices, settings, popup dismissal, mezzanine, patio, and map teleport passed.")
 	environment.queue_free()
 	hud.queue_free()

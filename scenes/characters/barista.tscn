@@ -8,9 +8,13 @@ height = 1.75
 
 [node name="Barista" type="CharacterBody3D"]
 collision_layer = 1
-collision_mask = 1
+collision_mask = 3
 script = ExtResource("1_barista")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 position = Vector3(0, 0.88, 0)
 shape = SubResource("CapsuleShape_barista")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.24
+target_desired_distance = 0.3

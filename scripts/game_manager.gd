@@ -5,6 +5,7 @@ signal order_changed
 signal feedback_changed(message: String)
 signal customer_served(customer: Node3D)
 signal customer_at_pickup(customer: Node3D)
+signal profile_changed
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
 const STATION_POSITIONS := {
@@ -56,6 +57,7 @@ var max_stamina := 100
 var business_level := 1
 var player_level := 1
 var day_count := 1
+var world_time_minutes := 9 * 60
 var shop_is_open := true
 var coffee_stock := 24
 var milk_stock := 18
@@ -75,10 +77,23 @@ var seat_position := Vector3(3.2, 0, 2.4)
 var exit_position := Vector3(0, 0, 4.2)
 var pickup_position := Vector3(5.15, 0, 0.45)
 var api_player_id := 0
+var player_code := ""
+var display_name := "Barista"
+var business_name := "Coffee Shop"
+var player_bio := ""
+var business_tagline := ""
+var district_zone := "taman_kota"
+var seating_capacity := 8
+var skin_tone := "warm_tan"
+var custom_hair_color := "#2B1B17"
+var custom_shirt_color := "#E67E22"
+var active_profile: Dictionary = {}
 var _profile_loaded := false
 var _save_in_flight := false
 var _save_pending := false
+var _request_in_flight := false
 var _http: HTTPRequest
+signal _request_finished
 
 
 func _ready() -> void:
@@ -103,12 +118,23 @@ func _process(delta: float) -> void:
 			_complete_pickup(index)
 
 
+func advance_game_minute() -> void:
+	world_time_minutes += 1
+	if world_time_minutes >= 24 * 60:
+		world_time_minutes = 0
+		day_count += 1
+		state_changed.emit()
+
+
 func _read_player_id() -> int:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--player-id="):
 			var parsed := argument.trim_prefix("--player-id=").to_int()
 			if parsed > 0:
 				return parsed
+	var config := ConfigFile.new()
+	if config.load(LOCAL_SAVE_PATH) == OK:
+		return maxi(0, int(config.get_value("cloud", "player_id", 0)))
 	return 0
 
 
@@ -120,12 +146,27 @@ func _load_profile() -> void:
 	if not response.get("ok", false):
 		_report("Cloud profile load failed: %s" % response.get("error", "unknown error"))
 		return
-	var payload: Dictionary = response.get("data", {})
-	var profile: Dictionary = payload.get("data", {})
+	var profile := _response_data_object(response)
 	if profile.is_empty():
 		_report("Cloud profile response did not contain biodata.")
 		return
-	cash = int(profile.get("cash", cash))
+	_apply_profile(profile)
+	_report("Cloud profile loaded.")
+
+
+func _apply_profile(profile: Dictionary) -> void:
+	active_profile = profile.duplicate(true)
+	player_code = str(profile.get("player_code", player_code))
+	display_name = str(profile.get("display_name", display_name))
+	business_name = str(profile.get("business_name", business_name))
+	player_bio = str(profile.get("bio", player_bio))
+	business_tagline = str(profile.get("tagline", business_tagline))
+	district_zone = str(profile.get("district_zone", district_zone))
+	seating_capacity = int(profile.get("seating_capacity", seating_capacity))
+	skin_tone = str(profile.get("skin_tone", skin_tone))
+	custom_hair_color = str(profile.get("custom_hair_color", custom_hair_color))
+	custom_shirt_color = str(profile.get("custom_shirt_color", custom_shirt_color))
+	cash = _to_int(profile.get("cash", profile.get("balance", cash)), cash)
 	reputation = int(profile.get("reputation", reputation))
 	cups_sold = int(profile.get("cups_sold", cups_sold))
 	stamina = int(profile.get("stamina", stamina))
@@ -135,11 +176,182 @@ func _load_profile() -> void:
 	day_count = int(profile.get("day_count", day_count))
 	shop_is_open = bool(profile.get("is_open", shop_is_open))
 	_profile_loaded = true
+	var cache_error := _save_local_progress()
+	if cache_error != OK:
+		push_error("Cloud profile cache failed: %s" % error_string(cache_error))
+		_report("Cloud profile loaded, but the local cache could not be saved: %s" % error_string(cache_error))
 	state_changed.emit()
-	_report("Cloud profile loaded.")
+	profile_changed.emit()
+
+
+func load_cloud_profiles() -> Dictionary:
+	var biodata_response := await _request_json(
+		"%s/biodata?category=coffee_shop" % API_BASE_URL,
+		HTTPClient.METHOD_GET
+	)
+	if not biodata_response.get("ok", false):
+		return {"ok": false, "error": str(biodata_response.get("error", "Could not load cloud profiles."))}
+	var businesses_response := await _request_json(
+		"%s/businesses" % API_BASE_URL,
+		HTTPClient.METHOD_GET
+	)
+	return {
+		"ok": true,
+		"profiles": _response_data_array(biodata_response),
+		"businesses": _response_data_array(businesses_response) if businesses_response.get("ok", false) else [],
+		"business_error": "" if businesses_response.get("ok", false) else str(businesses_response.get("error", "Could not load businesses.")),
+	}
+
+
+func select_cloud_profile(profile_id: int) -> Dictionary:
+	if profile_id <= 0:
+		return {"ok": false, "error": "Select a valid cloud profile."}
+	var response := await _request_json(
+		"%s/biodata/%d" % [API_BASE_URL, profile_id],
+		HTTPClient.METHOD_GET
+	)
+	if not response.get("ok", false):
+		return {"ok": false, "error": str(response.get("error", "Could not load cloud profile."))}
+	var profile := _response_data_object(response)
+	if profile.is_empty():
+		return {"ok": false, "error": "Cloud profile response did not contain biodata."}
+	api_player_id = profile_id
+	_apply_profile(profile)
+	_report("Cloud profile selected: %s." % display_name)
+	return {"ok": true, "profile": active_profile.duplicate(true)}
+
+
+func create_cloud_profile(fields: Dictionary) -> Dictionary:
+	var biodata_payload := build_biodata_payload(fields)
+	if str(biodata_payload["display_name"]).is_empty() or str(biodata_payload["business_name"]).is_empty():
+		return {"ok": false, "error": "Nama barista dan nama coffee shop wajib diisi."}
+
+	var biodata_response := await _request_json(
+		"%s/biodata" % API_BASE_URL,
+		HTTPClient.METHOD_POST,
+		biodata_payload
+	)
+	if not biodata_response.get("ok", false):
+		return {"ok": false, "error": str(biodata_response.get("error", "Could not create biodata."))}
+	var profile := _response_data_object(biodata_response)
+	var profile_id := int(profile.get("id", 0))
+	if profile_id <= 0:
+		return {"ok": false, "error": "Biodata was created, but the server did not return its ID."}
+	var profile_defaults := {
+		"player_code": "",
+		"level": 1,
+		"reputation": 10,
+		"cash": biodata_payload["initial_cash"],
+		"cups_sold": 0,
+		"stamina": 100,
+		"max_stamina": 100,
+		"business_level": 1,
+		"player_level": 1,
+		"day_count": 1,
+		"is_open": true,
+	}
+	for field in profile_defaults:
+		if not profile.has(field):
+			profile[field] = profile_defaults[field]
+	for field in biodata_payload:
+		if not profile.has(field):
+			profile[field] = biodata_payload[field]
+
+	api_player_id = profile_id
+	_apply_profile(profile)
+	var businesses_response := await _request_json(
+		"%s/businesses" % API_BASE_URL,
+		HTTPClient.METHOD_GET
+	)
+	if not businesses_response.get("ok", false):
+		_report("Biodata created; business listing check failed: %s" % businesses_response.get("error", "unknown error"))
+		return {"ok": false, "partial": true, "error": "Profil dibuat, tetapi daftar bisnis tidak bisa diperiksa: %s" % businesses_response.get("error", "unknown error")}
+
+	var business_id := 0
+	for business in _response_data_array(businesses_response):
+		if int(business.get("biodata_id", 0)) == profile_id:
+			business_id = int(business.get("id", 0))
+			break
+	if business_id <= 0:
+		var business_payload := build_business_payload(profile_id, fields)
+		var business_response := await _request_json(
+			"%s/businesses" % API_BASE_URL,
+			HTTPClient.METHOD_POST,
+			business_payload
+		)
+		if not business_response.get("ok", false):
+			_report("Biodata created; business listing save failed: %s" % business_response.get("error", "unknown error"))
+			return {"ok": false, "partial": true, "error": "Profil dibuat, tetapi data bisnis gagal disimpan: %s" % business_response.get("error", "unknown error")}
+		var created_business := _response_data_object(business_response)
+		business_id = int(created_business.get("id", 0))
+	profile["business_listing_id"] = business_id
+	_apply_profile(profile)
+	_report("Cloud profile created: %s." % display_name)
+	return {"ok": true, "profile": active_profile.duplicate(true)}
+
+
+func build_biodata_payload(fields: Dictionary) -> Dictionary:
+	return {
+		"display_name": str(fields.get("display_name", "")).strip_edges(),
+		"business_name": str(fields.get("business_name", "")).strip_edges(),
+		"category_code": "coffee_shop",
+		"bio": str(fields.get("bio", "")).strip_edges(),
+		"skin_tone": str(fields.get("skin_tone", "warm_tan")).strip_edges(),
+		"custom_hair_color": str(fields.get("custom_hair_color", "#2B1B17")).strip_edges(),
+		"custom_shirt_color": str(fields.get("custom_shirt_color", "#E67E22")).strip_edges(),
+		"tagline": str(fields.get("tagline", "")).strip_edges(),
+		"district_zone": str(fields.get("district_zone", "taman_kota")).strip_edges(),
+		"seating_capacity": maxi(1, int(fields.get("seating_capacity", 8))),
+		"initial_cash": maxi(0, int(fields.get("initial_cash", 150000))),
+	}
+
+
+func build_business_payload(profile_id: int, fields: Dictionary) -> Dictionary:
+	return {
+		"biodata_id": profile_id,
+		"business_name": str(fields.get("business_name", "")).strip_edges(),
+		"category_code": "coffee_shop",
+		"tagline": str(fields.get("tagline", "")).strip_edges(),
+		"district_zone": str(fields.get("district_zone", "taman_kota")).strip_edges(),
+		"seating_capacity": maxi(1, int(fields.get("seating_capacity", 8))),
+		"is_open": true,
+		"popularity": 5,
+	}
+
+
+func _response_data_object(response: Dictionary) -> Dictionary:
+	var envelope: Variant = response.get("data", {})
+	if not envelope is Dictionary:
+		return {}
+	var data: Variant = envelope.get("data", {})
+	if data is Array:
+		return data[0] if not data.is_empty() and data[0] is Dictionary else {}
+	if data is Dictionary and data.has("data"):
+		data = data["data"]
+	return data if data is Dictionary else {}
+
+
+func _response_data_array(response: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var envelope: Variant = response.get("data", {})
+	if not envelope is Dictionary:
+		return result
+	var data: Variant = envelope.get("data", [])
+	if data is Array:
+		for item in data:
+			if item is Dictionary:
+				result.append(item)
+	elif data is Dictionary and data.get("data") is Array:
+		for item in data["data"]:
+			if item is Dictionary:
+				result.append(item)
+	return result
 
 
 func _request_json(url: String, method: int, payload: Variant = null) -> Dictionary:
+	while _request_in_flight:
+		await _request_finished
+	_request_in_flight = true
 	var headers := PackedStringArray(["Accept: application/json"])
 	var body := ""
 	if payload != null:
@@ -147,8 +359,12 @@ func _request_json(url: String, method: int, payload: Variant = null) -> Diction
 		body = JSON.stringify(payload)
 	var error := _http.request(url, headers, method, body)
 	if error != OK:
+		_request_in_flight = false
+		_request_finished.emit()
 		return {"ok": false, "error": "HTTP request could not start (%s)." % error_string(error)}
 	var result: Array = await _http.request_completed
+	_request_in_flight = false
+	_request_finished.emit()
 	var request_result: int = result[0]
 	var status_code: int = result[1]
 	var response_body: PackedByteArray = result[3]
@@ -506,7 +722,33 @@ func _load_local_progress() -> void:
 	business_level = int(config.get_value("profile", "business_level", business_level))
 	player_level = int(config.get_value("profile", "player_level", player_level))
 	day_count = int(config.get_value("profile", "day_count", day_count))
+	world_time_minutes = clampi(int(config.get_value("profile", "world_time_minutes", world_time_minutes)), 0, 1439)
 	shop_is_open = bool(config.get_value("profile", "shop_is_open", shop_is_open))
+	api_player_id = int(config.get_value("cloud", "player_id", api_player_id))
+	player_code = str(config.get_value("cloud", "player_code", player_code))
+	display_name = str(config.get_value("cloud", "display_name", display_name))
+	business_name = str(config.get_value("cloud", "business_name", business_name))
+	player_bio = str(config.get_value("cloud", "bio", player_bio))
+	business_tagline = str(config.get_value("cloud", "tagline", business_tagline))
+	district_zone = str(config.get_value("cloud", "district_zone", district_zone))
+	seating_capacity = int(config.get_value("cloud", "seating_capacity", seating_capacity))
+	skin_tone = str(config.get_value("cloud", "skin_tone", skin_tone))
+	custom_hair_color = str(config.get_value("cloud", "custom_hair_color", custom_hair_color))
+	custom_shirt_color = str(config.get_value("cloud", "custom_shirt_color", custom_shirt_color))
+	if api_player_id > 0:
+		active_profile = {
+			"id": api_player_id,
+			"player_code": player_code,
+			"display_name": display_name,
+			"business_name": business_name,
+			"bio": player_bio,
+			"tagline": business_tagline,
+			"district_zone": district_zone,
+			"seating_capacity": seating_capacity,
+			"skin_tone": skin_tone,
+			"custom_hair_color": custom_hair_color,
+			"custom_shirt_color": custom_shirt_color,
+		}
 
 
 func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
@@ -519,5 +761,26 @@ func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
 	config.set_value("profile", "business_level", business_level)
 	config.set_value("profile", "player_level", player_level)
 	config.set_value("profile", "day_count", day_count)
+	config.set_value("profile", "world_time_minutes", world_time_minutes)
 	config.set_value("profile", "shop_is_open", shop_is_open)
+	config.set_value("cloud", "player_id", api_player_id)
+	config.set_value("cloud", "player_code", player_code)
+	config.set_value("cloud", "display_name", display_name)
+	config.set_value("cloud", "business_name", business_name)
+	config.set_value("cloud", "bio", player_bio)
+	config.set_value("cloud", "tagline", business_tagline)
+	config.set_value("cloud", "district_zone", district_zone)
+	config.set_value("cloud", "seating_capacity", seating_capacity)
+	config.set_value("cloud", "skin_tone", skin_tone)
+	config.set_value("cloud", "custom_hair_color", custom_hair_color)
+	config.set_value("cloud", "custom_shirt_color", custom_shirt_color)
 	return config.save(path)
+
+
+func _to_int(value: Variant, fallback: int) -> int:
+	if value is int:
+		return value
+	if value is float:
+		return int(value)
+	var parsed := float(str(value))
+	return int(parsed) if is_finite(parsed) else fallback

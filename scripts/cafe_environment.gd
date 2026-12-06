@@ -8,8 +8,10 @@ const BRASS := Color(0.63, 0.46, 0.23)
 const TILE := Color(0.67, 0.62, 0.52)
 const WALL := Color(0.82, 0.77, 0.66)
 const STEEL := Color(0.40, 0.44, 0.43)
+const MEZZANINE_FLOOR_Y := 4.19
 
 var _customer_display: Label3D
+var _seat_spots: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -25,7 +27,7 @@ func _ready() -> void:
 
 
 func _build_room() -> void:
-	_box("Warm stone tile floor", Vector3(14, 0.18, 14), Vector3(0, -0.12, 0), TILE, 0.78, true)
+	_box("Warm stone tile floor", Vector3(14, 0.18, 12), Vector3(0, -0.12, -1), TILE, 0.78, true)
 	_box("Back wall", Vector3(14, 4.4, 0.22), Vector3(0, 2.05, -6.95), WALL, 0.9, true)
 	_box("Left wall", Vector3(0.22, 4.4, 14), Vector3(-6.95, 2.05, 0), WALL, 0.9, true)
 	_box("Right wall front pier", Vector3(0.22, 4.4, 4.2), Vector3(6.95, 2.05, -4.8), WALL, 0.9, true)
@@ -131,22 +133,24 @@ func _refresh_customer_display() -> void:
 
 func _build_lounge() -> void:
 	for index in range(3):
-		var x := -4.8 + index * 2.0
-		_box("Lounge table %d" % index, Vector3(1.25, 0.11, 0.85), Vector3(x, 0.92, 2.45), WOOD_LIGHT, 0.62)
-		_cylinder("Table pedestal %d" % index, 0.09, 0.82, Vector3(x, 0.44, 2.45), STEEL)
+		var x := -5.2 + index * 1.95
+		_box("Lounge table %d" % index, Vector3(1.25, 0.11, 0.85), Vector3(x, 0.92, 2.45), WOOD_LIGHT, 0.62, true)
+		_cylinder("Table pedestal %d" % index, 0.09, 0.82, Vector3(x, 0.44, 2.45), STEEL, 0.52, true)
+		_cylinder("Lounge coffee cup %d" % index, 0.11, 0.16, Vector3(x + 0.28, 1.06, 2.42), Color(0.84, 0.8, 0.7), 0.32)
 		for side in [-1.0, 1.0]:
 			var z := 1.85 if side < 0 else 3.05
-			_box("Chair seat", Vector3(0.78, 0.12, 0.72), Vector3(x, 0.48, z), FOREST, 0.72)
-			_box("Chair back", Vector3(0.78, 0.74, 0.12), Vector3(x, 0.83, z + (0.32 if side > 0 else -0.32)), WOOD, 0.75)
-	_box("Window-side dine-in table", Vector3(1.2, 0.11, 0.82), Vector3(6.05, 0.92, 2.25), WOOD_LIGHT, 0.62)
-	_cylinder("Window table pedestal", 0.09, 0.82, Vector3(6.05, 0.44, 2.25), STEEL)
-	for z in [1.65, 2.85]:
-		_box("Window-side chair seat", Vector3(0.72, 0.12, 0.66), Vector3(6.05, 0.48, z), FOREST, 0.72)
-		_box("Window-side chair back", Vector3(0.72, 0.74, 0.12), Vector3(6.05, 0.83, z + (0.3 if z > 2.0 else -0.3)), WOOD, 0.75)
-	_box("Lounge storage cabinet", Vector3(0.92, 1.45, 0.62), Vector3(-5.95, 0.73, 2.45), WOOD, 0.68)
-	_box("Cabinet counter", Vector3(1.0, 0.08, 0.68), Vector3(-5.95, 1.5, 2.45), WOOD_LIGHT, 0.52)
-	for index in range(2):
-		_box("Cabinet door %d" % index, Vector3(0.4, 1.1, 0.04), Vector3(-6.18 + index * 0.46, 0.75, 2.12), WOOD_LIGHT, 0.7)
+			var seat_position := Vector3(x, 0, z)
+			var back_z := z + (0.32 if side > 0 else -0.32)
+			_box("Chair seat", Vector3(0.78, 0.12, 0.72), Vector3(x, 0.48, z), FOREST, 0.72, true)
+			_box("Chair back", Vector3(0.78, 0.74, 0.12), Vector3(x, 0.83, back_z), WOOD, 0.75, true)
+			_register_seat(seat_position, PI if side < 0 else 0.0, Vector3(0, 0, side * 0.82))
+	var window_table_position := Vector3(6.12, 0, 3.5)
+	_box("Window-side dine-in table", Vector3(1.0, 0.11, 0.72), Vector3(6.12, 0.92, 3.5), WOOD_LIGHT, 0.62, true)
+	_cylinder("Window table pedestal", 0.09, 0.82, Vector3(6.12, 0.44, 3.5), STEEL, 0.52, true)
+	_cylinder("Window table coffee cup", 0.11, 0.16, Vector3(6.35, 1.06, 3.48), Color(0.84, 0.8, 0.7), 0.32)
+	_box("Window-side chair seat", Vector3(0.7, 0.12, 0.62), Vector3(5.96, 0.48, 2.72), FOREST, 0.72, true)
+	_box("Window-side chair back", Vector3(0.7, 0.74, 0.12), Vector3(5.96, 0.83, 2.42), WOOD, 0.75, true)
+	_register_seat(window_table_position + Vector3(-0.16, 0, -0.78), PI, Vector3(0, 0, -0.82))
 	_box("Plant pot", Vector3(0.52, 0.55, 0.52), Vector3(-6.15, 0.28, -3.9), Color(0.45, 0.25, 0.16), 0.88)
 	for index in range(5):
 		var leaf := _sphere("Plant leaf", Vector3(0.16, 0.52, 0.13), Vector3(-6.15 + sin(index * TAU / 5.0) * 0.23, 0.78, -3.9 + cos(index * TAU / 5.0) * 0.23), FOREST, 0.92)
@@ -155,45 +159,25 @@ func _build_lounge() -> void:
 
 func _build_second_floor() -> void:
 	var first_new_child := get_child_count()
-	_box("Mezzanine rear floor", Vector3(14, 0.18, 3.6), Vector3(0, 4.1, -5.15), TILE, 0.78, true)
-	_box("Mezzanine front left floor", Vector3(10.1, 0.18, 4.6), Vector3(-1.95, 4.1, -0.75), TILE, 0.78, true)
-	_box("Mezzanine front right floor", Vector3(1.6, 0.18, 4.6), Vector3(6.2, 4.1, -0.75), TILE, 0.78, true)
-	_box("Mezzanine stair landing", Vector3(1.45, 0.18, 1.3), Vector3(4.3, 4.1, -3.6), WOOD_LIGHT, 0.68, true)
+	_box("Mezzanine rear floor", Vector3(14, 0.18, 3.95), Vector3(0, MEZZANINE_FLOOR_Y - 0.09, -5.025), TILE, 0.78, true)
+	_box("Mezzanine front left floor", Vector3(9.0, 0.18, 4.6), Vector3(-2.5, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
+	_box("Mezzanine front right floor", Vector3(1.6, 0.18, 4.6), Vector3(6.2, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
 
-	var stair_run := 9.5
-	var stair_rise := 4.1
-	var stair_length := sqrt(stair_run * stair_run + stair_rise * stair_rise)
-	var stair_angle := atan(stair_rise / stair_run)
-	var ramp := _box(
-		"Mezzanine timber ramp",
-		Vector3(1.7, 0.16, stair_length),
-		Vector3(4.3, stair_rise * 0.5, 1.75),
-		WOOD_LIGHT,
-		0.72,
-		true
+	_build_stair_flight_z(
+		"Lower mezzanine stair flight",
+		Vector3(4.25, 0.0, 2.45),
+		Vector3(4.25, 2.165, -0.82),
+		1.28,
+		12
 	)
-	ramp.rotation.x = stair_angle
-	var ramp_collision := get_node_or_null("Mezzanine timber ramp collision") as StaticBody3D
-	if is_instance_valid(ramp_collision):
-		ramp_collision.rotation.x = stair_angle
-	for side in [-1.0, 1.0]:
-		for index in range(9):
-			var z := 6.5 - index * (stair_run / 8.0)
-			var post := _box(
-				"Ramp brass baluster",
-				Vector3(0.055, 0.82, 0.055),
-				Vector3(4.3 + side * 0.92, (6.5 - z) / stair_run * stair_rise + 0.42, z),
-				BRASS,
-				0.38
-			)
-		var rail := _box(
-			"Ramp timber handrail",
-			Vector3(0.1, 0.1, stair_length),
-			Vector3(4.3 + side * 0.92, 0.9 + stair_rise * 0.5, 1.75),
-			WOOD,
-			0.58
-		)
-		rail.rotation.x = stair_angle
+	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.18), Vector3(4.25, 2.095, -1.41), WOOD_LIGHT, 0.68, true)
+	_build_stair_flight_x(
+		"Upper mezzanine stair flight",
+		Vector3(4.25, 2.165, -2.0),
+		Vector3(1.9, MEZZANINE_FLOOR_Y, -2.0),
+		1.28,
+		12
+	)
 
 	_box("Second floor rear wall", Vector3(14, 4.1, 0.22), Vector3(0, 6.25, -6.95), WALL, 0.9, true)
 	_box("Second floor left wall", Vector3(0.22, 4.1, 14), Vector3(-6.95, 6.25, 0), WALL, 0.9, true)
@@ -203,21 +187,24 @@ func _build_second_floor() -> void:
 	for index in range(5):
 		var x := -5.6 + index * 2.8
 		_box("Upper roof rafter", Vector3(0.16, 0.18, 8.1), Vector3(x, 8.2, -2.7), WOOD_LIGHT, 0.7)
+	for index in range(8):
+		var z := -6.1 + index * 1.05
+		_box("Upper ceiling timber slat", Vector3(13.6, 0.12, 0.16), Vector3(0, 8.1, z), WOOD, 0.7)
+	_build_rattan_feature()
 
 	for index in range(3):
 		var x := -4.8 + index * 3.0
-		_box("Upper lounge banquette", Vector3(1.9, 0.62, 0.78), Vector3(x, 4.47, -5.35), FOREST, 0.82)
-		_box("Upper lounge back", Vector3(1.9, 0.82, 0.16), Vector3(x, 4.88, -5.68), WOOD, 0.78)
-		_box("Upper lounge table", Vector3(1.25, 0.1, 0.72), Vector3(x, 4.88, -3.9), WOOD_LIGHT, 0.62)
-		_cylinder("Upper table pedestal", 0.075, 0.72, Vector3(x, 4.49, -3.9), STEEL)
+		_box("Upper lounge banquette", Vector3(1.9, 0.62, 0.78), Vector3(x, MEZZANINE_FLOOR_Y + 0.37, -5.35), FOREST, 0.82, true)
+		_box("Upper lounge back", Vector3(1.9, 0.82, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -5.68), WOOD, 0.78, true)
+		_box("Upper lounge table", Vector3(1.25, 0.1, 0.72), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -3.9), WOOD_LIGHT, 0.62, true)
+		_cylinder("Upper table pedestal", 0.075, 0.72, Vector3(x, MEZZANINE_FLOOR_Y + 0.39, -3.9), STEEL, 0.52, true)
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), PI, Vector3(0, 0, -0.8))
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), 0.0, Vector3(0, 0, 0.8))
 
-	_box("Atrium balcony rail left", Vector3(0.1, 0.92, 4.6), Vector3(-1.9, 4.67, 1.2), WOOD, 0.7)
-	_box("Atrium balcony rail right", Vector3(0.1, 0.92, 4.6), Vector3(6.45, 4.67, 1.2), WOOD, 0.7)
-	_box("Atrium balcony rail front", Vector3(4.1, 0.92, 0.1), Vector3(0.35, 4.67, 3.45), WOOD, 0.7)
-	_box("Atrium balcony rail front right", Vector3(1.4, 0.92, 0.1), Vector3(5.55, 4.67, 3.45), WOOD, 0.7)
-	_box("Stairwell rail left", Vector3(0.1, 0.92, 4.5), Vector3(3.25, 4.67, -0.75), WOOD, 0.7)
-	_box("Stairwell rail right", Vector3(0.1, 0.92, 4.5), Vector3(5.35, 4.67, -0.75), WOOD, 0.7)
-
+	_box("Atrium balcony rail left", Vector3(0.1, 0.92, 4.6), Vector3(-1.9, 4.67, 1.2), WOOD, 0.7, true)
+	_box("Atrium balcony rail right", Vector3(0.1, 0.92, 4.6), Vector3(6.45, 4.67, 1.2), WOOD, 0.7, true)
+	_box("Atrium balcony rail front", Vector3(4.1, 0.92, 0.1), Vector3(0.35, 4.67, 3.45), WOOD, 0.7, true)
+	_box("Atrium balcony rail front right", Vector3(1.4, 0.92, 0.1), Vector3(5.55, 4.67, 3.45), WOOD, 0.7, true)
 	_box("Upper floor planter", Vector3(0.6, 0.46, 0.6), Vector3(-5.8, 4.38, -1.1), Color(0.45, 0.25, 0.16), 0.88)
 	for index in range(5):
 		_sphere(
@@ -233,19 +220,35 @@ func _build_second_floor() -> void:
 func _build_outdoor() -> void:
 	var first_new_child := get_child_count()
 	_box("Garden patio stone floor", Vector3(14, 0.18, 14), Vector3(0, -0.12, 12), Color(0.48, 0.48, 0.39), 0.94, true)
+	_box("East garden footpath", Vector3(2.4, 0.08, 22), Vector3(8.15, -0.03, 6), Color(0.62, 0.57, 0.47), 0.9, true)
+	_box("Garden road connector", Vector3(1.35, 0.08, 2.4), Vector3(10.03, -0.03, 5), Color(0.62, 0.57, 0.47), 0.9, true)
+	_box("East-side public road", Vector3(5.0, 0.12, 30), Vector3(13.2, -0.04, 5), Color(0.18, 0.2, 0.19), 0.96, true)
+	for index in range(11):
+		_box("Road center marker %d" % index, Vector3(0.12, 0.025, 1.1), Vector3(13.2, 0.035, -8.0 + index * 2.55), Color(0.88, 0.78, 0.53), 0.84)
+	_box("Garden road curb", Vector3(0.18, 0.2, 30), Vector3(10.55, 0.02, 5), Color(0.69, 0.64, 0.53), 0.86)
+	for index in range(24):
+		_box(
+			"East facade timber screen %d" % index,
+			Vector3(0.14, 3.35, 0.12),
+			Vector3(7.14, 2.0, -6.1 + index * 0.44),
+			WOOD_LIGHT if index % 3 == 0 else WOOD,
+			0.82
+		)
 	for index in range(8):
 		var z := 5.4 + index * 1.35
-		_box("Garden entry path paver", Vector3(2.2, 0.035, 0.95), Vector3(0, 0.0, z), Color(0.7, 0.65, 0.54), 0.9)
+		_box("Garden entry path paver", Vector3(2.2, 0.035, 0.95), Vector3(0, 0.005, z), Color(0.7, 0.65, 0.54), 0.9)
 
 	for table_index in range(3):
 		var x := -4.5 + table_index * 4.5
 		var z := 10.2 if table_index != 1 else 14.5
-		_box("Garden dine-in table", Vector3(1.3, 0.12, 0.9), Vector3(x, 0.92, z), WOOD_LIGHT, 0.62)
-		_cylinder("Garden table pedestal", 0.09, 0.82, Vector3(x, 0.44, z), STEEL)
+		_box("Garden dine-in table", Vector3(1.3, 0.12, 0.9), Vector3(x, 0.92, z), WOOD_LIGHT, 0.62, true)
+		_cylinder("Garden table pedestal", 0.09, 0.82, Vector3(x, 0.44, z), STEEL, 0.52, true)
+		_cylinder("Garden coffee cup", 0.11, 0.16, Vector3(x + 0.3, 1.06, z), Color(0.84, 0.8, 0.7), 0.32)
 		for side in [-1.0, 1.0]:
 			var chair_z: float = z + float(side) * 0.78
-			_box("Garden chair seat", Vector3(0.76, 0.12, 0.66), Vector3(x, 0.48, chair_z), FOREST, 0.72)
-			_box("Garden chair back", Vector3(0.76, 0.72, 0.12), Vector3(x, 0.82, chair_z + side * 0.32), WOOD, 0.75)
+			_box("Garden chair seat", Vector3(0.76, 0.12, 0.66), Vector3(x, 0.48, chair_z), FOREST, 0.72, true)
+			_box("Garden chair back", Vector3(0.76, 0.72, 0.12), Vector3(x, 0.82, chair_z + side * 0.32), WOOD, 0.75, true)
+			_register_seat(Vector3(x, 0, chair_z), PI if side < 0 else 0.0, Vector3(0, 0, side * 0.82))
 
 	for side in [-1.0, 1.0]:
 		for index in range(4):
@@ -254,13 +257,15 @@ func _build_outdoor() -> void:
 			_cylinder("Garden tree trunk", 0.12, 1.5, Vector3(side * 6.05, 1.32, z), WOOD_LIGHT, 0.9)
 			_sphere("Garden canopy", Vector3(0.9, 0.85, 0.9), Vector3(side * 6.05, 2.1, z), FOREST, 0.94)
 
-	_box("Patio pergola post left", Vector3(0.16, 3.1, 0.16), Vector3(-5.0, 1.55, 13.0), WOOD, 0.68)
-	_box("Patio pergola post right", Vector3(0.16, 3.1, 0.16), Vector3(5.0, 1.55, 13.0), WOOD, 0.68)
+	_box("Patio pergola post left", Vector3(0.16, 3.1, 0.16), Vector3(-5.0, 1.55, 13.0), WOOD, 0.68, true)
+	_box("Patio pergola post right", Vector3(0.16, 3.1, 0.16), Vector3(5.0, 1.55, 13.0), WOOD, 0.68, true)
 	_box("Patio pergola crossbeam", Vector3(10.1, 0.18, 0.2), Vector3(0, 3.05, 13.0), WOOD_LIGHT, 0.65)
+	_box("Pergola weatherproof roof panel", Vector3(4.8, 0.16, 4.2), Vector3(-2.55, 3.12, 13.0), WOOD_LIGHT, 0.72)
+	_box("Pergola roof fascia", Vector3(4.95, 0.18, 0.18), Vector3(-2.55, 3.0, 10.82), WOOD, 0.68)
 	for index in range(7):
 		_box(
 			"Patio pergola slat",
-			Vector3(0.12, 0.12, 4.2),
+			Vector3(0.16, 0.12, 4.2),
 			Vector3(-4.3 + index * 1.43, 3.08, 13.0),
 			WOOD,
 			0.68
@@ -268,6 +273,170 @@ func _build_outdoor() -> void:
 	_box("Garden water feature basin", Vector3(1.7, 0.34, 1.7), Vector3(0, 0.17, 17.6), Color(0.31, 0.38, 0.34), 0.3)
 	_cylinder("Garden water feature", 0.38, 0.32, Vector3(0, 0.51, 17.6), Color(0.31, 0.53, 0.57), 0.12)
 	_disable_shadows_since(first_new_child)
+
+
+func _build_stair_flight_z(label: String, start: Vector3, finish: Vector3, width: float, steps: int) -> void:
+	var run := absf(start.z - finish.z)
+	var rise := finish.y - start.y
+	var direction := -1.0 if finish.z < start.z else 1.0
+	var length := Vector2(run, rise).length()
+	var angle := atan2(rise, run)
+	var center := (start + finish) * 0.5
+	var ramp := _box("%s support ramp" % label, Vector3(width, 0.16, length), center, WOOD_LIGHT, 0.7, true)
+	ramp.rotation.x = angle * -direction
+	var ramp_body := get_node_or_null("%s support ramp collision" % label) as StaticBody3D
+	if is_instance_valid(ramp_body):
+		ramp_body.rotation.x = angle * -direction
+	var tread := run / float(steps)
+	var riser := rise / float(steps)
+	for index in range(steps):
+		var step_height := riser * float(index + 1)
+		var position := Vector3(
+			start.x,
+			start.y + step_height * 0.5,
+			start.z + direction * tread * (float(index) + 0.5)
+		)
+		var shade: Color = [WOOD_LIGHT, Color(0.43, 0.28, 0.16), Color(0.52, 0.35, 0.21)][index % 3]
+		_box("%s tread %02d" % [label, index + 1], Vector3(width, step_height, tread + 0.025), position, shade, 0.76)
+	_add_stair_rails(label, start, finish, width, true)
+
+
+func _build_stair_flight_x(label: String, start: Vector3, finish: Vector3, width: float, steps: int) -> void:
+	var run := absf(start.x - finish.x)
+	var rise := finish.y - start.y
+	var direction := -1.0 if finish.x < start.x else 1.0
+	var length := Vector2(run, rise).length()
+	var angle := atan2(rise, run)
+	var center := (start + finish) * 0.5
+	var ramp := _box("%s support ramp" % label, Vector3(length, 0.16, width), center, WOOD_LIGHT, 0.7, true)
+	ramp.rotation.z = angle * direction
+	var ramp_body := get_node_or_null("%s support ramp collision" % label) as StaticBody3D
+	if is_instance_valid(ramp_body):
+		ramp_body.rotation.z = angle * direction
+	var tread := run / float(steps)
+	var riser := rise / float(steps)
+	for index in range(steps):
+		var step_height := riser * float(index + 1)
+		var position := Vector3(
+			start.x + direction * tread * (float(index) + 0.5),
+			start.y + step_height * 0.5,
+			start.z
+		)
+		var shade: Color = [WOOD_LIGHT, Color(0.43, 0.28, 0.16), Color(0.52, 0.35, 0.21)][index % 3]
+		_box("%s tread %02d" % [label, index + 1], Vector3(tread + 0.025, step_height, width), position, shade, 0.76)
+	_add_stair_rails(label, start, finish, width, false)
+
+
+func _add_stair_rails(label: String, start: Vector3, finish: Vector3, width: float, along_z: bool) -> void:
+	for side in [-1.0, 1.0]:
+		var first_post := 0 if along_z else 1
+		for index in range(first_post, 7):
+			var progress := float(index) / 6.0
+			var post_position := start.lerp(finish, progress)
+			post_position.y += 0.58
+			if along_z:
+				post_position.x += side * (width * 0.5 + 0.12)
+			else:
+				post_position.z += side * (width * 0.5 + 0.12)
+			_box("%s brass baluster" % label, Vector3(0.055, 1.08, 0.055), post_position, BRASS, 0.42, true)
+		var rail_center := (start + finish) * 0.5
+		rail_center.y += 1.1
+		if along_z:
+			rail_center.x += side * (width * 0.5 + 0.12)
+			var rail := _box("%s timber handrail" % label, Vector3(0.12, 0.12, start.distance_to(finish)), rail_center, WOOD, 0.58, true)
+			rail.rotation.x = atan2(finish.y - start.y, absf(finish.z - start.z)) * (1.0 if finish.z < start.z else -1.0)
+		else:
+			rail_center.z += side * (width * 0.5 + 0.12)
+			var rail := _box("%s timber handrail" % label, Vector3(start.distance_to(finish), 0.12, 0.12), rail_center, WOOD, 0.58, true)
+			rail.rotation.z = atan2(finish.y - start.y, finish.x - start.x)
+
+
+func _build_rattan_feature() -> void:
+	var rattan_material := _material(Color(0.58, 0.41, 0.25), 0.82)
+	for index in range(4):
+		var hoop := MeshInstance3D.new()
+		hoop.name = "Woven atrium pendant hoop %d" % index
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.025
+		torus.outer_radius = 0.72
+		torus.rings = 24
+		torus.ring_segments = 8
+		hoop.mesh = torus
+		hoop.material_override = rattan_material
+		hoop.position = Vector3(3.9, 7.35, -0.7)
+		hoop.scale = Vector3(1.8, 0.78, 1.0)
+		hoop.rotation_degrees = Vector3(index * 17.0, index * 43.0, index * 13.0)
+		add_child(hoop)
+
+
+func _register_seat(position: Vector3, facing_yaw: float, stand_offset: Vector3) -> void:
+	_seat_spots.append({
+		"position": position,
+		"facing_yaw": facing_yaw,
+		"stand_position": position + stand_offset,
+		"occupant": 0,
+	})
+
+
+func find_player_seat(position: Vector3, max_distance: float = 1.5) -> Dictionary:
+	var nearest: Dictionary = {}
+	var nearest_distance := max_distance
+	for index in range(_seat_spots.size()):
+		var spot: Dictionary = _seat_spots[index]
+		var seat_position: Vector3 = spot["position"]
+		if int(spot["occupant"]) != 0:
+			continue
+		var distance := Vector2(position.x - seat_position.x, position.z - seat_position.z).length()
+		if distance <= nearest_distance and absf(position.y - seat_position.y) < 1.0:
+			nearest_distance = distance
+			nearest = spot.duplicate()
+			nearest["index"] = index
+	return nearest
+
+
+func claim_customer_seat(customer: Node3D) -> Dictionary:
+	var available := -1
+	var nearest_distance := INF
+	for index in range(_seat_spots.size()):
+		var spot: Dictionary = _seat_spots[index]
+		if int(spot["occupant"]) != 0:
+			continue
+		var seat_position: Vector3 = spot["position"]
+		if absf(customer.global_position.y - seat_position.y) > 4.5:
+			continue
+		var distance := customer.global_position.distance_to(seat_position)
+		if distance < nearest_distance:
+			nearest_distance = distance
+			available = index
+	if available < 0:
+		return {}
+	_seat_spots[available]["occupant"] = customer.get_instance_id()
+	var result := _seat_spots[available].duplicate()
+	result["index"] = available
+	return result
+
+
+func reserve_seat_for_player(seat_index: int) -> void:
+	if seat_index >= 0 and seat_index < _seat_spots.size() and int(_seat_spots[seat_index]["occupant"]) == 0:
+		_seat_spots[seat_index]["occupant"] = -1
+
+
+func release_seat_for_player(seat_index: int) -> void:
+	if seat_index >= 0 and seat_index < _seat_spots.size() and int(_seat_spots[seat_index]["occupant"]) == -1:
+		_seat_spots[seat_index]["occupant"] = 0
+
+
+func release_customer_seat(customer: Node3D) -> void:
+	for spot in _seat_spots:
+		if int(spot["occupant"]) == customer.get_instance_id():
+			spot["occupant"] = 0
+
+
+func _exit_tree() -> void:
+	if GameManager.order_changed.is_connected(_refresh_customer_display):
+		GameManager.order_changed.disconnect(_refresh_customer_display)
+	if GameManager.state_changed.is_connected(_refresh_customer_display):
+		GameManager.state_changed.disconnect(_refresh_customer_display)
 
 
 func _disable_shadows_since(first_child_index: int) -> void:
@@ -357,7 +526,8 @@ func _cylinder(
 	height: float,
 	position: Vector3,
 	color: Color,
-	roughness: float = 0.52
+	roughness: float = 0.52,
+	collision: bool = false
 ) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = radius
@@ -369,6 +539,17 @@ func _cylinder(
 	instance.position = position
 	instance.material_override = _material(color, roughness)
 	add_child(instance)
+	if collision:
+		var body := StaticBody3D.new()
+		body.name = "%s collision" % label
+		body.position = position
+		var shape := CollisionShape3D.new()
+		var cylinder_shape := CylinderShape3D.new()
+		cylinder_shape.radius = radius
+		cylinder_shape.height = height
+		shape.shape = cylinder_shape
+		body.add_child(shape)
+		add_child(body)
 	return instance
 
 
