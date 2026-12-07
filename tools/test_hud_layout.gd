@@ -200,6 +200,10 @@ func _test_hud_layout() -> void:
 		push_error("Movement joystick is not square at the test resolution.")
 		quit(1)
 		return
+	if joystick.size.x < 180.0:
+		push_error("The movement joystick should have a mobile-friendly touch diameter of at least 180 pixels.")
+		quit(1)
+		return
 	var joystick_center := joystick.size * 0.5
 	var joystick_touch := InputEventScreenTouch.new()
 	joystick_touch.index = 3
@@ -279,6 +283,12 @@ func _test_hud_layout() -> void:
 		push_error("The cafe should include an elevated lounge floor and an expanded outdoor patio.")
 		quit(1)
 		return
+	for board_index in range(3):
+		var board := environment.get_node_or_null("Backbar digital menu display %d" % board_index) as MeshInstance3D
+		if board == null or not (board.material_override as StandardMaterial3D).emission_enabled:
+			push_error("The backbar should have three emissive digital menu displays.")
+			quit(1)
+			return
 	var lower_ramp_collision := environment.get_node("Lower mezzanine stair flight support ramp collision") as StaticBody3D
 	var upper_ramp_collision := environment.get_node("Upper mezzanine stair flight support ramp collision") as StaticBody3D
 	if (
@@ -294,7 +304,7 @@ func _test_hud_layout() -> void:
 		push_error("Tables and chairs must block characters rather than remain decorative meshes.")
 		quit(1)
 		return
-	for chair_index in range(3):
+	for chair_index in range(4):
 		if (
 			environment.get_node_or_null("Mezzanine dining chair seat %d collision" % chair_index) == null
 			or environment.get_node_or_null("Mezzanine dining chair back %d collision" % chair_index) == null
@@ -302,6 +312,14 @@ func _test_hud_layout() -> void:
 			push_error("Every mezzanine dine-in table should have a physical chair and collision.")
 			quit(1)
 			return
+	var umbrella_count := 0
+	for child in environment.get_children():
+		if child.name.begins_with("Forest green patio umbrella "):
+			umbrella_count += 1
+	if umbrella_count < 4:
+		push_error("The outdoor patio should provide four shaded dine-in tables.")
+		quit(1)
+		return
 	if (
 		environment.get_node_or_null("Half-height stair landing collision") != null
 		or environment.get_node_or_null("Garden tree trunk collision") == null

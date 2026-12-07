@@ -195,12 +195,34 @@ func _build_second_floor() -> void:
 		_box("Upper ceiling timber slat", Vector3(13.6, 0.12, 0.16), Vector3(0, 8.1, z), WOOD, 0.7)
 	_build_rattan_feature()
 
-	for index in range(3):
+	for index in range(4):
 		var x := -4.8 + index * 3.0
 		_box("Upper lounge banquette", Vector3(1.9, 0.62, 0.78), Vector3(x, MEZZANINE_FLOOR_Y + 0.37, -5.35), FOREST, 0.82, true)
 		_box("Upper lounge back", Vector3(1.9, 0.82, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -5.68), WOOD, 0.78, true)
 		_box("Upper lounge table", Vector3(1.25, 0.1, 0.72), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -3.9), WOOD_LIGHT, 0.62, true)
 		_cylinder("Upper table pedestal", 0.075, 0.72, Vector3(x, MEZZANINE_FLOOR_Y + 0.39, -3.9), STEEL, 0.52, true)
+		_box(
+			"Upper coworking laptop base %d" % index,
+			Vector3(0.46, 0.035, 0.32),
+			Vector3(x - 0.16, MEZZANINE_FLOOR_Y + 0.855, -3.91),
+			STEEL,
+			0.42
+		)
+		_box(
+			"Upper coworking laptop screen %d" % index,
+			Vector3(0.44, 0.3, 0.035),
+			Vector3(x - 0.16, MEZZANINE_FLOOR_Y + 1.01, -4.04),
+			Color(0.08, 0.14, 0.13),
+			0.28
+		)
+		_cylinder(
+			"Upper lounge coffee cup %d" % index,
+			0.075,
+			0.12,
+			Vector3(x + 0.38, MEZZANINE_FLOOR_Y + 0.9, -3.88),
+			Color(0.88, 0.83, 0.72),
+			0.3
+		)
 		_box(
 			"Mezzanine dining chair seat %d" % index,
 			Vector3(0.78, 0.12, 0.72),
@@ -231,10 +253,26 @@ func _build_second_floor() -> void:
 		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), PI, Vector3(1.3, 0, 0))
 		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), 0.0, Vector3(1.3, 0, 0))
 
-	_box("Atrium balcony rail left", Vector3(0.1, 0.92, 4.6), Vector3(-1.9, 4.67, 1.2), WOOD, 0.7, true)
-	_box("Atrium balcony rail right", Vector3(0.1, 0.92, 4.6), Vector3(6.45, 4.67, 1.2), WOOD, 0.7, true)
-	_box("Atrium balcony rail front", Vector3(4.1, 0.92, 0.1), Vector3(0.35, 4.67, 3.45), WOOD, 0.7, true)
-	_box("Atrium balcony rail front right", Vector3(1.4, 0.92, 0.1), Vector3(5.55, 4.67, 3.45), WOOD, 0.7, true)
+	for rail in [
+		["left", Vector3(0.06, 0.76, 4.6), Vector3(-1.9, 4.62, 1.2), Vector3(0.1, 0.1, 4.6)],
+		["right", Vector3(0.06, 0.76, 4.6), Vector3(6.45, 4.62, 1.2), Vector3(0.1, 0.1, 4.6)],
+		["front", Vector3(4.1, 0.76, 0.06), Vector3(0.35, 4.62, 3.45), Vector3(4.1, 0.1, 0.1)],
+		["front right", Vector3(1.4, 0.76, 0.06), Vector3(5.55, 4.62, 3.45), Vector3(1.4, 0.1, 0.1)],
+	]:
+		var rail_name: String = rail[0]
+		var glass_dimensions: Vector3 = rail[1]
+		var rail_position: Vector3 = rail[2]
+		var top_dimensions: Vector3 = rail[3]
+		_glass_panel("Atrium glass balustrade %s" % rail_name, glass_dimensions, rail_position)
+		_box(
+			"Atrium dark metal handrail %s" % rail_name,
+			top_dimensions,
+			rail_position + Vector3(0, 0.43, 0),
+			Color(0.08, 0.1, 0.095),
+			0.38,
+			true
+		)
+
 	_box("Upper floor planter", Vector3(0.6, 0.46, 0.6), Vector3(-5.8, 4.38, -1.1), Color(0.45, 0.25, 0.16), 0.88)
 	for index in range(5):
 		_sphere(
@@ -268,12 +306,23 @@ func _build_outdoor() -> void:
 		var z := 5.4 + index * 1.35
 		_box("Garden entry path paver", Vector3(2.2, 0.035, 0.95), Vector3(0, 0.005, z), Color(0.7, 0.65, 0.54), 0.9)
 
-	for table_index in range(3):
-		var x := -4.5 + table_index * 4.5
-		var z := 10.2 if table_index != 1 else 14.5
+	for table_index in range(4):
+		var x := -4.3 + table_index * (8.6 / 3.0)
+		var z := 10.2 if table_index % 2 == 0 else 14.5
 		_box("Garden dine-in table", Vector3(1.3, 0.12, 0.9), Vector3(x, 0.92, z), WOOD_LIGHT, 0.62, true)
 		_cylinder("Garden table pedestal", 0.09, 0.82, Vector3(x, 0.44, z), STEEL, 0.52, true)
 		_cylinder("Garden coffee cup", 0.11, 0.16, Vector3(x + 0.3, 1.06, z), Color(0.84, 0.8, 0.7), 0.32)
+		_cylinder("Patio umbrella pole", 0.045, 1.8, Vector3(x, 1.92, z), STEEL, 0.46)
+		var umbrella_mesh := CylinderMesh.new()
+		umbrella_mesh.top_radius = 0.08
+		umbrella_mesh.bottom_radius = 1.0
+		umbrella_mesh.height = 0.34
+		var umbrella := MeshInstance3D.new()
+		umbrella.name = "Forest green patio umbrella %d" % table_index
+		umbrella.mesh = umbrella_mesh
+		umbrella.position = Vector3(x, 2.82, z)
+		umbrella.material_override = _material(FOREST, 0.76)
+		add_child(umbrella)
 		for side in [-1.0, 1.0]:
 			var chair_z: float = z + float(side) * 0.78
 			_box("Garden chair seat", Vector3(0.76, 0.12, 0.66), Vector3(x, 0.48, chair_z), FOREST, 0.72, true)
@@ -503,7 +552,66 @@ func _disable_shadows_since(first_child_index: int) -> void:
 
 
 func _build_decor() -> void:
-	_box("Menu board", Vector3(3.4, 1.1, 0.12), Vector3(0.0, 3.15, -6.75), Color(0.08, 0.1, 0.085), 0.92)
+	for index in range(3):
+		var x := -2.15 + index * 2.15
+		_box(
+			"Backbar digital menu frame %d" % index,
+			Vector3(1.95, 0.92, 0.1),
+			Vector3(x, 3.12, -6.75),
+			Color(0.025, 0.035, 0.03),
+			0.34
+		)
+		var display := _box(
+			"Backbar digital menu display %d" % index,
+			Vector3(1.78, 0.75, 0.025),
+			Vector3(x, 3.12, -6.685),
+			Color(0.08, 0.2, 0.14),
+			0.28
+		)
+		var display_material := display.material_override as StandardMaterial3D
+		display_material.emission_enabled = true
+		display_material.emission = Color(0.12, 0.38, 0.22)
+		display_material.emission_energy_multiplier = 0.65
+		var display_text := Label3D.new()
+		display_text.name = "Backbar menu text %d" % index
+		display_text.position = Vector3(x, 3.12, -6.66)
+		display_text.font_size = 16
+		display_text.pixel_size = 0.005
+		display_text.modulate = Color(0.88, 0.9, 0.72)
+		display_text.outline_size = 3
+		display_text.text = [
+			"ESPRESSO\nSINGLE  22K\nDOUBLE  27K",
+			"LATTE\nHOT  32K\nICED  35K",
+			"MANUAL BREW\nV60  30K\nCOLD BREW  34K",
+		][index]
+		display_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		display_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		add_child(display_text)
+
+	for shelf_side in [-1.0, 1.0]:
+		for shelf_level in range(2):
+			var shelf_x: float = shelf_side * (4.75 if shelf_level == 0 else 5.65)
+			var shelf_y: float = 2.18 + shelf_level * 0.62
+			_box(
+				"Backbar floating shelf %s %d" % [shelf_side, shelf_level],
+				Vector3(1.25, 0.09, 0.42),
+				Vector3(shelf_x, shelf_y, -6.62),
+				WOOD_LIGHT,
+				0.68
+			)
+			for item_index in range(3):
+				var item_x: float = shelf_x - 0.42 + item_index * 0.42
+				var item_color: Color = (
+					[Color(0.35, 0.18, 0.1), Color(0.73, 0.57, 0.32), Color(0.78, 0.74, 0.62)][item_index]
+				)
+				_box(
+					"Backbar coffee jar %s %d-%d" % [shelf_side, shelf_level, item_index],
+					Vector3(0.24, 0.34, 0.25),
+					Vector3(item_x, shelf_y + 0.21, -6.62),
+					item_color,
+					0.56
+				)
+
 	for index in range(3):
 		_box("Pendant cord", Vector3(0.025, 0.58, 0.025), Vector3(-3.1 + index * 3.1, 3.96, 0.4), BRASS, 0.48)
 		_sphere("Pendant shade", Vector3(0.42, 0.2, 0.42), Vector3(-3.1 + index * 3.1, 3.62, 0.4), BRASS, 0.32)

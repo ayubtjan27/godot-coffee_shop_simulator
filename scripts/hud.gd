@@ -371,11 +371,11 @@ func _build_ui() -> void:
 	var brand_column := VBoxContainer.new()
 	brand_column.add_theme_constant_override("separation", 0)
 	header_row.add_child(brand_column)
-	_business_label = _label(GameManager.business_name, 14, ACCENT)
+	_business_label = _label(GameManager.business_name, 16, ACCENT)
 	brand_column.add_child(_business_label)
-	_player_label = _label(GameManager.display_name, 8, TEXT_MUTED)
+	_player_label = _label(GameManager.display_name, 10, TEXT_MUTED)
 	brand_column.add_child(_player_label)
-	_time_weather_label = _label("", 8, TEXT_PRIMARY)
+	_time_weather_label = _label("", 10, TEXT_PRIMARY)
 	brand_column.add_child(_time_weather_label)
 	_add_separator(header_row, true)
 	_shop_button = _button("BUKA TOKO", _on_toggle_open, false)
@@ -385,31 +385,32 @@ func _build_ui() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(spacer)
-	_header_label = _label("", 12, TEXT_PRIMARY)
+	_header_label = _label("", 14, TEXT_PRIMARY)
 	header_row.add_child(_header_label)
 	_settings_button = _button("⚙", _toggle_settings, false)
 	_settings_button.custom_minimum_size = Vector2(44, 38)
 	_settings_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header_row.add_child(_settings_button)
 
-	_order_panel = _panel(_safe_area, 0.015, 0.14, 0.255, 0.40)
-	var order_content := _margin(_order_panel, 9, 7, 9, 7)
+	_order_panel = _panel(_safe_area, 0.015, 0.14, 0.275, 0.43)
+	var order_content := _margin(_order_panel, 12, 9, 12, 9)
 	var order_column := VBoxContainer.new()
-	order_column.add_theme_constant_override("separation", 2)
+	order_column.add_theme_constant_override("separation", 4)
 	order_content.add_child(order_column)
 	var order_header := HBoxContainer.new()
-	order_header.add_child(_label("PESANAN AKTIF", 10, ACCENT))
+	order_header.add_child(_label("PESANAN AKTIF", 12, ACCENT))
 	var order_header_spacer := Control.new()
 	order_header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	order_header.add_child(order_header_spacer)
 	_queue_toggle = _button("TIKET 0 ▾", _toggle_queue, false)
-	_queue_toggle.custom_minimum_size = Vector2(82, 27)
+	_queue_toggle.custom_minimum_size = Vector2(94, 32)
+	_queue_toggle.add_theme_font_size_override("font_size", 11)
 	_queue_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	order_header.add_child(_queue_toggle)
 	order_column.add_child(order_header)
-	_order_name = _label("Menunggu pelanggan", 13, TEXT_PRIMARY)
+	_order_name = _label("Menunggu pelanggan", 16, TEXT_PRIMARY)
 	order_column.add_child(_order_name)
-	_order_detail = _label("Pelanggan berikutnya.", 10, TEXT_MUTED)
+	_order_detail = _label("Pelanggan berikutnya.", 12, TEXT_MUTED)
 	_order_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	order_column.add_child(_order_detail)
 	var queue_scroll := ScrollContainer.new()
@@ -431,10 +432,11 @@ func _build_ui() -> void:
 	_pickup_toggle.offset_top = 0
 	_pickup_toggle.offset_right = 0
 	_pickup_toggle.offset_bottom = 0
-	_pickup_toggle.custom_minimum_size = Vector2(130, 38)
+	_pickup_toggle.custom_minimum_size = Vector2(220, 62)
+	_pickup_toggle.add_theme_font_size_override("font_size", 14)
 	_safe_area.add_child(_pickup_toggle)
 
-	_pickup_panel = _panel(_safe_area, 0.72, 0.69, 0.985, 0.90)
+	_pickup_panel = _panel(_safe_area, 0.66, 0.64, 0.985, 0.89)
 	_pickup_panel.visible = false
 	var pickup_content := _margin(_pickup_panel, 6, 2, 6, 2)
 	var pickup_column := VBoxContainer.new()
@@ -473,52 +475,54 @@ func _build_ui() -> void:
 	_safe_area.add_child(_phone_button)
 	_sit_button = _button("DUDUK", _on_sit_button_pressed, false)
 	_sit_button.anchor_left = 0.82
-	_sit_button.anchor_top = 0.84
+	_sit_button.anchor_top = 0.82
 	_sit_button.anchor_right = 0.985
 	_sit_button.anchor_bottom = 0.90
 	_sit_button.offset_left = 0
 	_sit_button.offset_top = 0
 	_sit_button.offset_right = 0
 	_sit_button.offset_bottom = 0
+	_sit_button.custom_minimum_size = Vector2(220, 68)
+	_sit_button.add_theme_font_size_override("font_size", 16)
 	_sit_button.visible = false
 	_safe_area.add_child(_sit_button)
 
-	_station_panel = _panel(_safe_area, 0.73, 0.35, 0.985, 0.65)
-	var station_content := _margin(_station_panel, 9, 7, 9, 7)
+	_station_panel = _panel(_safe_area, 0.70, 0.35, 0.985, 0.65)
+	var station_content := _margin(_station_panel, 12, 9, 12, 9)
 	var station_column := VBoxContainer.new()
 	station_column.add_theme_constant_override("separation", 3)
 	station_content.add_child(station_column)
 	var station_header := HBoxContainer.new()
-	_station_label = _label("STASIUN", 10, ACCENT)
+	_station_label = _label("STASIUN", 13, ACCENT)
 	station_header.add_child(_station_label)
 	var station_spacer := Control.new()
 	station_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	station_header.add_child(station_spacer)
 	_utility_button = _button("⋯", _toggle_utility, false)
-	_utility_button.custom_minimum_size = Vector2(38, 28)
+	_utility_button.custom_minimum_size = Vector2(42, 34)
 	_utility_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_auto_direction_button = _button("AUTO ARAH", _toggle_auto_direction, false)
-	_auto_direction_button.custom_minimum_size = Vector2(72, 28)
+	_auto_direction_button.custom_minimum_size = Vector2(112, 38)
 	_auto_direction_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_auto_direction_button.add_theme_font_size_override("font_size", 9)
+	_auto_direction_button.add_theme_font_size_override("font_size", 11)
 	station_header.add_child(_auto_direction_button)
 	station_header.add_child(_utility_button)
 	station_column.add_child(station_header)
 	_station_body = VBoxContainer.new()
 	_station_body.add_theme_constant_override("separation", 3)
 	station_column.add_child(_station_body)
-	_station_detail = _label("", 10, TEXT_MUTED)
+	_station_detail = _label("", 12, TEXT_MUTED)
 	_station_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_station_body.add_child(_station_detail)
-	_choice_card = _panel(_safe_area, 0.69, 0.69, 0.985, 0.81)
+	_choice_card = _panel(_safe_area, 0.66, 0.62, 0.985, 0.82)
 	_choice_card.name = "RecipeChoiceCard"
 	_choice_card.visible = false
-	var choice_content := _margin(_choice_card, 7, 3, 7, 3)
+	var choice_content := _margin(_choice_card, 11, 7, 11, 7)
 	_choice_row = HBoxContainer.new()
-	_choice_row.add_theme_constant_override("separation", 5)
+	_choice_row.add_theme_constant_override("separation", 8)
 	choice_content.add_child(_choice_row)
-	_choice_label = _label("", 10, TEXT_PRIMARY)
-	_choice_label.custom_minimum_size.x = 68
+	_choice_label = _label("", 12, TEXT_PRIMARY)
+	_choice_label.custom_minimum_size.x = 82
 	_choice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_choice_row.add_child(_choice_label)
 	_choice_options = HBoxContainer.new()
@@ -526,7 +530,8 @@ func _build_ui() -> void:
 	_choice_options.add_theme_constant_override("separation", 4)
 	_choice_row.add_child(_choice_options)
 	_primary_button = _button("INTERAKSI", _on_primary_action, true)
-	_primary_button.custom_minimum_size.y = 36
+	_primary_button.custom_minimum_size.y = 56
+	_primary_button.add_theme_font_size_override("font_size", 16)
 	_station_body.add_child(_primary_button)
 
 	var feedback_panel := _panel(_safe_area, 0.31, 0.87, 0.68, 0.96)
@@ -559,10 +564,10 @@ func _layout_ui() -> void:
 		return
 	var screen_size := get_viewport().get_visible_rect().size
 	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.13)
+	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.18)
 	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
 	if is_instance_valid(joystick):
-		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.31, 126.0, 154.0)
+		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 180.0, 204.0)
 		joystick.offset_left = 18
 		joystick.offset_top = -diameter - 92
 		joystick.offset_right = diameter + 18
@@ -576,8 +581,8 @@ func _layout_ui() -> void:
 		_order_panel.anchor_bottom = 0.42
 		_pickup_panel.anchor_top = 0.75
 		_pickup_panel.anchor_bottom = 0.90
-		_choice_card.anchor_top = 0.65
-		_choice_card.anchor_bottom = 0.77
+		_choice_card.anchor_top = 0.66
+		_choice_card.anchor_bottom = 0.83
 		feedback_panel_layout(0.31, 0.87, 0.68, 0.96)
 	else:
 		_pickup_panel.anchor_top = 0.79
@@ -607,7 +612,7 @@ func _toggle_utility() -> void:
 	_utility_button.text = "⋯" if _utility_expanded else "＋"
 	var screen_size := get_viewport().get_visible_rect().size
 	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.13)
+	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.18)
 
 
 func _toggle_pickup() -> void:

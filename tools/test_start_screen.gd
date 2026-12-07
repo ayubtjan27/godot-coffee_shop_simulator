@@ -29,6 +29,11 @@ func _test_start_screen() -> void:
 		push_error("The company logo should have a transparent background.")
 		quit(1)
 		return
+	var inner_white_detail := logo_image.get_pixel(294, 224)
+	if inner_white_detail.a < 0.98 or inner_white_detail.r < 0.95 or inner_white_detail.g < 0.95 or inner_white_detail.b < 0.95:
+		push_error("The white fill inside the company mark must remain opaque while its outer background is transparent.")
+		quit(1)
+		return
 	var logo_art_bounds := logo_image.get_used_rect()
 	if (
 		logo_art_bounds.size.x < 200
