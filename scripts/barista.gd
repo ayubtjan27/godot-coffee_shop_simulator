@@ -1,9 +1,9 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
+const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
 const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
-const STAIR_TOP := Vector3(1.9, 4.19, -1.25)
+const STAIR_TOP := Vector3(2.2, 4.19, -1.25)
 const SERVICE_COUNTER_WEST_X := -5.8
 const SERVICE_COUNTER_APPROACH_Z := -2.8
 signal sat_down(seat_index: int)
@@ -39,9 +39,11 @@ var _seat_facing_yaw := 0.0
 var _seat_index := -1
 var _is_sitting := false
 var _collision_shape: CollisionShape3D
-var _camera_distance := 3.0
+var _camera_distance := 2.4
+var _camera_collision_distance := 2.4
 var _camera_pivot: Node3D
 var _camera: Camera3D
+var _camera_collision_probe: RayCast3D
 var _visual_root: Node3D
 var _animation_player: AnimationPlayer
 var _is_walking := false
@@ -59,8 +61,13 @@ func _ready() -> void:
 	rotation.y = 0.0
 	_camera_pivot = Node3D.new()
 	_camera_pivot.name = "CameraPivot"
-	_camera_pivot.position = Vector3(0, 2.6, 0)
+	_camera_pivot.position = Vector3(0, 1.55, 0)
 	add_child(_camera_pivot)
+	_camera_collision_probe = RayCast3D.new()
+	_camera_collision_probe.name = "CameraCollisionProbe"
+	_camera_collision_probe.collision_mask = 1
+	_camera_collision_probe.add_exception(self)
+	_camera_pivot.add_child(_camera_collision_probe)
 	_camera = Camera3D.new()
 	_camera.name = "ThirdPersonCamera"
 	_camera.current = true
@@ -135,9 +142,12 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 		waypoints.append(STAIR_LANDING)
 		waypoints.append(STAIR_TOP)
 	elif target.y < 1.0 and global_position.y > 1.0:
+		if global_position.z < -3.5:
+			waypoints.append(Vector3(global_position.x, global_position.y, -2.2))
 		waypoints.append(STAIR_TOP)
 		waypoints.append(STAIR_LANDING)
 		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
+		waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
 	var route_origin := global_position if waypoints.is_empty() else waypoints[-1]
 	if _needs_service_counter_entry(target, route_origin):
 		if route_origin.z > 4.5:
@@ -153,6 +163,8 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 			route_origin = Vector3(SERVICE_COUNTER_WEST_X, 0.02, SERVICE_COUNTER_APPROACH_Z)
 			waypoints.append(route_origin)
 		waypoints.append(Vector3(target.x, 0.02, SERVICE_COUNTER_APPROACH_Z))
+	if target.y > 1.0 and target.z < -3.5 and route_origin.z > -3.5:
+		waypoints.append(Vector3(target.x, target.y, -2.2))
 	waypoints.append(target)
 	return waypoints
 
@@ -173,6 +185,22 @@ func _set_next_auto_waypoint() -> void:
 		_auto_move_active = false
 		_finish_pending_seat()
 		return
+	var current_waypoint := _auto_waypoints[_auto_waypoint_index]
+	var previous_waypoint := _auto_waypoints[_auto_waypoint_index - 1]
+	_auto_direct_waypoints = (
+		current_waypoint.distance_to(STAIR_LANDING) < 0.1
+		or (
+			previous_waypoint.distance_to(STAIR_LANDING) < 0.1
+			and (
+				current_waypoint.distance_to(STAIR_TOP) < 0.1
+				or current_waypoint.distance_to(STAIR_BOTTOM) < 0.1
+			)
+		)
+		or (
+			previous_waypoint.distance_to(STAIR_BOTTOM) < 0.1
+			and current_waypoint.distance_to(Vector3(STAIR_BOTTOM.x, 0.02, 4.0)) < 0.1
+		)
+	)
 	navigation_agent.target_position = _auto_waypoints[_auto_waypoint_index]
 	_navigation_wait = 0.0
 
@@ -187,10 +215,10 @@ func _finish_pending_seat() -> void:
 	_is_sitting = true
 	_pending_seat = false
 	_collision_shape.set_deferred("disabled", true)
-	_visual_root.position.y = -0.2
-	_camera_pivot.position.y = 2.15
+	_visual_root.position.y = 0.0
+	_camera_pivot.position.y = 1.25
+	CHARACTER_VISUAL.set_sitting(_animation_player, true)
 	sat_down.emit(_seat_index)
-	_set_walking(false)
 	if is_instance_valid(_animation_player):
 		_animation_player.speed_scale = 1.0
 
@@ -204,7 +232,8 @@ func _stand_up() -> void:
 	_is_sitting = false
 	_collision_shape.set_deferred("disabled", false)
 	_visual_root.position.y = 0.0
-	_camera_pivot.position.y = 2.6
+	_camera_pivot.position.y = 1.55
+	CHARACTER_VISUAL.set_sitting(_animation_player, false)
 	stood_up.emit(_seat_index)
 	_seat_index = -1
 
@@ -357,9 +386,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_mouse_camera_drag = event.pressed and _is_camera_drag_position(event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_camera_distance = maxf(3.0, _camera_distance - 0.5)
+			_camera_distance = maxf(1.7, _camera_distance - 0.35)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_camera_distance = minf(10.0, _camera_distance + 0.5)
+			_camera_distance = minf(8.0, _camera_distance + 0.35)
 	elif (
 		event is InputEventMouseMotion
 		and OS.get_name() != "Android"
@@ -385,10 +414,26 @@ func _orbit_camera(delta: Vector2) -> void:
 	_update_camera()
 
 
-func _update_camera() -> void:
+func _update_camera(delta: float = 1.0 / 60.0) -> void:
 	if not is_instance_valid(_camera_pivot) or not is_instance_valid(_camera):
 		return
 	_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0)
-	_camera.position = Vector3(0, 0, -_camera_distance)
-	var look_direction := Vector3(0, 0, 1.5).rotated(Vector3.UP, _camera_yaw)
-	_camera.look_at(_camera_pivot.global_position + Vector3(0, -0.8, 0) + look_direction, Vector3.UP)
+	_camera_collision_probe.target_position = Vector3(0, 0, -_camera_distance)
+	_camera_collision_probe.force_raycast_update()
+	if _camera_collision_probe.is_colliding() and _camera_collision_probe.get_collision_normal().y < -0.7:
+		_camera_pitch = minf(_camera_pitch, deg_to_rad(4.0))
+		_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0)
+		_camera_collision_probe.force_raycast_update()
+	if _camera_collision_probe.is_colliding():
+		var hit_distance := _camera_pivot.global_position.distance_to(
+			_camera_collision_probe.get_collision_point()
+		)
+		_camera_collision_distance = minf(_camera_collision_distance, maxf(0.45, hit_distance - 0.28))
+	else:
+		_camera_collision_distance = move_toward(
+			_camera_collision_distance,
+			_camera_distance,
+			maxf(delta, 0.0) * 5.5
+		)
+	_camera.position = Vector3(0, 0, -_camera_collision_distance)
+	_camera.look_at(_camera_pivot.global_position, Vector3.UP)

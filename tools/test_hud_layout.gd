@@ -59,12 +59,16 @@ func _test_hud_layout() -> void:
 		"_route_to_target",
 		Vector3(3.4, 4.19, -4.8)
 	)
-	if mezzanine_route.size() != 4 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 1.95)) > 0.1:
+	if mezzanine_route.size() != 5 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 2.45)) > 0.1:
 		push_error("Auto movement to the mezzanine should use the current interior stair entrance.")
 		quit(1)
 		return
-	if mezzanine_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1 or mezzanine_route[2].distance_to(Vector3(1.9, 4.19, -1.25)) > 0.1:
-		push_error("The mezzanine route should follow the compact two-flight stairs and landing.")
+	if (
+		mezzanine_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1
+		or mezzanine_route[2].distance_to(Vector3(2.2, 4.19, -1.25)) > 0.1
+		or mezzanine_route[3].distance_to(Vector3(3.4, 4.19, -2.2)) > 0.1
+	):
+		push_error("The mezzanine route should follow the stairs and approach upper seats through the open aisle.")
 		quit(1)
 		return
 	root.size = Vector2i(800, 360)
@@ -148,7 +152,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	if camera_pivot_after_move.global_position.distance_to(
-		player.global_position + Vector3(0, 2.6, 0)
+		player.global_position + Vector3(0, 1.55, 0)
 	) > 0.01:
 		push_error("The camera should follow the barista without rotating during joystick movement.")
 		quit(1)
@@ -205,6 +209,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	var joystick_center := joystick.size * 0.5
+	var joystick_travel := float(joystick.get("_travel"))
 	var joystick_touch := InputEventScreenTouch.new()
 	joystick_touch.index = 3
 	joystick_touch.pressed = true
@@ -212,7 +217,7 @@ func _test_hud_layout() -> void:
 	joystick.call("_gui_input", joystick_touch)
 	var joystick_drag := InputEventScreenDrag.new()
 	joystick_drag.index = 3
-	joystick_drag.position = joystick_center + Vector2(22, 0)
+	joystick_drag.position = joystick_center + Vector2(joystick_travel * 0.5, 0)
 	joystick.call("_gui_input", joystick_drag)
 	var joystick_input: Vector2 = player.get("_virtual_move")
 	if joystick_input.x < 0.45 or joystick_input.x > 0.55:
@@ -223,7 +228,7 @@ func _test_hud_layout() -> void:
 		push_error("The sprint icon should stay hidden until the joystick is pulled farther.")
 		quit(1)
 		return
-	joystick.call("_update_knob", joystick_center + Vector2(32, 0))
+	joystick.call("_update_knob", joystick_center + Vector2(joystick_travel * 0.7, 0))
 	if not bool(joystick.get("_run_icon_visible")) or bool(player.get("_sprint_pressed")):
 		push_error("The sprint hint should appear before the joystick reaches its sprint hit radius.")
 		quit(1)
@@ -238,7 +243,7 @@ func _test_hud_layout() -> void:
 		Vector2.DOWN,
 		Vector2(-1, 1).normalized(),
 	]:
-		joystick.call("_update_knob", joystick_center + direction * 40.0)
+		joystick.call("_update_knob", joystick_center + direction * joystick_travel)
 		if not bool(joystick.get("_run_icon_visible")) or not bool(player.get("_sprint_pressed")):
 			push_error("Pulling the joystick toward any outer direction should reveal and activate sprint.")
 			quit(1)
@@ -259,6 +264,45 @@ func _test_hud_layout() -> void:
 	environment.set_script(load("res://scripts/cafe_environment.gd"))
 	root.add_child(environment)
 	await process_frame
+	for wall_detail in [
+		"West wall oak wainscoting",
+		"West wall wainscot cap",
+		"Coffee wall art frame 0",
+		"Coffee wall art frame 3",
+		"Mezzanine exposed brick accent",
+	]:
+		if environment.get_node_or_null(wall_detail) == null:
+			push_error("The cafe walls should have visible finish and decor: %s." % wall_detail)
+			quit(1)
+			return
+	player.teleport_to(Vector3(0, 0, -5.7))
+	player.set("_camera_yaw", 0.0)
+	player.set("_camera_pitch", 0.0)
+	player.set("_camera_collision_distance", 3.0)
+	player.call("_update_camera")
+	var wall_camera := player.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
+	if wall_camera.global_position.z <= -6.84 or float(player.get("_camera_collision_distance")) >= 2.4:
+		push_error("The third-person camera should zoom toward the barista before clipping into a wall.")
+		quit(1)
+		return
+	var ceiling_body := StaticBody3D.new()
+	ceiling_body.position = Vector3(0, 2.45, -1.0)
+	var ceiling_shape := CollisionShape3D.new()
+	var ceiling_box := BoxShape3D.new()
+	ceiling_box.size = Vector3(4.0, 0.1, 3.0)
+	ceiling_shape.shape = ceiling_box
+	ceiling_body.add_child(ceiling_shape)
+	environment.add_child(ceiling_body)
+	player.teleport_to(Vector3.ZERO)
+	player.set("_camera_yaw", 0.0)
+	player.set("_camera_pitch", deg_to_rad(38.0))
+	player.set("_camera_collision_distance", 2.4)
+	player.call("_update_camera")
+	if float(player.get("_camera_pitch")) > deg_to_rad(5.0):
+		push_error("The camera should tilt down automatically when its view intersects a ceiling.")
+		quit(1)
+		return
+	ceiling_body.queue_free()
 	var counter_top := environment.get_node("Stone counter top") as MeshInstance3D
 	var pickup_top := environment.get_node("Pickup stone top") as MeshInstance3D
 	var mezzanine_floor := environment.get_node("Mezzanine rear floor") as MeshInstance3D
@@ -321,11 +365,11 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	if (
-		environment.get_node_or_null("Half-height stair landing collision") != null
+		environment.get_node_or_null("Half-height stair landing collision") == null
 		or environment.get_node_or_null("Garden tree trunk collision") == null
 		or lower_ramp.position.z > 1.0
 	):
-		push_error("The stair turn should stay compact and clear, and outdoor tree trunks should block characters.")
+		push_error("The stair turn must be solid, and outdoor tree trunks should block characters.")
 		quit(1)
 		return
 	var interior_floor := environment.get_node("Warm stone tile floor") as MeshInstance3D
@@ -353,7 +397,7 @@ func _test_hud_layout() -> void:
 		push_error("The lower stair's walkable collision surface should be active: %s." % stair_hit)
 		quit(1)
 		return
-	player.call("teleport_to", Vector3(4.25, 0, 1.95))
+	player.call("teleport_to", Vector3(4.25, 0, 2.45))
 	player.set("_camera_yaw", 0.0)
 	player.set("_movement_reference_yaw", 0.0)
 	player.set("_movement_input_active", false)

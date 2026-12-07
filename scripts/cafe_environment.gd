@@ -9,9 +9,9 @@ const TILE := Color(0.67, 0.62, 0.52)
 const WALL := Color(0.82, 0.77, 0.66)
 const STEEL := Color(0.40, 0.44, 0.43)
 const MEZZANINE_FLOOR_Y := 4.19
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
+const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
 const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
-const STAIR_TOP := Vector3(1.9, MEZZANINE_FLOOR_Y, -1.25)
+const STAIR_TOP := Vector3(2.2, MEZZANINE_FLOOR_Y, -1.25)
 
 var _customer_display: Label3D
 var _seat_spots: Array[Dictionary] = []
@@ -146,14 +146,14 @@ func _build_lounge() -> void:
 			var back_z := z + (0.32 if side > 0 else -0.32)
 			_box("Chair seat", Vector3(0.78, 0.12, 0.72), Vector3(x, 0.48, z), FOREST, 0.72, true)
 			_box("Chair back", Vector3(0.78, 0.74, 0.12), Vector3(x, 0.83, back_z), WOOD, 0.75, true)
-			_register_seat(seat_position, PI if side < 0 else 0.0, Vector3(0, 0, side * 0.82))
+			_register_seat(seat_position, PI if side > 0 else 0.0, Vector3(0, 0, side * 0.82))
 	var window_table_position := Vector3(6.12, 0, 3.5)
 	_box("Window-side dine-in table", Vector3(1.0, 0.11, 0.72), Vector3(6.12, 0.92, 3.5), WOOD_LIGHT, 0.62, true)
 	_cylinder("Window table pedestal", 0.09, 0.82, Vector3(6.12, 0.44, 3.5), STEEL, 0.52, true)
 	_cylinder("Window table coffee cup", 0.11, 0.16, Vector3(6.35, 1.06, 3.48), Color(0.84, 0.8, 0.7), 0.32)
 	_box("Window-side chair seat", Vector3(0.7, 0.12, 0.62), Vector3(5.96, 0.48, 2.72), FOREST, 0.72, true)
 	_box("Window-side chair back", Vector3(0.7, 0.74, 0.12), Vector3(5.96, 0.83, 2.42), WOOD, 0.75, true)
-	_register_seat(window_table_position + Vector3(-0.16, 0, -0.78), PI, Vector3(0, 0, -0.82))
+	_register_seat(window_table_position + Vector3(-0.16, 0, -0.78), 0.0, Vector3(0, 0, -0.82))
 	_box("Plant pot", Vector3(0.52, 0.55, 0.52), Vector3(-6.15, 0.28, -3.9), Color(0.45, 0.25, 0.16), 0.88)
 	for index in range(5):
 		var leaf := _sphere("Plant leaf", Vector3(0.16, 0.52, 0.13), Vector3(-6.15 + sin(index * TAU / 5.0) * 0.23, 0.78, -3.9 + cos(index * TAU / 5.0) * 0.23), FOREST, 0.92)
@@ -163,7 +163,7 @@ func _build_lounge() -> void:
 func _build_second_floor() -> void:
 	var first_new_child := get_child_count()
 	_box("Mezzanine rear floor", Vector3(14, 0.18, 3.95), Vector3(0, MEZZANINE_FLOOR_Y - 0.09, -5.025), TILE, 0.78, true)
-	_box("Mezzanine front left floor", Vector3(9.0, 0.18, 4.6), Vector3(-2.5, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
+	_box("Mezzanine front left floor", Vector3(9.4, 0.18, 4.6), Vector3(-2.5, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
 	_box("Mezzanine front right floor", Vector3(1.6, 0.18, 4.6), Vector3(6.2, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
 
 	_build_stair_flight_z(
@@ -173,7 +173,7 @@ func _build_second_floor() -> void:
 		1.28,
 		11
 	)
-	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.4), Vector3(4.25, 2.095, -1.25), WOOD_LIGHT, 0.68)
+	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.4), Vector3(4.25, 2.095, -1.5), WOOD_LIGHT, 0.68, true)
 	_build_stair_flight_x(
 		"Upper mezzanine stair flight",
 		STAIR_LANDING,
@@ -182,17 +182,17 @@ func _build_second_floor() -> void:
 		11
 	)
 
-	_box("Second floor rear wall", Vector3(14, 4.1, 0.22), Vector3(0, 6.25, -6.95), WALL, 0.9, true)
-	_box("Second floor left wall", Vector3(0.22, 4.1, 14), Vector3(-6.95, 6.25, 0), WALL, 0.9, true)
-	_box("Second floor right wall", Vector3(0.22, 4.1, 14), Vector3(6.95, 6.25, 0), WALL, 0.9, true)
-	_box("Upper timber beam rear", Vector3(14, 0.22, 0.24), Vector3(0, 8.28, -6.75), WOOD, 0.72)
-	_box("Upper timber beam front", Vector3(14, 0.22, 0.24), Vector3(0, 8.28, 1.3), WOOD, 0.72)
+	_box("Second floor rear wall", Vector3(14, 5.0, 0.22), Vector3(0, 6.69, -6.95), WALL, 0.9, true)
+	_box("Second floor left wall", Vector3(0.22, 5.0, 14), Vector3(-6.95, 6.69, 0), WALL, 0.9, true)
+	_box("Second floor right wall", Vector3(0.22, 5.0, 14), Vector3(6.95, 6.69, 0), WALL, 0.9, true)
+	_box("Upper timber beam rear", Vector3(14, 0.22, 0.24), Vector3(0, 9.12, -6.75), WOOD, 0.72)
+	_box("Upper timber beam front", Vector3(14, 0.22, 0.24), Vector3(0, 9.12, 1.3), WOOD, 0.72)
 	for index in range(5):
 		var x := -5.6 + index * 2.8
-		_box("Upper roof rafter", Vector3(0.16, 0.18, 8.1), Vector3(x, 8.2, -2.7), WOOD_LIGHT, 0.7)
+		_box("Upper roof rafter", Vector3(0.16, 0.18, 8.1), Vector3(x, 9.04, -2.7), WOOD_LIGHT, 0.7)
 	for index in range(8):
 		var z := -6.1 + index * 1.05
-		_box("Upper ceiling timber slat", Vector3(13.6, 0.12, 0.16), Vector3(0, 8.1, z), WOOD, 0.7)
+		_box("Upper ceiling timber slat", Vector3(13.6, 0.12, 0.16), Vector3(0, 8.94, z), WOOD, 0.7)
 	_build_rattan_feature()
 
 	for index in range(4):
@@ -250,8 +250,8 @@ func _build_second_floor() -> void:
 				0.78,
 				true
 			)
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), PI, Vector3(1.3, 0, 0))
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), 0.0, Vector3(1.3, 0, 0))
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), 0.0, Vector3(1.3, 0, 0))
+		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), PI, Vector3(1.3, 0, 0))
 
 	for rail in [
 		["left", Vector3(0.06, 0.76, 4.6), Vector3(-1.9, 4.62, 1.2), Vector3(0.1, 0.1, 4.6)],
@@ -327,7 +327,7 @@ func _build_outdoor() -> void:
 			var chair_z: float = z + float(side) * 0.78
 			_box("Garden chair seat", Vector3(0.76, 0.12, 0.66), Vector3(x, 0.48, chair_z), FOREST, 0.72, true)
 			_box("Garden chair back", Vector3(0.76, 0.72, 0.12), Vector3(x, 0.82, chair_z + side * 0.32), WOOD, 0.75, true)
-			_register_seat(Vector3(x, 0, chair_z), PI if side < 0 else 0.0, Vector3(0, 0, side * 0.82))
+			_register_seat(Vector3(x, 0, chair_z), PI if side > 0 else 0.0, Vector3(0, 0, side * 0.82))
 
 	for side in [-1.0, 1.0]:
 		for index in range(4):
@@ -552,6 +552,8 @@ func _disable_shadows_since(first_child_index: int) -> void:
 
 
 func _build_decor() -> void:
+	_build_wall_finishes()
+
 	for index in range(3):
 		var x := -2.15 + index * 2.15
 		_box(
@@ -623,6 +625,134 @@ func _build_decor() -> void:
 		light.omni_range = 6.0
 		light.shadow_enabled = false
 		add_child(light)
+
+
+func _build_wall_finishes() -> void:
+	_box(
+		"West wall oak wainscoting",
+		Vector3(0.09, 1.28, 12.6),
+		Vector3(-6.77, 0.72, -0.5),
+		Color(0.31, 0.23, 0.16),
+		0.78
+	)
+	_box(
+		"West wall wainscot cap",
+		Vector3(0.13, 0.09, 12.72),
+		Vector3(-6.75, 1.39, -0.5),
+		WOOD_LIGHT,
+		0.66
+	)
+	_box(
+		"West wall baseboard",
+		Vector3(0.12, 0.14, 12.72),
+		Vector3(-6.75, 0.08, -0.5),
+		WOOD,
+		0.72
+	)
+	for index in range(14):
+		var z := -6.35 + index * 0.9
+		_box(
+			"West wall panel stile %02d" % index,
+			Vector3(0.04, 1.06, 0.035),
+			Vector3(-6.69, 0.73, z),
+			WOOD_LIGHT if index % 3 == 0 else Color(0.4, 0.29, 0.2),
+			0.76
+		)
+	for index in range(4):
+		_build_west_wall_art(index, -4.85 + index * 3.0, 2.48)
+	for index in range(2):
+		_build_west_wall_art(index + 4, -4.35 + index * 2.2, 6.55)
+	_build_mezzanine_brick_feature()
+
+
+func _build_west_wall_art(index: int, wall_z: float, wall_y: float) -> void:
+	var art_colors: Array[Color] = [
+		Color(0.21, 0.29, 0.23),
+		Color(0.68, 0.48, 0.29),
+		Color(0.37, 0.23, 0.17),
+		Color(0.75, 0.68, 0.52),
+	]
+	_box(
+		"Coffee wall art frame %d" % index,
+		Vector3(0.09, 1.08, 0.82),
+		Vector3(-6.76, wall_y, wall_z),
+		WOOD,
+		0.58
+	)
+	_box(
+		"Coffee wall art print %d" % index,
+		Vector3(0.025, 0.88, 0.62),
+		Vector3(-6.70, wall_y, wall_z),
+		art_colors[index % art_colors.size()],
+		0.9
+	)
+	_box(
+		"Coffee poster cup %d" % index,
+		Vector3(0.035, 0.18, 0.22),
+		Vector3(-6.675, wall_y - 0.11, wall_z),
+		Color(0.88, 0.82, 0.68),
+		0.44
+	)
+	_box(
+		"Coffee poster cup band %d" % index,
+		Vector3(0.04, 0.035, 0.24),
+		Vector3(-6.67, wall_y - 0.12, wall_z),
+		BRASS,
+		0.48
+	)
+	for steam_index in range(2):
+		_box(
+			"Coffee poster steam %d-%d" % [index, steam_index],
+			Vector3(0.025, 0.15, 0.025),
+			Vector3(-6.675, wall_y + 0.12, wall_z - 0.045 + steam_index * 0.09),
+			Color(0.94, 0.87, 0.72),
+			0.72
+		)
+
+
+func _build_mezzanine_brick_feature() -> void:
+	_box(
+		"Mezzanine brick mortar bed",
+		Vector3(4.0, 3.72, 0.035),
+		Vector3(4.65, 6.25, -6.82),
+		Color(0.42, 0.31, 0.25),
+		0.96
+	)
+	var brick_material := StandardMaterial3D.new()
+	brick_material.vertex_color_use_as_albedo = true
+	brick_material.roughness = 0.92
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(brick_material)
+	var brick_colors: Array[Color] = [
+		Color(0.47, 0.25, 0.18),
+		Color(0.55, 0.30, 0.21),
+		Color(0.61, 0.35, 0.25),
+		Color(0.42, 0.23, 0.18),
+		Color(0.65, 0.39, 0.28),
+	]
+	for row in range(12):
+		var row_y := 4.46 + row * 0.29
+		var row_offset := 0.0 if row % 2 == 0 else 0.26
+		for column in range(7):
+			var left := 2.72 + column * 0.55 + row_offset
+			var right := minf(left + 0.49, 6.62)
+			var bottom := row_y
+			var top := row_y + 0.245
+			surface.set_color(brick_colors[(row * 3 + column) % brick_colors.size()])
+			surface.add_vertex(Vector3(left, bottom, -6.78))
+			surface.add_vertex(Vector3(right, bottom, -6.78))
+			surface.add_vertex(Vector3(right, top, -6.78))
+			surface.add_vertex(Vector3(left, bottom, -6.78))
+			surface.add_vertex(Vector3(right, top, -6.78))
+			surface.add_vertex(Vector3(left, top, -6.78))
+	surface.generate_normals()
+	var bricks := MeshInstance3D.new()
+	bricks.name = "Mezzanine exposed brick accent"
+	bricks.mesh = surface.commit()
+	bricks.material_override = brick_material
+	bricks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bricks)
 
 
 func _box(

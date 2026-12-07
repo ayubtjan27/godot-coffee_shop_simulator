@@ -173,7 +173,7 @@ class CafeMap extends Control:
 	func _draw_mezzanine(rect: Rect2) -> void:
 		_draw_world_box(rect, Vector2(-7.0, -7.0), Vector2(7.0, 3.5), Color(0.61, 0.55, 0.42))
 		_draw_world_box(rect, Vector2(-6.7, -6.7), Vector2(6.7, -3.05), Color(0.76, 0.71, 0.59))
-		_draw_world_box(rect, Vector2(-6.7, -3.05), Vector2(1.9, 1.55), Color(0.76, 0.71, 0.59))
+		_draw_world_box(rect, Vector2(-6.7, -3.05), Vector2(2.2, 1.55), Color(0.76, 0.71, 0.59))
 		_draw_world_box(rect, Vector2(5.4, -3.05), Vector2(6.7, 1.55), Color(0.76, 0.71, 0.59))
 		_draw_world_box(rect, Vector2(-1.9, 0.95), Vector2(6.45, 3.5), Color(0.12, 0.2, 0.16))
 		_draw_world_box(rect, Vector2(3.61, -0.65), Vector2(4.89, 1.95), Color(0.42, 0.29, 0.19))
@@ -235,9 +235,12 @@ var _barista: CharacterBody3D
 var _cafe: CafeEnvironment
 var _safe_area: Control
 var _camera_touch_area: CameraTouchArea
-var _header_label: Label
 var _business_label: Label
 var _player_label: Label
+var _level_badge: Label
+var _day_badge: Label
+var _cash_badge: Label
+var _reputation_badge: Label
 var _time_weather_label: Label
 var _weather_state := "Cerah"
 var _shop_button: Button
@@ -385,8 +388,13 @@ func _build_ui() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(spacer)
-	_header_label = _label("", 14, TEXT_PRIMARY)
-	header_row.add_child(_header_label)
+	var status_badges := HBoxContainer.new()
+	status_badges.add_theme_constant_override("separation", 6)
+	header_row.add_child(status_badges)
+	_level_badge = _status_pill(status_badges, 58)
+	_day_badge = _status_pill(status_badges, 78)
+	_cash_badge = _status_pill(status_badges, 158)
+	_reputation_badge = _status_pill(status_badges, 58)
 	_settings_button = _button("⚙", _toggle_settings, false)
 	_settings_button.custom_minimum_size = Vector2(44, 38)
 	_settings_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -408,9 +416,9 @@ func _build_ui() -> void:
 	_queue_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	order_header.add_child(_queue_toggle)
 	order_column.add_child(order_header)
-	_order_name = _label("Menunggu pelanggan", 16, TEXT_PRIMARY)
+	_order_name = _label("Menunggu pelanggan", 18, TEXT_PRIMARY)
 	order_column.add_child(_order_name)
-	_order_detail = _label("Pelanggan berikutnya.", 12, TEXT_MUTED)
+	_order_detail = _label("Pelanggan berikutnya.", 14, TEXT_MUTED)
 	_order_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	order_column.add_child(_order_detail)
 	var queue_scroll := ScrollContainer.new()
@@ -432,8 +440,8 @@ func _build_ui() -> void:
 	_pickup_toggle.offset_top = 0
 	_pickup_toggle.offset_right = 0
 	_pickup_toggle.offset_bottom = 0
-	_pickup_toggle.custom_minimum_size = Vector2(220, 62)
-	_pickup_toggle.add_theme_font_size_override("font_size", 14)
+	_pickup_toggle.custom_minimum_size = Vector2(220, 68)
+	_pickup_toggle.add_theme_font_size_override("font_size", 16)
 	_safe_area.add_child(_pickup_toggle)
 
 	_pickup_panel = _panel(_safe_area, 0.66, 0.64, 0.985, 0.89)
@@ -482,8 +490,8 @@ func _build_ui() -> void:
 	_sit_button.offset_top = 0
 	_sit_button.offset_right = 0
 	_sit_button.offset_bottom = 0
-	_sit_button.custom_minimum_size = Vector2(220, 68)
-	_sit_button.add_theme_font_size_override("font_size", 16)
+	_sit_button.custom_minimum_size = Vector2(220, 72)
+	_sit_button.add_theme_font_size_override("font_size", 18)
 	_sit_button.visible = false
 	_safe_area.add_child(_sit_button)
 
@@ -530,8 +538,8 @@ func _build_ui() -> void:
 	_choice_options.add_theme_constant_override("separation", 4)
 	_choice_row.add_child(_choice_options)
 	_primary_button = _button("INTERAKSI", _on_primary_action, true)
-	_primary_button.custom_minimum_size.y = 56
-	_primary_button.add_theme_font_size_override("font_size", 16)
+	_primary_button.custom_minimum_size.y = 72
+	_primary_button.add_theme_font_size_override("font_size", 20)
 	_station_body.add_child(_primary_button)
 
 	var feedback_panel := _panel(_safe_area, 0.31, 0.87, 0.68, 0.96)
@@ -567,7 +575,7 @@ func _layout_ui() -> void:
 	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.18)
 	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
 	if is_instance_valid(joystick):
-		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 180.0, 204.0)
+		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 196.0, 204.0)
 		joystick.offset_left = 18
 		joystick.offset_top = -diameter - 92
 		joystick.offset_right = diameter + 18
@@ -1225,6 +1233,22 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 	return label
 
 
+func _status_pill(parent: Control, minimum_width: float) -> Label:
+	var pill := PanelContainer.new()
+	pill.custom_minimum_size = Vector2(minimum_width, 36)
+	pill.add_theme_stylebox_override(
+		"panel",
+		_panel_style(Color(0.08, 0.13, 0.1, 0.98), ACCENT, 9)
+	)
+	parent.add_child(pill)
+	var margin := _margin(pill, 8, 2, 8, 2)
+	var label := _label("", 14, TEXT_PRIMARY)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	margin.add_child(label)
+	return label
+
+
 func _button(text: String, callback: Callable, primary: bool) -> Button:
 	var button := Button.new()
 	button.text = text
@@ -1439,18 +1463,16 @@ func _set_feedback(message: String) -> void:
 
 
 func _refresh() -> void:
-	if not is_instance_valid(_header_label):
+	if not is_instance_valid(_level_badge):
 		return
 	_business_label.text = GameManager.business_name
 	_player_label.text = GameManager.display_name
 	_update_clock_labels()
 	_shop_button.text = "TUTUP TOKO" if GameManager.shop_is_open else "BUKA TOKO"
-	_header_label.text = "Lv %d • Hari %d • Rp %s • ★ %d" % [
-		GameManager.player_level,
-		GameManager.day_count,
-		_format_money(GameManager.cash),
-		GameManager.reputation,
-	]
+	_level_badge.text = "LV %d" % GameManager.player_level
+	_day_badge.text = "HARI %d" % GameManager.day_count
+	_cash_badge.text = "Rp %s" % _format_money(GameManager.cash)
+	_reputation_badge.text = "★ %d" % GameManager.reputation
 	_queue_toggle.text = "ANTREAN (%d) %s" % [
 		GameManager.queued_customers.size(),
 		"▴" if _queue_expanded else "▾",

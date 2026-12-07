@@ -5,9 +5,6 @@ signal input_changed(value: Vector2)
 signal sprint_changed(pressed: bool)
 
 const RUN_TRIGGER_RATIO := 0.68
-const RUN_ICON_DISTANCE := 50.0
-const RUN_ICON_RADIUS := 14.0
-
 var _pointer := -1
 var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
@@ -19,7 +16,20 @@ var _travel := 44.0
 func _ready() -> void:
 	custom_minimum_size = Vector2(148, 148)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_update_dimensions()
 	queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_update_dimensions()
+
+
+func _update_dimensions() -> void:
+	var diameter := minf(size.x, size.y)
+	if diameter <= 0.0:
+		diameter = custom_minimum_size.x
+	_travel = diameter * 0.33
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -50,13 +60,15 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _update_knob(local_position: Vector2) -> void:
+	_update_dimensions()
 	var drag_offset := local_position - _origin
 	_knob = drag_offset.limit_length(_travel)
 	input_changed.emit(Vector2(_knob.x / _travel, _knob.y / _travel))
 	_run_icon_visible = _pointer != -1 and drag_offset.length() >= _travel * RUN_TRIGGER_RATIO
-	var run_icon_position := _origin + drag_offset.normalized() * RUN_ICON_DISTANCE
+	var run_icon_position := _origin + drag_offset.normalized() * _travel * 0.9
+	var icon_radius := minf(size.x, size.y) * 0.05
 	_set_sprint_active(
-		_run_icon_visible and local_position.distance_to(run_icon_position) <= RUN_ICON_RADIUS
+		_run_icon_visible and local_position.distance_to(run_icon_position) <= icon_radius
 	)
 	queue_redraw()
 
@@ -79,21 +91,23 @@ func _set_sprint_active(active: bool) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
-	draw_circle(center, 55.0, Color(0.04, 0.08, 0.06, 0.62))
-	draw_arc(center, 55.0, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
-	draw_circle(center + _knob, 19.0, Color(0.89, 0.82, 0.68, 0.96))
-	draw_arc(center + _knob, 19.0, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
+	var outer_radius := minf(size.x, size.y) * 0.46
+	var knob_radius := outer_radius * 0.34
+	draw_circle(center, outer_radius, Color(0.04, 0.08, 0.06, 0.62))
+	draw_arc(center, outer_radius, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
+	draw_circle(center + _knob, knob_radius, Color(0.89, 0.82, 0.68, 0.96))
+	draw_arc(center + _knob, knob_radius, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
 	if _run_icon_visible:
-		_draw_run_icon(_origin + _knob.normalized() * RUN_ICON_DISTANCE)
+		_draw_run_icon(_origin + _knob.normalized() * _travel * 0.9, outer_radius * 0.14)
 
 
-func _draw_run_icon(icon_center: Vector2) -> void:
+func _draw_run_icon(icon_center: Vector2, icon_radius: float) -> void:
 	draw_circle(
 		icon_center,
-		RUN_ICON_RADIUS,
+		icon_radius,
 		Color(0.82, 0.69, 0.43, 0.98) if _sprint_active else Color(0.035, 0.12, 0.08, 0.96)
 	)
-	draw_arc(icon_center, RUN_ICON_RADIUS, 0.0, TAU, 32, Color(0.9, 0.75, 0.42), 2.0)
+	draw_arc(icon_center, icon_radius, 0.0, TAU, 32, Color(0.9, 0.75, 0.42), 2.0)
 	var icon_color := Color(0.035, 0.12, 0.08) if _sprint_active else Color(0.98, 0.94, 0.82)
 	draw_circle(icon_center + Vector2(1, -6), 2.4, icon_color)
 	draw_line(icon_center + Vector2(0, -3), icon_center + Vector2(-2, 2), icon_color, 2.4, true)

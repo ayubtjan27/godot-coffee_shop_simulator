@@ -30,8 +30,13 @@ func _test_start_screen() -> void:
 		quit(1)
 		return
 	var inner_white_detail := logo_image.get_pixel(294, 224)
-	if inner_white_detail.a < 0.98 or inner_white_detail.r < 0.95 or inner_white_detail.g < 0.95 or inner_white_detail.b < 0.95:
-		push_error("The white fill inside the company mark must remain opaque while its outer background is transparent.")
+	if inner_white_detail.a > 0.01:
+		push_error("The inner triangle of the company mark should stay transparent.")
+		quit(1)
+		return
+	var white_outline := logo_image.get_pixel(290, 160)
+	if white_outline.a < 0.98 or white_outline.r < 0.95 or white_outline.g < 0.95 or white_outline.b < 0.95:
+		push_error("The white A-shaped inner outline must remain opaque.")
 		quit(1)
 		return
 	var logo_art_bounds := logo_image.get_used_rect()
@@ -44,6 +49,16 @@ func _test_start_screen() -> void:
 		or logo_art_bounds.end.y > logo_image.get_height() - 24
 	):
 		push_error("The company logo artwork should be intact with clear padding on every edge.")
+		quit(1)
+		return
+	const app_icon_path := "res://assets/branding/ayub_tjan_corporation_app_icon.png"
+	if ProjectSettings.get_setting("application/config/icon") != app_icon_path:
+		push_error("The application icon should use its white-backed brand asset, not the transparent splash logo.")
+		quit(1)
+		return
+	var app_icon := load(app_icon_path) as Texture2D
+	if app_icon == null or app_icon.get_image().get_pixel(0, 0).a < 0.98:
+		push_error("The application icon should have an opaque white background.")
 		quit(1)
 		return
 

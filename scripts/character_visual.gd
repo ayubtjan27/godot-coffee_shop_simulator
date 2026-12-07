@@ -53,6 +53,20 @@ static func set_walking(animation_player: AnimationPlayer, walking: bool) -> voi
 	_set_walking(animation_player, walking)
 
 
+static func set_sitting(animation_player: AnimationPlayer, sitting: bool) -> void:
+	if not is_instance_valid(animation_player):
+		return
+	if not sitting:
+		_set_walking(animation_player, false)
+		return
+	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
+	var animation_name := "HumanArmature|%s_Sitting" % character_type
+	if not animation_player.has_animation(animation_name):
+		push_error("Character sitting animation is missing: %s" % animation_name)
+		return
+	animation_player.play(animation_name)
+
+
 static func _set_walking(animation_player: AnimationPlayer, walking: bool) -> void:
 	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
 	var action := "Walk" if walking else "Idle"

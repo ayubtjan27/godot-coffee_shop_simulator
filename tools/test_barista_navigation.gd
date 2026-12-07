@@ -60,6 +60,36 @@ func _test() -> void:
 		quit(1)
 		return
 
+	player.call("teleport_to", Vector3(4.25, 0, 2.45))
+	player.call("set_move_target", upper_seat["stand_position"], 0.45)
+	var reached_mezzanine_seat := false
+	for _frame in range(1200):
+		await physics_frame
+		if player.global_position.distance_to(upper_seat["stand_position"]) <= 0.55:
+			reached_mezzanine_seat = true
+			break
+	if not reached_mezzanine_seat or player.global_position.y < 4.0:
+		var collision_details := ""
+		for collision_index in range(player.get_slide_collision_count()):
+			var slide_collision := player.get_slide_collision(collision_index)
+			collision_details += "%s @ %s normal=%s; " % [
+				slide_collision.get_collider().get_path(),
+				slide_collision.get_collider().global_position,
+				slide_collision.get_normal(),
+			]
+		push_error(
+			"Navigation should reach the mezzanine: position=%s velocity=%s waypoint=%s direct=%s collisions=%s."
+			% [
+				player.global_position,
+				player.velocity,
+				player.get("_auto_waypoints")[player.get("_auto_waypoint_index")],
+				player.get("_auto_direct_waypoints"),
+				collision_details,
+			]
+		)
+		quit(1)
+		return
+
 	for seat in [ground_seat, upper_seat]:
 		var seat_position: Vector3 = seat["position"]
 		var stand_position: Vector3 = seat["stand_position"]
@@ -85,6 +115,15 @@ func _test() -> void:
 			)
 			quit(1)
 			return
+		var animation_player := player.get("_animation_player") as AnimationPlayer
+		if (
+			animation_player == null
+			or not animation_player.current_animation.ends_with("_Sitting")
+			or not is_equal_approx(float(player.get("_visual_root").position.y), 0.0)
+		):
+			push_error("Sitting should play the seated pose without lowering the avatar through the chair.")
+			quit(1)
+			return
 
 		for _frame in range(60):
 			await physics_frame
@@ -101,5 +140,34 @@ func _test() -> void:
 			quit(1)
 			return
 
-	print("The barista routed around the counter and remained supported while sitting on both floors.")
+	player.call("set_move_target", Vector3(0.0, 0.0, 4.2), 0.45)
+	var reached_ground_floor := false
+	for _frame in range(1200):
+		await physics_frame
+		if player.global_position.distance_to(Vector3(0.0, 0.0, 4.2)) <= 0.55:
+			reached_ground_floor = true
+			break
+	if not reached_ground_floor or player.global_position.y > 0.1:
+		var exit_collision_details := ""
+		for collision_index in range(player.get_slide_collision_count()):
+			var slide_collision := player.get_slide_collision(collision_index)
+			exit_collision_details += "%s @ %s normal=%s; " % [
+				slide_collision.get_collider().name,
+				slide_collision.get_collider().global_position,
+				slide_collision.get_normal(),
+			]
+		push_error(
+			"Navigation should return from the mezzanine: position=%s velocity=%s waypoint=%s direct=%s collisions=%s."
+			% [
+				player.global_position,
+				player.velocity,
+				player.get("_auto_waypoints")[player.get("_auto_waypoint_index")],
+				player.get("_auto_direct_waypoints"),
+				exit_collision_details,
+			]
+		)
+		quit(1)
+		return
+
+	print("The barista reached both floors, used seated animations, and returned safely down the stairs.")
 	quit()
