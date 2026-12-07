@@ -2,12 +2,13 @@ extends Control
 
 const GAME_SCENE_PATH := "res://scenes/main_cafe.tscn"
 const LOGO_PATH := "res://assets/branding/ayub_tjan_corporation_transparent.png"
-const BACKGROUND := Color(0.035, 0.052, 0.043)
-const PANEL := Color(0.055, 0.081, 0.065, 0.97)
-const PANEL_ALT := Color(0.09, 0.14, 0.105, 0.98)
-const ACCENT := Color(0.82, 0.69, 0.43)
-const TEXT_PRIMARY := Color(0.96, 0.94, 0.86)
-const TEXT_MUTED := Color(0.68, 0.75, 0.67)
+const BACKGROUND := Color(0.045, 0.082, 0.065)
+const PANEL := Color(0.082, 0.149, 0.118, 0.94)
+const PANEL_ALT := Color(0.062, 0.115, 0.090, 0.96)
+const EMERALD := Color(0.157, 0.447, 0.310, 1.0)
+const ACCENT := Color(0.831, 0.686, 0.216)
+const TEXT_PRIMARY := Color(0.961, 0.961, 0.941)
+const TEXT_MUTED := Color(0.76, 0.82, 0.77)
 
 signal _game_scene_ready
 
@@ -142,8 +143,8 @@ func _build_main_menu() -> void:
 	_main_menu.add_child(center)
 	var frame := PanelContainer.new()
 	frame.name = "MenuFrame"
-	frame.custom_minimum_size = Vector2(1080, 650)
-	frame.add_theme_stylebox_override("panel", _panel_style(PANEL, Color(0.42, 0.5, 0.36, 0.75), 22))
+	frame.custom_minimum_size = Vector2(1100, 650)
+	frame.add_theme_stylebox_override("panel", _panel_style(PANEL, ACCENT, 24, 2))
 	center.add_child(frame)
 	var margins := MarginContainer.new()
 	margins.add_theme_constant_override("margin_left", 38)
@@ -161,7 +162,7 @@ func _build_main_menu() -> void:
 	brand_column.add_theme_constant_override("separation", 14)
 	columns.add_child(brand_column)
 	var logo := _logo_texture()
-	logo.custom_minimum_size = Vector2(170, 170)
+	logo.custom_minimum_size = Vector2(196, 196)
 	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	brand_column.add_child(logo)
 	brand_column.add_child(_label("COFFEE SHOP", 34, TEXT_PRIMARY, HORIZONTAL_ALIGNMENT_CENTER))
@@ -404,35 +405,36 @@ func _label(text: String, size: int, color: Color, alignment: HorizontalAlignmen
 func _make_menu_button(text: String, callback: Callable, primary: bool) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(0, 50)
+	button.custom_minimum_size = Vector2(0, 62 if primary else 56)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_font_size_override("font_size", 16 if primary else 15)
 	button.add_theme_color_override("font_color", TEXT_PRIMARY)
-	var normal_color := Color(0.16, 0.32, 0.23) if primary else Color(0.095, 0.15, 0.115)
-	button.add_theme_stylebox_override("normal", _panel_style(normal_color, Color(0.37, 0.48, 0.34), 9))
-	button.add_theme_stylebox_override("hover", _panel_style(Color(0.22, 0.39, 0.27), ACCENT, 9))
-	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.08, 0.2, 0.13), ACCENT, 9))
+	var normal_color := EMERALD if primary else PANEL_ALT
+	var border_col := ACCENT if primary else Color(0.831, 0.686, 0.216, 0.62)
+	button.add_theme_stylebox_override("normal", _panel_style(normal_color, border_col, 12, 2 if primary else 1))
+	button.add_theme_stylebox_override("hover", _panel_style(normal_color.lightened(0.08), ACCENT, 12, 2))
+	button.add_theme_stylebox_override("pressed", _panel_style(normal_color.darkened(0.12), ACCENT, 12, 2))
 	button.pressed.connect(callback)
 	return button
 
 
 func _make_small_button(text: String, callback: Callable) -> Button:
 	var button := _make_menu_button(text, callback, false)
-	button.custom_minimum_size = Vector2(120, 40)
+	button.custom_minimum_size = Vector2(128, 44)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.add_theme_font_size_override("font_size", 10)
+	button.add_theme_font_size_override("font_size", 12)
 	return button
 
 
-func _panel_style(fill: Color, border: Color, radius: int) -> StyleBoxFlat:
+func _panel_style(fill: Color, border: Color, radius: int, border_width: int = 1) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
 	style.border_color = border
-	style.set_border_width_all(1)
+	style.set_border_width_all(border_width)
 	style.set_corner_radius_all(radius)
-	style.content_margin_left = 12
+	style.content_margin_left = 14
 	style.content_margin_top = 8
-	style.content_margin_right = 12
+	style.content_margin_right = 14
 	style.content_margin_bottom = 8
 	return style
 

@@ -60,13 +60,13 @@ func _build_lighting() -> void:
 	environment.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	_sky_material = ProceduralSkyMaterial.new()
-	_sky_material.sky_top_color = Color(0.16, 0.23, 0.26)
-	_sky_material.sky_horizon_color = Color(0.72, 0.61, 0.44)
+	_sky_material.sky_top_color = Color(0.18, 0.28, 0.34)
+	_sky_material.sky_horizon_color = Color(0.76, 0.66, 0.50)
 	sky.sky_material = _sky_material
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.58, 0.62, 0.57)
-	environment.ambient_light_energy = 0.52
+	environment.ambient_light_color = Color(0.62, 0.65, 0.60)
+	environment.ambient_light_energy = 0.56
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = environment
 	_world_environment = environment
@@ -74,11 +74,11 @@ func _build_lighting() -> void:
 
 	_sunlight = DirectionalLight3D.new()
 	_sunlight.name = "Soft afternoon sun"
-	_sunlight.rotation_degrees = Vector3(-42, -24, 0)
-	_sunlight.light_color = Color(1.0, 0.82, 0.63)
-	_sunlight.light_energy = 1.15
+	_sunlight.rotation_degrees = Vector3(-42, -26, 0)
+	_sunlight.light_color = Color(1.0, 0.85, 0.68)
+	_sunlight.light_energy = 1.18
 	_sunlight.shadow_enabled = false
-	_sunlight.directional_shadow_max_distance = 22.0
+	_sunlight.directional_shadow_max_distance = 28.0
 	add_child(_sunlight)
 
 
@@ -93,52 +93,66 @@ func _build_navigation() -> void:
 	var region := NavigationRegion3D.new()
 	region.name = "CustomerNavigation"
 	var navigation_mesh := NavigationMesh.new()
-	navigation_mesh.agent_radius = 0.3
+	navigation_mesh.agent_radius = 0.30
 	navigation_mesh.agent_height = 1.75
 	_navigation_vertices = PackedVector3Array()
 	_navigation_polygons.clear()
 	_navigation_vertex_lookup.clear()
-	_add_navigation_rectangle(navigation_mesh, -6.35, -6.9, 6.35, -2.5, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -6.35, -2.5, -5.45, 4.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -5.45, -0.95, 4.0, 1.55, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 0.5, -0.95, 1.2, 4.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -5.45, 3.6, 2.85, 4.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 3.45, 1.55, 5.05, 1.95, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 1.2, 1.55, 3.6, 4.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -2.6, 4.35, 2.85, 5.2, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -6.35, 5.0, 6.35, 19.0, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 7.0, -6.9, 9.35, 17.0, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 9.35, 4.35, 10.7, 5.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 10.7, -10.0, 15.7, 20.0, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 6.35, 5.0, 7.0, 17.0, 0.02)
 
-	_add_navigation_rectangle(navigation_mesh, -6.35, -6.9, 6.35, -3.05, CafeEnvironment.MEZZANINE_FLOOR_Y)
-	_add_navigation_rectangle(navigation_mesh, -6.35, -3.05, 1.9, 1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
-	_add_navigation_rectangle(navigation_mesh, 5.4, -3.05, 6.35, 1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	# 1. Main Hall Lantai 1 (barista service lane, customer counter zone, lounge aisles, main entrance, stair approach)
+	_add_navigation_rectangle(navigation_mesh, -6.35, -5.65, 5.20, -2.45, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -6.35, -2.45, -5.05, 4.45, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -5.05, -0.95, 5.20, 1.35, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -5.05, 1.35, 4.45, 4.45, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 5.20, 1.06, 6.55, 2.25, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -1.55, 4.45, 1.55, 5.25, 0.02)
 
+	# 2. Symmetric L-Shape Staircase -> Lantai 2 Mezzanine (Y = 0.02 -> 1.60 -> 3.20)
 	_add_navigation_polygon(navigation_mesh, [
-		Vector3(3.61, 0.02, 1.95),
-		Vector3(4.89, 0.02, 1.95),
-		Vector3(4.89, 2.165, -0.65),
-		Vector3(3.61, 2.165, -0.65),
+		Vector3(5.46, 0.02, 1.06),
+		Vector3(6.65, 0.02, 1.06),
+		Vector3(6.65, CafeEnvironment.STAIR_LANDING_Y, -1.46),
+		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -1.46),
 	])
-	_add_navigation_rectangle(navigation_mesh, 3.45, -1.95, 5.05, -0.55, 2.165)
+	_add_navigation_rectangle(navigation_mesh, 5.46, -2.76, 6.65, -1.46, CafeEnvironment.STAIR_LANDING_Y)
 	_add_navigation_polygon(navigation_mesh, [
-		Vector3(4.25, 2.165, -1.89),
-		Vector3(4.25, 2.165, -0.61),
-		Vector3(1.9, 4.19, -0.61),
-		Vector3(1.9, 4.19, -1.89),
+		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -2.76),
+		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -1.46),
+		Vector3(2.94, CafeEnvironment.MEZZANINE_FLOOR_Y, -1.46),
+		Vector3(2.94, CafeEnvironment.MEZZANINE_FLOOR_Y, -2.76),
 	])
+	_add_navigation_rectangle(navigation_mesh, -6.45, -6.45, 6.45, -2.76, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -6.45, -2.76, 2.94, -1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -6.45, -1.55, -2.35, 3.35, CafeEnvironment.MEZZANINE_FLOOR_Y)
+
+	# 3. Phase 2: Sliding Glass Door Portal + Coffee Academy & Self-Service Room (X in [-18.5, -7.0])
+	_add_navigation_rectangle(navigation_mesh, -7.45, 0.65, -6.35, 3.35, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -18.45, -5.20, -7.45, 4.45, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -14.25, 4.45, -11.75, 5.25, 0.02)
+
+	# 4. Phase 3: Outdoor Patio & Taman Hijau (X in [-18.5, +7.0], Z in [5.25, 19.2])
+	_add_navigation_rectangle(navigation_mesh, -18.45, 5.25, 7.0, 11.95, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -14.2, 11.95, -11.8, 12.65, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -3.6, 11.95, -0.6, 12.65, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 2.2, 11.95, 4.4, 12.65, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -18.45, 12.65, 7.0, 19.1, 0.02)
+
+	# 5. Phase 4: Gerbang Utama -> Covered Pedestrian Walkway -> Rear Parking Lot -> Jalan Utama Sidewalk
+	_add_navigation_rectangle(navigation_mesh, 7.0, 4.8, 11.6, 11.8, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 7.35, -7.4, 9.25, 4.8, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -18.4, -20.4, 11.2, -7.4, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 11.6, -21.0, 13.0, 22.0, 0.02)
+
 	navigation_mesh.vertices = _navigation_vertices
 	for polygon in _navigation_polygons:
 		navigation_mesh.add_polygon(polygon)
 	region.navigation_mesh = navigation_mesh
 	add_child(region)
 
-	GameManager.cashier_position = Vector3(-2.2, 0, 0.45)
-	GameManager.seat_position = Vector3(3.6, 0, 2.3)
-	GameManager.exit_position = Vector3(0, 0, 4.1)
-	GameManager.pickup_position = Vector3(5.15, 0, 0.45)
+	GameManager.cashier_position = Vector3(-2.2, 0, -0.75)
+	GameManager.seat_position = Vector3(-2.45, 0, 1.72)
+	GameManager.exit_position = Vector3(8.8, 0, 6.2)
+	GameManager.pickup_position = Vector3(4.35, 0, -0.75)
 
 
 func _spawn_barista() -> void:
@@ -159,7 +173,7 @@ func _spawn_hud() -> void:
 func _start_customer_flow() -> void:
 	_spawn_timer = Timer.new()
 	_spawn_timer.name = "CustomerArrivalTimer"
-	_spawn_timer.wait_time = 18.0
+	_spawn_timer.wait_time = 16.0
 	_spawn_timer.one_shot = false
 	_spawn_timer.timeout.connect(_spawn_customer)
 	add_child(_spawn_timer)
@@ -173,7 +187,12 @@ func _spawn_customer() -> void:
 		return
 	var customer: CharacterBody3D = CUSTOMER_SCENE.instantiate()
 	customer.name = "Customer"
-	customer.position = Vector3(randf_range(-0.45, 0.45), 0, 4.0)
+	var entry_points := [
+		Vector3(randf_range(-0.6, 0.6), 0.0, 5.2),
+		Vector3(8.6, 0.0, 6.2),
+		Vector3(8.2, 0.0, -6.5),
+	]
+	customer.position = entry_points[_weather_random.randi_range(0, entry_points.size() - 1)]
 	customer.call(
 		"configure",
 		GameManager.seat_position,
@@ -214,14 +233,14 @@ func _add_navigation_polygon(_navigation_mesh: NavigationMesh, points: Array[Vec
 func _build_weather_effects() -> void:
 	_rain = GPUParticles3D.new()
 	_rain.name = "Garden Rain"
-	_rain.position = Vector3(0, 6.0, 12.0)
+	_rain.position = Vector3(-4.0, 7.0, 12.0)
 	_rain.amount = 420
 	_rain.lifetime = 1.8
 	_rain.emitting = false
-	_rain.visibility_aabb = AABB(Vector3(-8, -8, -9), Vector3(16, 16, 18))
+	_rain.visibility_aabb = AABB(Vector3(-16, -8, -12), Vector3(32, 16, 24))
 	var process_material := ParticleProcessMaterial.new()
 	process_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process_material.emission_box_extents = Vector3(7.0, 1.0, 7.0)
+	process_material.emission_box_extents = Vector3(13.0, 1.0, 8.5)
 	process_material.direction = Vector3(-0.12, -1.0, 0.0)
 	process_material.gravity = Vector3(-0.5, -10.0, 0.0)
 	process_material.initial_velocity_min = 7.0
@@ -254,9 +273,9 @@ func _set_weather(weather: String) -> void:
 			_sky_material.sky_horizon_color = Color(0.38, 0.42, 0.44)
 			_sunlight.light_color = Color(0.68, 0.74, 0.8)
 		_:
-			_sky_material.sky_top_color = Color(0.16, 0.23, 0.26)
-			_sky_material.sky_horizon_color = Color(0.72, 0.61, 0.44)
-			_sunlight.light_color = Color(1.0, 0.82, 0.63)
+			_sky_material.sky_top_color = Color(0.18, 0.28, 0.34)
+			_sky_material.sky_horizon_color = Color(0.76, 0.66, 0.50)
+			_sunlight.light_color = Color(1.0, 0.85, 0.68)
 	_update_daylight()
 	if is_instance_valid(_hud):
 		_hud.call("set_environment_status", weather)
@@ -266,6 +285,6 @@ func _update_daylight() -> void:
 	if not is_instance_valid(_sunlight):
 		return
 	var hour := float(GameManager.world_time_minutes % 1440) / 60.0
-	var daylight := clampf(sin((hour - 6.0) / 12.0 * PI), 0.18, 1.0)
-	var weather_multiplier := 1.0 if _weather_state == "Cerah" else (0.72 if _weather_state == "Berawan" else 0.52)
-	_sunlight.light_energy = 1.15 * daylight * weather_multiplier
+	var daylight := clampf(sin((hour - 6.0) / 12.0 * PI), 0.22, 1.0)
+	var weather_multiplier := 1.0 if _weather_state == "Cerah" else (0.74 if _weather_state == "Berawan" else 0.55)
+	_sunlight.light_energy = 1.18 * daylight * weather_multiplier

@@ -24,6 +24,7 @@ $apkPath = Join-Path $projectDir "releases\downloads\CoffeeShopSimulator.apk"
 $sdkCandidates = @(
     $SdkRoot,
     (Join-Path $gameRoot "Android\Sdk"),
+    "C:\Data\Project\Game\Android\Sdk",
     $env:ANDROID_SDK_ROOT,
     $env:ANDROID_HOME,
     (Join-Path $env:LOCALAPPDATA "Android\Sdk")
@@ -55,12 +56,14 @@ function Resolve-GodotExecutable {
         return Get-GodotConsolePath -Path (Resolve-Path -LiteralPath $GodotPath).Path
     }
 
-    if (Test-Path -LiteralPath $localGodotFolder -PathType Container) {
-        $localExe = Get-ChildItem -LiteralPath $localGodotFolder -Filter "Godot_v*_win64.exe" -File -Recurse |
-            Where-Object { $_.Name -notmatch '_console\.exe$' } |
-            Select-Object -First 1
-        if ($localExe) {
-            return Get-GodotConsolePath -Path $localExe.FullName
+    foreach ($godotDir in @($localGodotFolder, "C:\Data\Project\Game\godot")) {
+        if (Test-Path -LiteralPath $godotDir -PathType Container) {
+            $localExe = Get-ChildItem -LiteralPath $godotDir -Filter "Godot_v*_win64.exe" -File -Recurse |
+                Where-Object { $_.Name -notmatch '_console\.exe$' } |
+                Select-Object -First 1
+            if ($localExe) {
+                return Get-GodotConsolePath -Path $localExe.FullName
+            }
         }
     }
 
@@ -100,6 +103,7 @@ function Get-GodotVersionInfo {
 
 function Resolve-Java17Home {
     $candidates = @(
+        "C:\Data\Project\Game\Android\Android Studio\jbr",
         $localAndroidStudioJbr,
         $env:JAVA_HOME,
         $java17InstallDir,

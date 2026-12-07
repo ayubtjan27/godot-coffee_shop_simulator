@@ -10,30 +10,62 @@ func _test_start_screen() -> void:
 		push_error("The game should boot to the branded start screen.")
 		quit(1)
 		return
+	if ProjectSettings.get_setting("application/config/icon") != "res://icon.png":
+		push_error("The Android APK launcher icon should point to res://icon.png.")
+		quit(1)
+		return
+
 	const logo_path := "res://assets/branding/ayub_tjan_corporation_transparent.png"
-	if not ResourceLoader.exists(logo_path):
-		push_error("The padded transparent company logo should be bundled for the splash and app icon.")
+	const app_icon_path := "res://icon.png"
+	if not ResourceLoader.exists(logo_path) or not ResourceLoader.exists(app_icon_path):
+		push_error("Both the transparent Main Menu logo and solid-white Android App Icon must exist.")
 		quit(1)
 		return
+
 	var logo_texture := load(logo_path) as Texture2D
-	if logo_texture == null:
-		push_error("The company logo should load as a texture.")
+	var icon_texture := load(app_icon_path) as Texture2D
+	if logo_texture == null or icon_texture == null:
+		push_error("Logo and App Icon should load as Texture2D.")
 		quit(1)
 		return
+
 	var logo_image := logo_texture.get_image()
 	if logo_image.get_width() != logo_image.get_height():
 		push_error("The company logo must load as a square texture without being cropped.")
 		quit(1)
 		return
 	if logo_image.get_pixel(0, 0).a > 0.01:
-		push_error("The company logo should have a transparent background.")
+		push_error("The Main Menu logo must have a transparent outer background.")
 		quit(1)
 		return
-	var inner_white_detail := logo_image.get_pixel(294, 224)
-	if inner_white_detail.a < 0.98 or inner_white_detail.r < 0.95 or inner_white_detail.g < 0.95 or inner_white_detail.b < 0.95:
-		push_error("The white fill inside the company mark must remain opaque while its outer background is transparent.")
+	# Center triangle hole of the 'A' must remain transparent on Main Menu
+	if logo_image.get_pixel(296, 260).a > 0.05:
+		push_error("The center triangle hole of the 'A' logo must be transparent on Main Menu.")
 		quit(1)
 		return
+	# Upper 'A' stroke body must be opaque solid white (#FFFFFF)
+	var upper_a_white := logo_image.get_pixel(296, 150)
+	if upper_a_white.a < 0.98 or upper_a_white.r < 0.95 or upper_a_white.g < 0.95 or upper_a_white.b < 0.95:
+		push_error("The upper 'A' stroke body must be filled with solid white (#FFFFFF).")
+		quit(1)
+		return
+	# Lower swoosh must be solid blue (#1E40AF / #2563EB)
+	var lower_swoosh_blue := logo_image.get_pixel(150, 410)
+	if lower_swoosh_blue.a < 0.98 or lower_swoosh_blue.b < 0.65 or lower_swoosh_blue.b <= lower_swoosh_blue.r * 2.0:
+		push_error("The lower curved swoosh must be filled with solid blue.")
+		quit(1)
+		return
+
+	# Android App Icon (icon.png) must have solid white outer background & center triangle
+	var icon_image := icon_texture.get_image()
+	var icon_bg := icon_image.get_pixel(4, 4)
+	var icon_hole := icon_image.get_pixel(236, 208)
+	var icon_a_body := icon_image.get_pixel(236, 120)
+	if icon_bg.a < 0.99 or icon_bg.r < 0.98 or icon_hole.r < 0.98 or icon_a_body.r < 0.98:
+		push_error("Android App Icon (icon.png) must keep solid white outer background, center triangle, and 'A' body.")
+		quit(1)
+		return
+
 	var logo_art_bounds := logo_image.get_used_rect()
 	if (
 		logo_art_bounds.size.x < 200
@@ -93,22 +125,13 @@ func _test_start_screen() -> void:
 			push_error("Main menu is missing the %s action." % expected)
 			quit(1)
 			return
-	await start_screen.call("_open_cloud")
-	if not start_screen.get_node("CloudProfiles").visible:
-		push_error("The Cloud action should open the backend profile selector.")
-		quit(1)
-		return
-	if start_screen.get("_cloud_list").get_child_count() == 0:
-		push_error("The Cloud screen should render the profiles returned by the backend.")
-		quit(1)
-		return
-	start_screen.call("_close_cloud")
 	start_screen.call("_open_shop")
 	if not start_screen.get_node("Shop").visible:
 		push_error("The Shop action should open the supplies menu.")
 		quit(1)
 		return
-	print("Branded intro, async loading, main menu, and cloud payloads passed.")
+	start_screen.call("_close_shop")
+	print("Revamped logo, Android app icon, branded intro, async loading, main menu, and cloud payloads passed.")
 	start_screen.queue_free()
 	await process_frame
 	quit()

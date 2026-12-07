@@ -12,9 +12,11 @@ const STATION_POSITIONS := {
 	"cashier": Vector3(-2.2, 0, -2.65),
 	"espresso": Vector3(-0.65, 0, -2.65),
 	"milk": Vector3(0.65, 0, -2.65),
-	"syrup": Vector3(2.25, 0, -2.65),
-	"mixing": Vector3(3.65, 0, -2.65),
-	"pickup": Vector3(5.15, 0, -2.65),
+	"syrup": Vector3(2.05, 0, -2.65),
+	"mixing": Vector3(3.15, 0, -2.65),
+	"pickup": Vector3(4.35, 0, -2.65),
+	"academy": Vector3(-13.0, 0, -2.35),
+	"self_service": Vector3(-13.2, 0, 0.25),
 }
 const STATION_LABELS := {
 	"cashier": "Kasir",
@@ -23,6 +25,30 @@ const STATION_LABELS := {
 	"syrup": "Sirup & bahan",
 	"mixing": "Mixing & finishing",
 	"pickup": "Meja pickup",
+	"academy": "Akademi Kopi",
+	"self_service": "Bar Mandiri",
+}
+const ZONE_DESTINATIONS := {
+	"main_hall": Vector3(0.0, 0.0, 2.8),
+	"mezzanine": Vector3(-0.5, 3.2, -3.4),
+	"academy": Vector3(-13.0, 0.0, -2.35),
+	"self_service": Vector3(-13.2, 0.0, 0.25),
+	"patio": Vector3(-1.5, 0.0, 8.6),
+	"garden": Vector3(-2.0, 0.0, 15.2),
+	"main_gate": Vector3(8.8, 0.0, 6.2),
+	"main_road": Vector3(11.9, 0.0, 4.0),
+	"parking": Vector3(-2.5, 0.0, -13.5),
+}
+const ZONE_LABELS := {
+	"main_hall": "Main Hall",
+	"mezzanine": "Lantai 2 Mezzanine",
+	"academy": "Coffee Academy",
+	"self_service": "Bar Mandiri",
+	"patio": "Patio",
+	"garden": "Taman",
+	"main_gate": "Gerbang Utama",
+	"main_road": "Jalan Utama",
+	"parking": "Parkiran",
 }
 const DRINKS := [
 	{
@@ -69,6 +95,9 @@ var stage := "waiting"
 var current_order: Dictionary = {}
 var current_step := 0
 var mistakes := 0
+var order_patience := 1.0
+var _order_elapsed := 0.0
+const ORDER_PATIENCE_DURATION := 95.0
 var active_customer: Node3D
 var queued_customers: Array[Node3D] = []
 var pickup_orders: Array[Dictionary] = []
@@ -108,6 +137,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if not current_order.is_empty():
+		_order_elapsed += delta
+		order_patience = clampf(1.0 - (_order_elapsed / ORDER_PATIENCE_DURATION) * 0.85, 0.15, 1.0)
+	else:
+		_order_elapsed = 0.0
+		order_patience = 1.0
 	for index in range(pickup_orders.size() - 1, -1, -1):
 		var pickup: Dictionary = pickup_orders[index]
 		if not bool(pickup.get("started", false)):
@@ -405,6 +440,8 @@ func _activate_customer(customer: Node3D, customer_order: Dictionary) -> void:
 	current_order = customer_order.duplicate(true)
 	current_step = 0
 	mistakes = 0
+	_order_elapsed = 0.0
+	order_patience = 1.0
 	stage = "waiting"
 	customer.call("move_to", cashier_position, "counter")
 	order_changed.emit()
@@ -486,6 +523,30 @@ func start_brewing() -> void:
 	current_step = 0
 	order_changed.emit()
 	_report("Brewing started. Complete each recipe step in order.")
+
+
+func complete_five_step_craft(mode_label: String = "Akademi Kopi") -> void:
+	if not current_order.is_empty() and active_customer != null:
+		if stage == "waiting":
+			stage = "accepted"
+		_consume_stock("coffee", 1)
+		var steps: Array = current_order.get("steps", [])
+		current_step = steps.size()
+		stage = "ready"
+		order_changed.emit()
+		state_changed.emit()
+		_report("%s: 5 tahap peracikan %s selesai! Pilih sajian di meja pickup." % [
+			mode_label,
+			current_order.get("drink", "Kopi"),
+		])
+		return
+	cash += 12000
+	reputation = clampi(reputation + 2, 0, 100)
+	cups_sold += 1
+	state_changed.emit()
+	order_changed.emit()
+	_report("%s: Sesi racik 5 tahap selesai! +Rp 12.000 & Reputasi +2." % mode_label)
+	save_progress()
 
 
 func perform_next_step(choices: Dictionary) -> void:

@@ -10,6 +10,10 @@ func _test_hud_layout() -> void:
 		push_error("Android orientation is not set to landscape.")
 		quit(1)
 		return
+	if ProjectSettings.get_setting("display/window/stretch/mode") != "canvas_items" or ProjectSettings.get_setting("display/window/stretch/aspect") != "expand":
+		push_error("Stretch mode must be canvas_items with aspect expand for Android touch ergonomics.")
+		quit(1)
+		return
 
 	var manager := root.get_node_or_null("GameManager")
 	if manager == null:
@@ -57,14 +61,14 @@ func _test_hud_layout() -> void:
 		return
 	var mezzanine_route: Array = player.call(
 		"_route_to_target",
-		Vector3(3.4, 4.19, -4.8)
+		Vector3(0.8, 3.2, -4.08)
 	)
-	if mezzanine_route.size() != 4 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 1.95)) > 0.1:
-		push_error("Auto movement to the mezzanine should use the current interior stair entrance.")
+	if mezzanine_route.size() != 4 or mezzanine_route[0].distance_to(Vector3(6.11, 0.0, 1.35)) > 0.1:
+		push_error("Auto movement to the mezzanine should use the symmetric East-wall L-shape stair entrance.")
 		quit(1)
 		return
-	if mezzanine_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1 or mezzanine_route[2].distance_to(Vector3(1.9, 4.19, -1.25)) > 0.1:
-		push_error("The mezzanine route should follow the compact two-flight stairs and landing.")
+	if mezzanine_route[1].distance_to(Vector3(6.11, 1.6, -2.11)) > 0.1 or mezzanine_route[2].distance_to(Vector3(2.65, 3.2, -2.11)) > 0.1:
+		push_error("The mezzanine route should follow the symmetric L-shape stairs and square landing.")
 		quit(1)
 		return
 	root.size = Vector2i(800, 360)
@@ -147,10 +151,23 @@ func _test_hud_layout() -> void:
 		push_error("The camera should keep a fixed view direction while following the barista.")
 		quit(1)
 		return
+	var expected_shoulder := Vector3(-0.45, 0.0, 0.0).rotated(Vector3.UP, fixed_camera_yaw)
 	if camera_pivot_after_move.global_position.distance_to(
-		player.global_position + Vector3(0, 2.6, 0)
-	) > 0.01:
-		push_error("The camera should follow the barista without rotating during joystick movement.")
+		player.global_position + Vector3(0.0, 1.56, 0.0) + expected_shoulder
+	) > 0.02:
+		push_error("The over-the-shoulder camera pivot should maintain a 0.45m right-shoulder offset while following the barista.")
+		quit(1)
+		return
+	var default_cam_dist := float(player.get("_camera_distance"))
+	if default_cam_dist < 1.6 or default_cam_dist > 1.9:
+		push_error("Default third-person camera distance must be in the 1.6m-1.9m over-the-shoulder range.")
+		quit(1)
+		return
+	var spring_arm := player.get_node_or_null("CameraPivot/CameraSpringArm") as SpringArm3D
+	var shapecast := player.get_node_or_null("CameraPivot/CameraShapeCast") as ShapeCast3D
+	var ceiling_ray := player.get_node_or_null("CameraPivot/CeilingRayCast") as RayCast3D
+	if spring_arm == null or shapecast == null or ceiling_ray == null:
+		push_error("Camera must include SpringArm3D, ShapeCast3D (Sphere 0.25m), and CeilingRayCast for anti-clipping & auto tilt-down.")
 		quit(1)
 		return
 	var viewport_size := player.get_viewport().get_visible_rect().size
@@ -279,8 +296,14 @@ func _test_hud_layout() -> void:
 		push_error("The customer-facing monitor should show a welcome message before an order.")
 		quit(1)
 		return
-	if mezzanine_floor.position.y < 4.0 or garden_floor.position.z < 10.0 or garden_floor.mesh.size.z < 14.0:
-		push_error("The cafe should include an elevated lounge floor and an expanded outdoor patio.")
+	var main_hall_ceiling := environment.get_node_or_null("Main Hall ceiling slab") as MeshInstance3D
+	var pendant_0 := environment.get_node_or_null("Pendant shade 0") as MeshInstance3D
+	if main_hall_ceiling == null or main_hall_ceiling.position.y < 6.0 or pendant_0 == null or not is_equal_approx(pendant_0.position.y, 3.0):
+		push_error("Main Hall ceiling must be raised to Y = 6.0m with warm hanging pendant lamps at Y = 3.0m.")
+		quit(1)
+		return
+	if mezzanine_floor.position.y < 3.0 or mezzanine_floor.position.y > 3.3 or garden_floor.position.z < 10.0 or garden_floor.mesh.size.z < 14.0:
+		push_error("The cafe should include a Y = 3.2m mezzanine floor and an expanded outdoor patio & garden.")
 		quit(1)
 		return
 	for board_index in range(3):
@@ -322,10 +345,23 @@ func _test_hud_layout() -> void:
 		return
 	if (
 		environment.get_node_or_null("Half-height stair landing collision") != null
+		or environment.get_node_or_null("Stair landing walkable slab collision") == null
 		or environment.get_node_or_null("Garden tree trunk collision") == null
-		or lower_ramp.position.z > 1.0
 	):
-		push_error("The stair turn should stay compact and clear, and outdoor tree trunks should block characters.")
+		push_error("The symmetric L-shape stair landing must have solid walkable slab collision and outdoor tree trunks should block characters.")
+		quit(1)
+		return
+	# Verify Phase 2 (Academy & Self-Service), Phase 3 (Garden Fountain & Benches), and Phase 4 (Main Gate, Road Traffic, Rear Parking)
+	if (
+		environment.get_node_or_null("Academy Coffee Flavor Wheel") == null
+		or environment.get_node_or_null("Self-Service header board") == null
+		or environment.get_node_or_null("Garden fountain monolith pillar") == null
+		or environment.get_node_or_null("Main Gate Monument Sign face A") == null
+		or environment.get_node_or_null("MainRoadTrafficPath_0") == null
+		or environment.get_node_or_null("Rear parking asphalt lot") == null
+		or environment.get_node_or_null("Walkway pitched canopy roof") == null
+	):
+		push_error("All 4 blueprint zones (Main Hall, Coffee Academy/Self-Service, Patio/Garden, and Gate/Road/Parking) must be built.")
 		quit(1)
 		return
 	var interior_floor := environment.get_node("Warm stone tile floor") as MeshInstance3D
@@ -347,46 +383,46 @@ func _test_hud_layout() -> void:
 		return
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_save_path))
 	await physics_frame
-	var stair_ray := PhysicsRayQueryParameters3D.create(Vector3(4.25, 4.0, 0.0), Vector3(4.25, -1.0, 0.0))
+	var stair_ray := PhysicsRayQueryParameters3D.create(Vector3(6.11, 3.0, -0.2), Vector3(6.11, -1.0, -0.2))
 	var stair_hit := environment.get_world_3d().direct_space_state.intersect_ray(stair_ray)
 	if stair_hit.is_empty() or not str(stair_hit.get("collider").name).contains("Lower mezzanine stair flight support ramp collision"):
 		push_error("The lower stair's walkable collision surface should be active: %s." % stair_hit)
 		quit(1)
 		return
-	player.call("teleport_to", Vector3(4.25, 0, 1.95))
+	player.call("teleport_to", Vector3(6.11, 0.0, 1.35))
 	player.set("_camera_yaw", 0.0)
 	player.set("_movement_reference_yaw", 0.0)
 	player.set("_movement_input_active", false)
 	player.call("set_move_input", Vector2(0, 1))
 	var lower_frames := 0
-	while player.global_position.z > -0.75 and lower_frames < 100:
+	while player.global_position.z > -1.55 and lower_frames < 100:
 		await physics_frame
 		lower_frames += 1
 	player.call("set_move_input", Vector2.ZERO)
-	if lower_frames >= 100 or player.global_position.y < 1.75:
+	if lower_frames >= 100 or player.global_position.y < 1.45:
 		var collision_details := ""
 		for collision_index in range(player.get_slide_collision_count()):
 			var slide_collision := player.get_slide_collision(collision_index)
 			collision_details += "%s @ %s %s; " % [slide_collision.get_collider().get_path(), slide_collision.get_collider().global_position, slide_collision.get_normal()]
-		push_error("The first stair flight should reach the mid-height landing: %s velocity=%s collisions=%s." % [player.global_position, player.velocity, collision_details])
+		push_error("The first stair flight should reach the Y=1.60m square landing: %s velocity=%s collisions=%s." % [player.global_position, player.velocity, collision_details])
 		quit(1)
 		return
 	player.call("set_move_input", Vector2(0, 1))
 	var landing_frames := 0
-	while player.global_position.z > -1.1 and landing_frames < 30:
+	while player.global_position.z > -2.05 and landing_frames < 35:
 		await physics_frame
 		landing_frames += 1
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 2.0 or player.global_position.z > -0.9 or player.global_position.z < -1.65:
-		push_error("The player should cross the half-height landing without walking off it: %s." % player.global_position)
+	if player.global_position.y < 1.50 or player.global_position.z > -1.75 or player.global_position.z < -2.65:
+		push_error("The player should cross the square landing without walking off it: %s." % player.global_position)
 		quit(1)
 		return
 	player.call("set_move_input", Vector2(1, 0))
-	for _frame in range(70):
+	for _frame in range(80):
 		await physics_frame
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 3.9 or player.global_position.x > 2.4:
-		push_error("The turned stair flight should reach the mezzanine without leaving the interior: %s." % player.global_position)
+	if player.global_position.y < 3.10 or player.global_position.x > 2.95:
+		push_error("The turned stair flight should reach the Y=3.20m mezzanine without leaving the interior: %s." % player.global_position)
 		quit(1)
 		return
 	var seat_spots: Array = environment.get("_seat_spots")
@@ -679,7 +715,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
-	var mezzanine_position := Vector3(0.0, 4.19, -2.8)
+	var mezzanine_position := Vector3(0.0, 3.2, -3.4)
 	map_point = map_board.call("_world_to_map", map_floor, mezzanine_position)
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
@@ -696,6 +732,27 @@ func _test_hud_layout() -> void:
 		push_error("The mezzanine teleport should keep the third-person camera inside the rear wall.")
 		quit(1)
 		return
+	# Verify camera wall anti-clipping zoom-in near rear wall
+	player.call("teleport_to", Vector3(0.0, 3.2, -5.8))
+	player.set("_camera_yaw", 0.0)
+	player.call("_update_camera")
+	if float(player.get("_effective_camera_distance")) >= float(player.get("_camera_distance")):
+		push_error("Camera ShapeCast3D must automatically zoom in when backing into a wall.")
+		quit(1)
+		return
+	# Verify 5-step Coffee Academy / Self-Service modal flow
+	hud.call("_open_academy_modal")
+	var academy_modal: Control = hud.get("_academy_modal")
+	if not academy_modal.visible:
+		push_error("Coffee Academy / Self-Service 5-step modal must open.")
+		quit(1)
+		return
+	for _step_i in range(5):
+		hud.call("_advance_academy_brew")
+	if academy_modal.visible:
+		push_error("Completing all 5 brewing steps should finish and close the Academy modal.")
+		quit(1)
+		return
 	hud.call("_toggle_phone")
 	hud.call("_show_full_map")
 	await process_frame
@@ -706,7 +763,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
-	var garden_position := Vector3(0, 0, 12.0)
+	var garden_position := Vector3(0.0, 0.0, 15.2)
 	map_point = map_board.call("_world_to_map", map_floor, garden_position)
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
@@ -716,7 +773,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 
-	print("Landscape HUD, explicit recipe choices, settings, popup dismissal, mezzanine, patio, and map teleport passed.")
+	print("All 4 Blueprint Zones, Over-the-Shoulder Camera, SeatMarkers, 5-Step Academy Modal, and Android Touch HUD passed.")
 	environment.queue_free()
 	hud.queue_free()
 	player.queue_free()

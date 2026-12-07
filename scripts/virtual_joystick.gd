@@ -4,6 +4,8 @@ class_name CoffeeShopVirtualJoystick
 signal input_changed(value: Vector2)
 signal sprint_changed(pressed: bool)
 
+const OUTER_RING_RADIUS := 95.0
+const KNOB_RADIUS := 30.0
 const RUN_TRIGGER_RATIO := 0.68
 const RUN_ICON_DISTANCE := 50.0
 const RUN_ICON_RADIUS := 14.0
@@ -17,7 +19,7 @@ var _travel := 44.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(148, 148)
+	custom_minimum_size = Vector2(196, 196)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
 
@@ -79,10 +81,11 @@ func _set_sprint_active(active: bool) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
-	draw_circle(center, 55.0, Color(0.04, 0.08, 0.06, 0.62))
-	draw_arc(center, 55.0, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
-	draw_circle(center + _knob, 19.0, Color(0.89, 0.82, 0.68, 0.96))
-	draw_arc(center + _knob, 19.0, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
+	var outer_r := minf(OUTER_RING_RADIUS, minf(size.x, size.y) * 0.48)
+	draw_circle(center, outer_r, Color(0.082, 0.149, 0.118, 0.36))
+	draw_arc(center, outer_r, 0.0, TAU, 64, Color(0.831, 0.686, 0.216, 0.90), 2.2)
+	draw_circle(center + _knob, KNOB_RADIUS, Color(0.76, 0.71, 0.56, 0.88))
+	draw_arc(center + _knob, KNOB_RADIUS, 0.0, TAU, 40, Color(0.831, 0.686, 0.216, 0.95), 2.0)
 	if _run_icon_visible:
 		_draw_run_icon(_origin + _knob.normalized() * RUN_ICON_DISTANCE)
 
@@ -91,10 +94,10 @@ func _draw_run_icon(icon_center: Vector2) -> void:
 	draw_circle(
 		icon_center,
 		RUN_ICON_RADIUS,
-		Color(0.82, 0.69, 0.43, 0.98) if _sprint_active else Color(0.035, 0.12, 0.08, 0.96)
+		Color(0.831, 0.686, 0.216, 0.98) if _sprint_active else Color(0.082, 0.149, 0.118, 0.96)
 	)
-	draw_arc(icon_center, RUN_ICON_RADIUS, 0.0, TAU, 32, Color(0.9, 0.75, 0.42), 2.0)
-	var icon_color := Color(0.035, 0.12, 0.08) if _sprint_active else Color(0.98, 0.94, 0.82)
+	draw_arc(icon_center, RUN_ICON_RADIUS, 0.0, TAU, 32, Color(0.831, 0.686, 0.216), 2.0)
+	var icon_color := Color(0.082, 0.149, 0.118) if _sprint_active else Color(0.961, 0.961, 0.941)
 	draw_circle(icon_center + Vector2(1, -6), 2.4, icon_color)
 	draw_line(icon_center + Vector2(0, -3), icon_center + Vector2(-2, 2), icon_color, 2.4, true)
 	draw_line(icon_center + Vector2(-1, -1), icon_center + Vector2(5, -3), icon_color, 2.0, true)

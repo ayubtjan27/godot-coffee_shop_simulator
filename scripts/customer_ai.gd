@@ -1,9 +1,13 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 1.95)
-const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
-const STAIR_TOP := Vector3(1.9, 4.19, -1.25)
+const MEZZANINE_FLOOR_Y := 3.2
+const STAIR_BOTTOM := Vector3(6.11, 0.0, 1.35)
+const STAIR_LANDING := Vector3(6.11, 1.6, -2.11)
+const STAIR_TOP := Vector3(2.65, MEZZANINE_FLOOR_Y, -2.11)
+const ACADEMY_DOOR_EAST := Vector3(-6.35, 0.02, 2.0)
+const ACADEMY_DOOR_WEST := Vector3(-7.65, 0.02, 2.0)
+const FURNITURE_LAYER_BIT := 16
 
 @export var walk_speed := 2.0
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
@@ -15,6 +19,8 @@ var _exit_position := Vector3.ZERO
 var _pickup_position := Vector3.ZERO
 var _cafe: CafeEnvironment
 var _seat_record: Dictionary = {}
+var _active_chair_bodies: Array = []
+var _standing_collision_mask := 29
 var _state := "idle"
 var _idle_time := 0.0
 var _seat_wait_time := 16.0
@@ -32,6 +38,7 @@ var _route_waypoint_index := 0
 
 func _ready() -> void:
 	_random.randomize()
+	_standing_collision_mask = collision_mask
 	_visual_root = Node3D.new()
 	_visual_root.name = "CharacterVisual"
 	add_child(_visual_root)
@@ -82,6 +89,10 @@ func move_to(target: Vector3, next_state: String) -> void:
 		_route_waypoints.assign([STAIR_BOTTOM, STAIR_LANDING, STAIR_TOP, target])
 	elif target.y < 1.0 and global_position.y > 1.0:
 		_route_waypoints.assign([STAIR_TOP, STAIR_LANDING, STAIR_BOTTOM, target])
+	elif target.x < -7.0 and target.z < 5.0 and global_position.x >= -7.0:
+		_route_waypoints.assign([ACADEMY_DOOR_EAST, ACADEMY_DOOR_WEST, target])
+	elif target.x >= -7.0 and global_position.x < -7.0 and global_position.z < 5.0:
+		_route_waypoints.assign([ACADEMY_DOOR_WEST, ACADEMY_DOOR_EAST, target])
 	_move_target = _route_waypoints[0] if not _route_waypoints.is_empty() else target
 	if is_instance_valid(navigation_agent):
 		navigation_agent.target_position = _move_target
@@ -122,7 +133,7 @@ func _physics_process(delta: float) -> void:
 			direction = direction.slide(floor_normal).normalized()
 	_set_walking(true)
 	_walk_clock += delta * 8.0
-	_visual_root.position.y = absf(sin(_walk_clock)) * 0.035
+	_visual_root.position = Vector3(0.0, absf(sin(_walk_clock)) * 0.018, 0.0)
 	velocity.x = direction.x * walk_speed
 	velocity.z = direction.z * walk_speed
 	if not is_on_floor():
@@ -134,7 +145,7 @@ func _physics_process(delta: float) -> void:
 			if floor_normal.y > 0.01
 			else 0.0
 		)
-	rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 0.12)
+	rotation.y = lerp_angle(rotation.y, atan2(direction.x, direction.z), 0.14)
 	move_and_slide()
 
 
@@ -148,21 +159,45 @@ func _process_idle_state(delta: float) -> void:
 			move_to(_seat_record.get("stand_position", _exit_position), "seat_exit")
 
 
+func _set_chair_collision_disabled(disabled: bool) -> void:
+	if disabled:
+		collision_mask = _standing_collision_mask & (~FURNITURE_LAYER_BIT)
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				add_collision_exception_with(body)
+	else:
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				remove_collision_exception_with(body)
+		_active_chair_bodies.clear()
+		collision_mask = _standing_collision_mask
+
+
 func _complete_move() -> void:
 	_set_walking(false)
 	velocity = Vector3.ZERO
 	if _state == "seat":
 		global_position = _seat_position
+		rotation.y = float(_seat_record.get("facing_yaw", rotation.y))
+		_active_chair_bodies = _seat_record.get("chair_bodies", [])
+		_set_chair_collision_disabled(true)
 		_collision_shape.set_deferred("disabled", true)
-		_visual_root.position.y = -0.2
+		var visual_offset: Vector3 = _seat_record.get("visual_offset", Vector3(0.0, 0.06, 0.08))
+		var marker := _seat_record.get("marker", null) as Marker3D
+		if is_instance_valid(marker) and marker.has_meta("visual_offset"):
+			visual_offset = marker.get_meta("visual_offset")
+		_visual_root.position = visual_offset
+		CHARACTER_VISUAL.set_sitting(_animation_player, true, _visual_root)
 		if is_instance_valid(_order_bubble):
 			_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
 		_state = "seated"
 		_idle_time = 0.0
 	elif _state == "seat_exit":
 		global_position = _seat_record.get("stand_position", _exit_position)
+		_visual_root.position = Vector3.ZERO
+		CHARACTER_VISUAL.set_sitting(_animation_player, false, _visual_root)
 		_collision_shape.set_deferred("disabled", false)
-		_visual_root.position.y = 0.0
+		_set_chair_collision_disabled(false)
 		if is_instance_valid(_cafe):
 			_cafe.release_customer_seat(self)
 		_seat_record.clear()
@@ -193,8 +228,8 @@ func _on_customer_served(customer: Node3D) -> void:
 			move_to(_exit_position, "leaving")
 			return
 		_seat_position = _seat_record.get("position", _seat_position)
-		_seat_wait_time = _random.randf_range(12.0, 24.0)
-		move_to(_seat_position, "seat")
+		_seat_wait_time = _random.randf_range(14.0, 26.0)
+		move_to(_seat_record.get("stand_position", _seat_position), "seat")
 	else:
 		move_to(_exit_position, "leaving")
 
