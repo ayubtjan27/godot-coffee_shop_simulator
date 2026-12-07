@@ -26,6 +26,7 @@ func _test() -> void:
 		"Academy coffee flavor wheel",
 		"Coffee shop illuminated gate monument",
 		"Rear parking lot asphalt",
+		"Parking to road asphalt apron",
 		"North side landscaped garden lawn",
 		"East-side public road",
 	]:
@@ -83,6 +84,58 @@ func _test() -> void:
 			return
 	if int(environment.call("get_academy_step")) != 4 or str(environment.call("get_academy_step_label")) != "5/5 • Latte Art selesai":
 		push_error("The academy/self-service sequence should complete after five guided steps.")
+		quit(1)
+		return
+
+	var road_target := Vector3(13.0, 0.02, 0.0)
+	player.call("teleport_to", Vector3(-8.0, 0.02, -18.0))
+	await physics_frame
+	player.call("set_move_target", road_target, 0.75)
+	var reached_road := false
+	var fall_position := Vector3.ZERO
+	for _frame in range(1800):
+		await physics_frame
+		if player.global_position.y < -0.5 and fall_position == Vector3.ZERO:
+			fall_position = player.global_position
+		if player.global_position.distance_to(road_target) <= 1.0:
+			reached_road = true
+			break
+	if not reached_road or player.global_position.y < -0.5:
+		push_error(
+			(
+				"The barista should walk from the parking asphalt to the main road without falling: "
+				+ 				"position=%s target=%s fall_position=%s on_floor=%s waypoint=%s waypoint_index=%s auto_move=%s direct=%s velocity=%s."
+			)
+			% [
+				player.global_position,
+				road_target,
+				fall_position,
+				player.is_on_floor(),
+				player.get("_auto_waypoints")[player.get("_auto_waypoint_index")] if bool(player.get("_auto_move_active")) else Vector3.ZERO,
+				player.get("_auto_waypoint_index"),
+				player.get("_auto_move_active"),
+				player.get("_auto_direct_waypoints"),
+				player.velocity,
+			]
+		)
+		quit(1)
+		return
+
+	var distant_target := Vector3(100.0, 0.02, 100.0)
+	player.call("set_move_target", distant_target, 0.75)
+	if player.global_position.distance_to(distant_target) > 0.01 or bool(player.get("_auto_move_active")):
+		push_error("Auto-walk destinations farther than 50 m should teleport instantly.")
+		quit(1)
+		return
+	player.call("respawn")
+	if player.global_position.distance_to(Vector3(0.0, 0.02, 4.1)) > 0.01:
+		push_error("Respawn should return the barista to the safe main entrance.")
+		quit(1)
+		return
+	player.call("teleport_to", Vector3(4.0, -2.5, 0.0))
+	await physics_frame
+	if player.global_position.distance_to(Vector3(0.0, 0.02, 4.1)) > 0.01:
+		push_error("Falling below the world should automatically respawn the barista.")
 		quit(1)
 		return
 

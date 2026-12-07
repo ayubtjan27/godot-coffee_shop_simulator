@@ -228,7 +228,7 @@ class CafeMap extends Control:
 		_draw_world_box(rect, Vector2(-29, -9), Vector2(-9, 9), Color(0.63, 0.58, 0.48))
 		_draw_world_box(rect, Vector2(-8, 19), Vector2(8, 31), Color(0.34, 0.46, 0.31))
 		_draw_world_box(rect, Vector2(-15, -25), Vector2(-1, -11), Color(0.28, 0.3, 0.29))
-		_draw_world_box(rect, Vector2(10.7, -29), Vector2(15.7, 34), Color(0.19, 0.22, 0.21))
+		_draw_world_box(rect, Vector2(10.0, -29), Vector2(15.9, 34), Color(0.19, 0.22, 0.21))
 		_draw_world_box(rect, Vector2(-1, -21), Vector2(11, -18.5), Color(0.26, 0.28, 0.27))
 		for route_point in [
 			Vector3(0, 0, 4),
@@ -318,6 +318,7 @@ var _map_board: CafeMap
 var _map_floor_buttons: Dictionary = {}
 var _phone_button: Button
 var _sit_button: Button
+var _respawn_button: Button
 var _phone_overlay: Control
 var _phone_backdrop: ColorRect
 var _phone_frame: PanelContainer
@@ -425,15 +426,15 @@ func _build_ui() -> void:
 	var brand_column := VBoxContainer.new()
 	brand_column.add_theme_constant_override("separation", 0)
 	header_row.add_child(brand_column)
-	_business_label = _label(GameManager.business_name, 16, ACCENT)
+	_business_label = _label(GameManager.business_name, 18, ACCENT)
 	brand_column.add_child(_business_label)
-	_player_label = _label(GameManager.display_name, 10, TEXT_MUTED)
+	_player_label = _label(GameManager.display_name, 13, TEXT_MUTED)
 	brand_column.add_child(_player_label)
-	_time_weather_label = _label("", 10, TEXT_PRIMARY)
+	_time_weather_label = _label("", 12, TEXT_PRIMARY)
 	brand_column.add_child(_time_weather_label)
 	_add_separator(header_row, true)
 	_shop_button = _button("BUKA TOKO", _on_toggle_open, false)
-	_shop_button.custom_minimum_size = Vector2(94, 34)
+	_shop_button.custom_minimum_size = Vector2(112, 40)
 	_shop_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header_row.add_child(_shop_button)
 	var spacer := Control.new()
@@ -447,29 +448,29 @@ func _build_ui() -> void:
 	_cash_badge = _status_pill(status_badges, 158)
 	_reputation_badge = _status_pill(status_badges, 58)
 	_settings_button = _button("⚙", _toggle_settings, false)
-	_settings_button.custom_minimum_size = Vector2(44, 38)
+	_settings_button.custom_minimum_size = Vector2(52, 44)
 	_settings_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header_row.add_child(_settings_button)
 
-	_order_panel = _panel(_safe_area, 0.015, 0.14, 0.275, 0.43)
-	var order_content := _margin(_order_panel, 12, 9, 12, 9)
+	_order_panel = _panel(_safe_area, 0.015, 0.14, 0.31, 0.46)
+	var order_content := _margin(_order_panel, 16, 11, 16, 11)
 	var order_column := VBoxContainer.new()
 	order_column.add_theme_constant_override("separation", 4)
 	order_content.add_child(order_column)
 	var order_header := HBoxContainer.new()
-	order_header.add_child(_label("PESANAN AKTIF", 12, ACCENT))
+	order_header.add_child(_label("PESANAN AKTIF", 15, ACCENT))
 	var order_header_spacer := Control.new()
 	order_header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	order_header.add_child(order_header_spacer)
 	_queue_toggle = _button("TIKET 0 ▾", _toggle_queue, false)
-	_queue_toggle.custom_minimum_size = Vector2(94, 32)
-	_queue_toggle.add_theme_font_size_override("font_size", 11)
+	_queue_toggle.custom_minimum_size = Vector2(112, 38)
+	_queue_toggle.add_theme_font_size_override("font_size", 13)
 	_queue_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	order_header.add_child(_queue_toggle)
 	order_column.add_child(order_header)
-	_order_name = _label("Menunggu pelanggan", 18, TEXT_PRIMARY)
+	_order_name = _label("Menunggu pelanggan", 20, TEXT_PRIMARY)
 	order_column.add_child(_order_name)
-	_order_detail = _label("Pelanggan berikutnya.", 14, TEXT_MUTED)
+	_order_detail = _label("Pelanggan berikutnya.", 16, TEXT_MUTED)
 	_order_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	order_column.add_child(_order_detail)
 	var queue_scroll := ScrollContainer.new()
@@ -492,7 +493,7 @@ func _build_ui() -> void:
 	_pickup_toggle.offset_right = 0
 	_pickup_toggle.offset_bottom = 0
 	_pickup_toggle.custom_minimum_size = Vector2(220, 68)
-	_pickup_toggle.add_theme_font_size_override("font_size", 16)
+	_pickup_toggle.add_theme_font_size_override("font_size", 18)
 	_safe_area.add_child(_pickup_toggle)
 
 	_pickup_panel = _panel(_safe_area, 0.66, 0.64, 0.985, 0.89)
@@ -502,12 +503,12 @@ func _build_ui() -> void:
 	pickup_column.add_theme_constant_override("separation", 3)
 	pickup_content.add_child(pickup_column)
 	var pickup_header := HBoxContainer.new()
-	pickup_header.add_child(_label("PESANAN PICKUP", 10, ACCENT))
+	pickup_header.add_child(_label("PESANAN PICKUP", 14, ACCENT))
 	var pickup_spacer := Control.new()
 	pickup_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pickup_header.add_child(pickup_spacer)
 	var close_pickup_button := _button("×", _toggle_pickup, false)
-	close_pickup_button.custom_minimum_size = Vector2(26, 22)
+	close_pickup_button.custom_minimum_size = Vector2(38, 34)
 	close_pickup_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	pickup_header.add_child(close_pickup_button)
 	pickup_column.add_child(pickup_header)
@@ -542,46 +543,54 @@ func _build_ui() -> void:
 	_sit_button.offset_right = 0
 	_sit_button.offset_bottom = 0
 	_sit_button.custom_minimum_size = Vector2(220, 72)
-	_sit_button.add_theme_font_size_override("font_size", 18)
+	_sit_button.add_theme_font_size_override("font_size", 20)
 	_sit_button.visible = false
 	_safe_area.add_child(_sit_button)
+	_respawn_button = _button("RESPAWN", _on_respawn_pressed, false)
+	_respawn_button.anchor_left = 0.81
+	_respawn_button.anchor_top = 0.70
+	_respawn_button.anchor_right = 0.985
+	_respawn_button.anchor_bottom = 0.80
+	_respawn_button.custom_minimum_size.y = 54
+	_respawn_button.add_theme_font_size_override("font_size", 16)
+	_safe_area.add_child(_respawn_button)
 
-	_station_panel = _panel(_safe_area, 0.70, 0.35, 0.985, 0.65)
-	var station_content := _margin(_station_panel, 12, 9, 12, 9)
+	_station_panel = _panel(_safe_area, 0.61, 0.35, 0.985, 0.65)
+	var station_content := _margin(_station_panel, 16, 12, 16, 12)
 	var station_column := VBoxContainer.new()
 	station_column.add_theme_constant_override("separation", 3)
 	station_content.add_child(station_column)
 	var station_header := HBoxContainer.new()
-	_station_label = _label("STASIUN", 13, ACCENT)
+	_station_label = _label("STASIUN", 16, ACCENT)
 	station_header.add_child(_station_label)
 	var station_spacer := Control.new()
 	station_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	station_header.add_child(station_spacer)
 	_utility_button = _button("⋯", _toggle_utility, false)
-	_utility_button.custom_minimum_size = Vector2(42, 34)
+	_utility_button.custom_minimum_size = Vector2(48, 42)
 	_utility_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_auto_direction_button = _button("AUTO ARAH", _toggle_auto_direction, false)
-	_auto_direction_button.custom_minimum_size = Vector2(112, 38)
+	_auto_direction_button.custom_minimum_size = Vector2(148, 44)
 	_auto_direction_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_auto_direction_button.add_theme_font_size_override("font_size", 11)
+	_auto_direction_button.add_theme_font_size_override("font_size", 14)
 	station_header.add_child(_auto_direction_button)
 	station_header.add_child(_utility_button)
 	station_column.add_child(station_header)
 	_station_body = VBoxContainer.new()
 	_station_body.add_theme_constant_override("separation", 3)
 	station_column.add_child(_station_body)
-	_station_detail = _label("", 12, TEXT_MUTED)
+	_station_detail = _label("", 15, TEXT_MUTED)
 	_station_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_station_body.add_child(_station_detail)
-	_choice_card = _panel(_safe_area, 0.66, 0.62, 0.985, 0.82)
+	_choice_card = _panel(_safe_area, 0.60, 0.59, 0.985, 0.84)
 	_choice_card.name = "RecipeChoiceCard"
 	_choice_card.visible = false
-	var choice_content := _margin(_choice_card, 11, 7, 11, 7)
+	var choice_content := _margin(_choice_card, 16, 10, 16, 10)
 	_choice_row = HBoxContainer.new()
 	_choice_row.add_theme_constant_override("separation", 8)
 	choice_content.add_child(_choice_row)
-	_choice_label = _label("", 12, TEXT_PRIMARY)
-	_choice_label.custom_minimum_size.x = 82
+	_choice_label = _label("", 15, TEXT_PRIMARY)
+	_choice_label.custom_minimum_size.x = 112
 	_choice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_choice_row.add_child(_choice_label)
 	_choice_options = HBoxContainer.new()
@@ -590,26 +599,26 @@ func _build_ui() -> void:
 	_choice_row.add_child(_choice_options)
 	_primary_button = _button("INTERAKSI", _on_primary_action, true)
 	_primary_button.custom_minimum_size.y = 72
-	_primary_button.add_theme_font_size_override("font_size", 20)
+	_primary_button.add_theme_font_size_override("font_size", 22)
 	_station_body.add_child(_primary_button)
-	_academy_panel = _panel(_safe_area, 0.34, 0.32, 0.66, 0.66)
+	_academy_panel = _panel(_safe_area, 0.24, 0.24, 0.76, 0.76)
 	_academy_panel.visible = false
 	var academy_content := _margin(_academy_panel, 14, 10, 14, 10)
 	var academy_column := VBoxContainer.new()
 	academy_column.add_theme_constant_override("separation", 7)
 	academy_content.add_child(academy_column)
-	academy_column.add_child(_label("AKADEMI KOPI • RACIK MANDIRI", 13, ACCENT))
-	_academy_step_label = _label("", 12, TEXT_PRIMARY)
+	academy_column.add_child(_label("AKADEMI KOPI • RACIK MANDIRI", 18, ACCENT))
+	_academy_step_label = _label("", 17, TEXT_PRIMARY)
 	_academy_step_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	academy_column.add_child(_academy_step_label)
 	_academy_step_button = _button("MULAI MERACIK", _on_academy_step_pressed, true)
-	_academy_step_button.custom_minimum_size = Vector2(220, 68)
-	_academy_step_button.add_theme_font_size_override("font_size", 17)
+	_academy_step_button.custom_minimum_size = Vector2(280, 76)
+	_academy_step_button.add_theme_font_size_override("font_size", 20)
 	academy_column.add_child(_academy_step_button)
 
 	var feedback_panel := _panel(_safe_area, 0.31, 0.87, 0.68, 0.96)
 	var feedback_margin := _margin(feedback_panel, 8, 3, 8, 3)
-	_feedback_label = _label("", 10, Color(0.94, 0.84, 0.6))
+	_feedback_label = _label("", 13, Color(0.94, 0.84, 0.6))
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	feedback_margin.add_child(_feedback_label)
 	_build_phone_overlay()
@@ -637,10 +646,10 @@ func _layout_ui() -> void:
 		return
 	var screen_size := get_viewport().get_visible_rect().size
 	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.18)
+	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.34 if _utility_expanded else 0.18)
 	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
 	if is_instance_valid(joystick):
-		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 196.0, 204.0)
+		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 204.0, 220.0)
 		joystick.offset_left = 18
 		joystick.offset_top = -diameter - 92
 		joystick.offset_right = diameter + 18
@@ -651,11 +660,11 @@ func _layout_ui() -> void:
 	_phone_button.offset_left = 18 if screen_size.y >= 440.0 else 12
 	_phone_button.offset_right = _phone_button.offset_left + 62
 	if screen_size.y < 440.0:
-		_order_panel.anchor_bottom = 0.42
+		_order_panel.anchor_bottom = 0.45
 		_pickup_panel.anchor_top = 0.75
 		_pickup_panel.anchor_bottom = 0.90
-		_choice_card.anchor_top = 0.66
-		_choice_card.anchor_bottom = 0.83
+		_choice_card.anchor_top = 0.63
+		_choice_card.anchor_bottom = 0.84
 		feedback_panel_layout(0.31, 0.87, 0.68, 0.96)
 	else:
 		_pickup_panel.anchor_top = 0.79
@@ -685,7 +694,7 @@ func _toggle_utility() -> void:
 	_utility_button.text = "⋯" if _utility_expanded else "＋"
 	var screen_size := get_viewport().get_visible_rect().size
 	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.30 if _utility_expanded else 0.18)
+	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.34 if _utility_expanded else 0.18)
 
 
 func _toggle_pickup() -> void:
@@ -695,6 +704,13 @@ func _toggle_pickup() -> void:
 		GameManager.pickup_orders.size(),
 		"▴" if _pickup_expanded else "▾",
 	]
+
+
+func _on_respawn_pressed() -> void:
+	if not is_instance_valid(_barista):
+		return
+	_barista.call("respawn")
+	_set_feedback("Barista dikembalikan ke pintu utama.")
 
 
 func _toggle_phone() -> void:
@@ -804,7 +820,7 @@ func _build_settings_overlay() -> void:
 	backdrop.color = Color(0.015, 0.025, 0.02, 0.78)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_settings_overlay.add_child(backdrop)
-	_settings_frame = _panel(_settings_overlay, 0.36, 0.08, 0.64, 0.92)
+	_settings_frame = _panel(_settings_overlay, 0.30, 0.08, 0.70, 0.92)
 	_settings_frame.add_theme_stylebox_override(
 		"panel",
 		_panel_style(Color(0.055, 0.075, 0.065, 0.99), Color(0.76, 0.69, 0.48), 16)
@@ -818,15 +834,15 @@ func _build_settings_overlay() -> void:
 func _show_settings_menu() -> void:
 	_clear_settings_content()
 	var header := HBoxContainer.new()
-	var heading := _label("PENGATURAN", 14, ACCENT)
+	var heading := _label("PENGATURAN", 18, ACCENT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(heading)
 	var close_button := _button("×", _close_settings, false)
-	close_button.custom_minimum_size = Vector2(32, 30)
+	close_button.custom_minimum_size = Vector2(42, 40)
 	close_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header.add_child(close_button)
 	_settings_content.add_child(header)
-	_settings_content.add_child(_label("Menu kedai", 10, TEXT_MUTED))
+	_settings_content.add_child(_label("Menu kedai", 14, TEXT_MUTED))
 	_settings_content.add_child(_button("Simpan progres", _save_game, false))
 	_settings_content.add_child(_button("Bantuan", _show_help_page, false))
 	_settings_content.add_child(_button("Pengaturan kontrol", _show_control_settings, false))
@@ -846,12 +862,12 @@ func _show_settings_page(title: String, description: String) -> void:
 	_clear_settings_content()
 	var header := HBoxContainer.new()
 	var back_button := _button("‹", _show_settings_menu, false)
-	back_button.custom_minimum_size = Vector2(34, 30)
+	back_button.custom_minimum_size = Vector2(42, 40)
 	back_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	header.add_child(back_button)
-	header.add_child(_label(title, 13, ACCENT))
+	header.add_child(_label(title, 17, ACCENT))
 	_settings_content.add_child(header)
-	var explanation := _label(description, 11, TEXT_PRIMARY)
+	var explanation := _label(description, 15, TEXT_PRIMARY)
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_settings_content.add_child(explanation)
 
@@ -912,7 +928,7 @@ func _build_phone_overlay() -> void:
 	_phone_backdrop.gui_input.connect(_on_phone_backdrop_input)
 	_phone_overlay.add_child(_phone_backdrop)
 
-	_phone_frame = _panel(_phone_overlay, 0.28, 0.075, 0.72, 0.925)
+	_phone_frame = _panel(_phone_overlay, 0.30, 0.075, 0.70, 0.925)
 	_phone_frame.add_theme_stylebox_override(
 		"panel",
 		_panel_style(Color(0.045, 0.07, 0.055, 0.98), Color(0.76, 0.69, 0.48), 26)
@@ -925,21 +941,21 @@ func _build_phone_overlay() -> void:
 	var status_row := HBoxContainer.new()
 	status_row.add_theme_constant_override("separation", 3)
 	_phone_back_button = _button("‹", _show_phone_apps, false)
-	_phone_back_button.custom_minimum_size = Vector2(30, 28)
+	_phone_back_button.custom_minimum_size = Vector2(42, 40)
 	_phone_back_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_phone_back_button.visible = false
 	status_row.add_child(_phone_back_button)
-	_phone_title = _label("Semua aplikasi", 15, TEXT_PRIMARY)
+	_phone_title = _label("Semua aplikasi", 18, TEXT_PRIMARY)
 	_phone_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_row.add_child(_phone_title)
-	_phone_time_label = _label("09:45", 10, TEXT_MUTED)
+	_phone_time_label = _label("09:45", 13, TEXT_MUTED)
 	_phone_time_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	status_row.add_child(_phone_time_label)
-	var phone_signal := _label("● ▰", 8, ACCENT)
+	var phone_signal := _label("● ▰", 11, ACCENT)
 	phone_signal.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	status_row.add_child(phone_signal)
 	var close_phone_button := _button("×", _close_phone, false)
-	close_phone_button.custom_minimum_size = Vector2(30, 28)
+	close_phone_button.custom_minimum_size = Vector2(42, 40)
 	close_phone_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	status_row.add_child(close_phone_button)
 	phone_column.add_child(status_row)
@@ -967,17 +983,17 @@ func _layout_overlays() -> void:
 		_phone_frame.offset_right = -10
 		_phone_frame.offset_bottom = -10
 	else:
-		_phone_frame.anchor_left = 0.36
+		_phone_frame.anchor_left = 0.30
 		_phone_frame.anchor_top = 0.04
-		_phone_frame.anchor_right = 0.64
+		_phone_frame.anchor_right = 0.70
 		_phone_frame.anchor_bottom = 0.96
 		_phone_frame.offset_left = 0
 		_phone_frame.offset_top = 0
 		_phone_frame.offset_right = 0
 		_phone_frame.offset_bottom = 0
 	if is_instance_valid(_settings_frame):
-		_settings_frame.anchor_left = 0.36
-		_settings_frame.anchor_right = 0.64
+		_settings_frame.anchor_left = 0.30
+		_settings_frame.anchor_right = 0.70
 
 
 func _clear_phone_body() -> void:
@@ -997,9 +1013,9 @@ func _show_phone_apps() -> void:
 	_phone_back_button.visible = false
 	_phone_title.text = "Semua aplikasi"
 	_clear_phone_body()
-	_phone_body.add_child(_label("RINGKASAN HARI INI", 9, ACCENT))
+	_phone_body.add_child(_label("RINGKASAN HARI INI", 13, ACCENT))
 	var summary := PanelContainer.new()
-	summary.custom_minimum_size.y = 68
+	summary.custom_minimum_size.y = 88
 	summary.add_theme_stylebox_override(
 		"panel",
 		_panel_style(Color(0.11, 0.17, 0.13), Color(0.31, 0.42, 0.34), 12)
@@ -1007,11 +1023,11 @@ func _show_phone_apps() -> void:
 	var summary_margin := _margin(summary, 10, 7, 10, 7)
 	var summary_column := VBoxContainer.new()
 	summary_column.add_theme_constant_override("separation", 1)
-	summary_column.add_child(_label("%s  •  KEDAI AKTIF" % GameManager.business_name, 9, TEXT_MUTED))
-	summary_column.add_child(_label("Rp %s     ★ %d" % [_format_money(GameManager.cash), GameManager.reputation], 15, TEXT_PRIMARY))
+	summary_column.add_child(_label("%s  •  KEDAI AKTIF" % GameManager.business_name, 12, TEXT_MUTED))
+	summary_column.add_child(_label("Rp %s     ★ %d" % [_format_money(GameManager.cash), GameManager.reputation], 18, TEXT_PRIMARY))
 	summary_margin.add_child(summary_column)
 	_phone_body.add_child(summary)
-	_phone_body.add_child(_label("APLIKASI", 9, ACCENT))
+	_phone_body.add_child(_label("APLIKASI", 13, ACCENT))
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1025,7 +1041,7 @@ func _show_phone_apps() -> void:
 	_add_phone_app(grid, "Ulasan", "★", Color(0.48, 0.34, 0.18), _open_reviews_app)
 	_add_phone_app(grid, "Bantuan", "?", Color(0.27, 0.31, 0.29), _open_phone_help)
 	_add_phone_app(grid, "Laporan", "▤", Color(0.25, 0.34, 0.32), _open_phone_report)
-	var hint := _label("Pilih aplikasi untuk mengelola kedai.", 10, TEXT_MUTED)
+	var hint := _label("Pilih aplikasi untuk mengelola kedai.", 13, TEXT_MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_phone_body.add_child(hint)
 
@@ -1040,12 +1056,12 @@ func _add_phone_app(
 	var app_column := VBoxContainer.new()
 	app_column.add_theme_constant_override("separation", 4)
 	var icon := _button(glyph, callback, false)
-	icon.custom_minimum_size = Vector2(64, 62)
+	icon.custom_minimum_size = Vector2(82, 78)
 	icon.add_theme_stylebox_override("normal", _panel_style(tile_color, Color(tile_color, 0.85), 16))
 	icon.add_theme_stylebox_override("hover", _panel_style(tile_color.lightened(0.12), ACCENT, 16))
-	icon.add_theme_font_size_override("font_size", 21)
+	icon.add_theme_font_size_override("font_size", 25)
 	app_column.add_child(icon)
-	var caption := _label(app_name, 10, TEXT_PRIMARY)
+	var caption := _label(app_name, 13, TEXT_PRIMARY)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	app_column.add_child(caption)
 	grid.add_child(app_column)
@@ -1058,7 +1074,7 @@ func _open_phone_help() -> void:
 	_clear_phone_body()
 	var guide := _label(
 		"1  Terima pesanan di kasir\n\n2  Pilih shot, susu, sirup dan opsi lain, lalu konfirmasi tiap langkah.\n\n3  AUTO ARAH membantu menuju stasiun berikutnya.\n\n4  Ambil minuman di meja pickup.",
-		12,
+		15,
 		TEXT_PRIMARY
 	)
 	guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1070,9 +1086,9 @@ func _open_phone_report() -> void:
 	_phone_title.text = "Laporan kedai"
 	_phone_back_button.visible = true
 	_clear_phone_body()
-	_phone_body.add_child(_label("CUP TERJUAL", 10, TEXT_MUTED))
+	_phone_body.add_child(_label("CUP TERJUAL", 13, TEXT_MUTED))
 	_phone_body.add_child(_label(str(GameManager.cups_sold), 22, ACCENT))
-	_phone_body.add_child(_label("Level kedai  %d" % GameManager.business_level, 12, TEXT_PRIMARY))
+	_phone_body.add_child(_label("Level kedai  %d" % GameManager.business_level, 15, TEXT_PRIMARY))
 
 
 func _show_full_map() -> void:
@@ -1091,14 +1107,17 @@ func _show_full_map() -> void:
 	map_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_phone_body.add_child(map_layout)
 	var destination_scroll := ScrollContainer.new()
-	destination_scroll.custom_minimum_size.x = minf(180.0, maxf(88.0, get_viewport().get_visible_rect().size.x * 0.25))
+	destination_scroll.custom_minimum_size.x = minf(
+		240.0,
+		maxf(140.0, get_viewport().get_visible_rect().size.x * 0.25)
+	)
 	destination_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	destination_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	map_layout.add_child(destination_scroll)
 	var destinations := VBoxContainer.new()
 	destinations.add_theme_constant_override("separation", 5)
 	destination_scroll.add_child(destinations)
-	destinations.add_child(_label("AREA", 10, ACCENT))
+	destinations.add_child(_label("AREA", 13, ACCENT))
 	destinations.add_child(_button("Lantai dasar", Callable(self, "_teleport_to_area").bind("ground_floor"), false))
 	destinations.add_child(_button("Mezzanine", Callable(self, "_teleport_to_area").bind("mezzanine"), false))
 	for area_id in ["academy", "self_service", "garden", "parking", "main_gate", "main_road"]:
@@ -1110,7 +1129,7 @@ func _show_full_map() -> void:
 			)
 		)
 	_add_separator(destinations, false)
-	destinations.add_child(_label("TELEPORT STASIUN", 10, ACCENT))
+	destinations.add_child(_label("TELEPORT STASIUN", 13, ACCENT))
 	for station_id in GameManager.STATION_POSITIONS:
 		var station_name: String = GameManager.STATION_LABELS[station_id]
 		destinations.add_child(
@@ -1132,7 +1151,7 @@ func _show_full_map() -> void:
 	var map_content := VBoxContainer.new()
 	map_content.add_theme_constant_override("separation", 6)
 	map_margin.add_child(map_content)
-	map_content.add_child(_label("PETA AREA • PILIH LANTAI", 10, ACCENT))
+	map_content.add_child(_label("PETA AREA • PILIH LANTAI", 14, ACCENT))
 	var floor_tabs := HBoxContainer.new()
 	floor_tabs.add_theme_constant_override("separation", 6)
 	map_content.add_child(floor_tabs)
@@ -1152,16 +1171,20 @@ func _show_full_map() -> void:
 		)
 		floor_button.toggle_mode = true
 		floor_button.button_group = floor_group
-		floor_button.custom_minimum_size = Vector2(110, 32)
-		floor_button.add_theme_font_size_override("font_size", 9)
+		var floor_button_width := maxf(
+			110.0,
+			minf(150.0, get_viewport().get_visible_rect().size.x * 0.075)
+		)
+		floor_button.custom_minimum_size = Vector2(floor_button_width, 42)
+		floor_button.add_theme_font_size_override("font_size", 12)
 		floor_tabs.add_child(floor_button)
 		_map_floor_buttons[floor_id] = floor_button
-	map_content.add_child(_label("Pilih penanda di peta untuk berpindah langsung.", 9, TEXT_MUTED))
+	map_content.add_child(_label("Pilih penanda di peta untuk berpindah langsung.", 12, TEXT_MUTED))
 	_map_board = CafeMap.new()
 	_map_board.expanded = true
 	_map_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_map_board.custom_minimum_size = Vector2(220, 150)
+	_map_board.custom_minimum_size = Vector2(320, 220)
 	map_content.add_child(_map_board)
 	_map_board.station_selected.connect(_teleport_to_station)
 	_map_board.area_selected.connect(_teleport_to_area)
@@ -1364,7 +1387,7 @@ func _button(text: String, callback: Callable, primary: bool) -> Button:
 	button.add_theme_color_override("font_color", TEXT_PRIMARY)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_color_override("font_disabled_color", TEXT_MUTED)
-	button.add_theme_font_size_override("font_size", 12 if primary else 10)
+	button.add_theme_font_size_override("font_size", 15 if primary else 13)
 	if callback.is_valid():
 		button.pressed.connect(callback)
 	return button
@@ -1620,7 +1643,7 @@ func _update_queue_list() -> void:
 	for child in _queue_list.get_children():
 		child.queue_free()
 	if GameManager.queued_customers.is_empty():
-		_queue_list.add_child(_label("Belum ada pesanan lain.", 10, TEXT_MUTED))
+		_queue_list.add_child(_label("Belum ada pesanan lain.", 13, TEXT_MUTED))
 		return
 	for customer in GameManager.queued_customers:
 		if not is_instance_valid(customer):
@@ -1634,7 +1657,7 @@ func _update_queue_list() -> void:
 			Callable(self, "_show_queued_task").bind(customer),
 			false
 		)
-		task_button.custom_minimum_size.y = 32
+		task_button.custom_minimum_size.y = 42
 		_queue_list.add_child(task_button)
 
 
@@ -1697,8 +1720,8 @@ func _configure_choice() -> void:
 			Callable(self, "_select_choice").bind(index),
 			index == _selected_choice_index
 		)
-		option_button.custom_minimum_size = Vector2(0, 30)
-		option_button.add_theme_font_size_override("font_size", 9)
+		option_button.custom_minimum_size = Vector2(0, 42)
+		option_button.add_theme_font_size_override("font_size", 13)
 		_choice_options.add_child(option_button)
 
 
@@ -1734,7 +1757,7 @@ func _update_pickup_list() -> void:
 	for child in _pickup_list.get_children():
 		child.queue_free()
 	if GameManager.pickup_orders.is_empty():
-		var empty_label := _label("Belum ada minuman siap.", 11, TEXT_MUTED)
+		var empty_label := _label("Belum ada minuman siap.", 13, TEXT_MUTED)
 		_pickup_list.add_child(empty_label)
 		return
 	var visible_count := mini(GameManager.pickup_orders.size(), 1)
@@ -1748,13 +1771,13 @@ func _update_pickup_list() -> void:
 		var status_text := "%s • %s" % [customer_name, _format_time(remaining)]
 		if not bool(pickup.get("started", false)):
 			status_text = "%s • menuju pickup" % customer_name
-		var status := _label(status_text, 11, TEXT_PRIMARY)
+		var status := _label(status_text, 13, TEXT_PRIMARY)
 		status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(status)
 		if bool(pickup.get("started", false)) and not bool(pickup.get("recall_used", false)) and float(pickup.get("elapsed", 0.0)) >= 3.0:
 			var pickup_index := index
 			var recall_button := _button("PANGGIL", func(): GameManager.recall_pickup(pickup_index), false)
-			recall_button.custom_minimum_size = Vector2(62, 24)
+			recall_button.custom_minimum_size = Vector2(96, 36)
 			row.add_child(recall_button)
 		_pickup_list.add_child(row)
 

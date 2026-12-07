@@ -6,6 +6,9 @@ const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
 const STAIR_TOP := Vector3(2.2, 3.2, -1.25)
 const SERVICE_COUNTER_WEST_X := -6.25
 const SERVICE_COUNTER_APPROACH_Z := -2.8
+const RESPAWN_POSITION := Vector3(0.0, 0.02, 4.1)
+const AUTO_TELEPORT_DISTANCE := 50.0
+const FALL_RESPAWN_HEIGHT := -2.0
 signal sat_down(seat_index: int)
 signal stood_up(seat_index: int)
 
@@ -97,9 +100,15 @@ func orbit_camera(relative: Vector2) -> void:
 func set_move_target(target: Vector3, stop_distance: float = 1.0) -> void:
 	if _is_sitting:
 		_stand_up()
+	if global_position.distance_to(target) > AUTO_TELEPORT_DISTANCE:
+		teleport_to(target)
+		return
 	_auto_move_target = target
 	_auto_move_radius = maxf(0.35, stop_distance)
-	_auto_direct_route = target.x < -9.0 and global_position.x > -8.0
+	_auto_direct_route = (
+		(target.x < -9.0 and global_position.x > -8.0)
+		or _is_parking_to_road_route(target, global_position)
+	)
 	_auto_direct_waypoints = (
 		_auto_direct_route
 		or (
@@ -152,6 +161,10 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 		waypoints.append(Vector3(-10.5, 0.02, -3.0))
 		waypoints.append(Vector3(-16.0, 0.02, -3.0))
 		waypoints.append(Vector3(target.x, 0.02, -3.0))
+	elif _is_parking_to_road_route(target, global_position):
+		waypoints.append(Vector3(4.4, 0.02, -19.7))
+		waypoints.append(Vector3(10.4, 0.02, -18.0))
+		waypoints.append(target)
 	elif target.y > 1.0 and global_position.y < 1.0:
 		if global_position.z > 4.5:
 			waypoints.append(Vector3(0.0, 0.02, 4.2))
@@ -190,6 +203,18 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 		waypoints.append(Vector3(target.x, target.y, -3.2))
 	waypoints.append(target)
 	return waypoints
+
+
+func _is_parking_to_road_route(target: Vector3, origin: Vector3) -> bool:
+	return (
+		target.x >= 10.0
+		and target.x <= 16.0
+		and target.z >= -30.0
+		and target.z <= 35.0
+		and origin.x < 10.0
+		and origin.z >= -25.0
+		and origin.z <= -11.0
+	)
 
 
 func _needs_service_counter_entry(target: Vector3, route_origin: Vector3) -> bool:
@@ -274,11 +299,34 @@ func teleport_to(target: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_auto_move_active = false
 	_auto_direct_waypoints = false
+	_auto_direct_route = false
+	_auto_waypoints.clear()
+	_auto_waypoint_index = 0
+	_navigation_wait = 0.0
 	_virtual_move = Vector2.ZERO
 	_pending_seat = false
+	_movement_input_active = false
+
+
+func respawn() -> void:
+	teleport_to(RESPAWN_POSITION)
+	rotation.y = 0.0
+	_camera_yaw = 0.0
+	_camera_pitch = deg_to_rad(12.0)
+	_camera_collision_distance = _camera_distance
+	_sprint_pressed = false
+	_seat_index = -1
+	_visual_root.position = Vector3.ZERO
+	_camera_pivot.position.y = 1.55
+	_collision_shape.set_deferred("disabled", false)
+	_set_walking(false)
+	_update_camera()
 
 
 func _physics_process(delta: float) -> void:
+	if global_position.y < FALL_RESPAWN_HEIGHT:
+		respawn()
+		return
 	if _is_sitting:
 		global_position = _seat_target
 		velocity = Vector3.ZERO

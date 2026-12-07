@@ -276,7 +276,7 @@ func _build_outdoor() -> void:
 	_box("Garden patio stone floor", Vector3(14, 0.18, 14), Vector3(0, -0.12, 12), Color(0.48, 0.48, 0.39), 0.94, true)
 	_box("East garden footpath", Vector3(2.4, 0.08, 22), Vector3(8.15, -0.03, 6), Color(0.62, 0.57, 0.47), 0.9, true)
 	_box("Garden road connector", Vector3(1.35, 0.08, 2.4), Vector3(10.03, -0.03, 5), Color(0.62, 0.57, 0.47), 0.9, true)
-	_box("East-side public road", Vector3(5.0, 0.12, 64), Vector3(13.2, -0.04, 2.0), Color(0.18, 0.2, 0.19), 0.96, true)
+	_box("East-side public road", Vector3(5.8, 0.12, 64), Vector3(13.0, -0.04, 2.0), Color(0.18, 0.2, 0.19), 0.96, true)
 	for index in range(25):
 		_box("Road center marker %d" % index, Vector3(0.12, 0.025, 1.1), Vector3(13.2, 0.035, -27.0 + index * 2.55), Color(0.88, 0.78, 0.53), 0.84)
 	_box("Garden road curb", Vector3(0.18, 0.2, 64), Vector3(10.55, 0.02, 2.0), Color(0.69, 0.64, 0.53), 0.86)
@@ -466,7 +466,8 @@ func _build_park_bench(label: String, position: Vector3, facing_yaw: float) -> v
 func _build_main_gate_and_parking() -> void:
 	_box("Rear parking lot asphalt", Vector3(14, 0.12, 14), Vector3(-8.0, -0.12, -18.0), Color(0.25, 0.28, 0.27), 0.94, true)
 	_box("Parking driveway from gate", Vector3(12.6, 0.1, 2.5), Vector3(4.4, -0.02, -19.7), Color(0.24, 0.27, 0.26), 0.95, true)
-	_box("Parking pedestrian walk to cafe", Vector3(1.4, 0.07, 4.3), Vector3(-0.2, -0.015, -8.95), TILE, 0.9, true)
+	_box("Parking to road asphalt apron", Vector3(2.0, 0.12, 4.0), Vector3(10.4, -0.03, -19.7), Color(0.24, 0.27, 0.26), 0.95, true)
+	_box("Parking pedestrian walk to cafe", Vector3(1.7, 0.1, 4.6), Vector3(-0.5, -0.015, -8.95), TILE, 0.9, true)
 	for slot in range(5):
 		var slot_x := -13.1 + slot * 2.45
 		_box("Parking stall left marker", Vector3(0.055, 0.025, 4.2), Vector3(slot_x, 0.0, -17.9), Color(0.92, 0.91, 0.83), 0.88)

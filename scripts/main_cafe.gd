@@ -109,7 +109,7 @@ func _build_navigation() -> void:
 	_add_navigation_rectangle(navigation_mesh, -6.35, 5.0, 6.35, 19.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 7.0, -6.9, 9.35, 17.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 9.35, 4.35, 10.7, 5.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 10.7, -30.0, 15.7, 35.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 10.0, -30.0, 15.9, 35.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 6.35, 5.0, 7.0, 17.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, -28.5, -8.9, -9.12, 8.9, 0.02)
 	_add_navigation_rectangle(navigation_mesh, -9.12, -1.65, -6.35, 1.65, 0.02)

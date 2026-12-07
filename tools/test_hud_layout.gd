@@ -41,6 +41,25 @@ func _test_hud_layout() -> void:
 	root.add_child(player)
 	hud.call("set_barista", player)
 	await process_frame
+	var respawn_button := hud.get("_respawn_button") as Button
+	var academy_panel := hud.get("_academy_panel") as Control
+	var academy_step_label := hud.get("_academy_step_label") as Label
+	if (
+		respawn_button == null
+		or respawn_button.text != "RESPAWN"
+		or respawn_button.get_theme_font_size("font_size") < 15
+		or academy_panel.anchor_right - academy_panel.anchor_left < 0.5
+		or academy_step_label.get_theme_font_size("font_size") < 16
+	):
+		push_error("The respawn action and enlarged, readable Android pop-ups should be present.")
+		quit(1)
+		return
+	player.teleport_to(Vector3(30.0, 0.0, 30.0))
+	respawn_button.emit_signal("pressed")
+	if player.global_position.distance_to(Vector3(0.0, 0.02, 4.1)) > 0.01:
+		push_error("The dedicated HUD respawn button should restore the barista at the main entrance.")
+		quit(1)
+		return
 	player.global_position = Vector3(0, 0, 4.2)
 	var cashier_position: Vector3 = manager.get_script().get_script_constant_map()["STATION_POSITIONS"]["cashier"]
 	var cashier_route: Array = player.call("_route_to_target", cashier_position)
