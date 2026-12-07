@@ -109,25 +109,33 @@ func _build_navigation() -> void:
 	_add_navigation_rectangle(navigation_mesh, -6.35, 5.0, 6.35, 19.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 7.0, -6.9, 9.35, 17.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 9.35, 4.35, 10.7, 5.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 10.7, -10.0, 15.7, 20.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 10.7, -30.0, 15.7, 35.0, 0.02)
 	_add_navigation_rectangle(navigation_mesh, 6.35, 5.0, 7.0, 17.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -28.5, -8.9, -9.12, 8.9, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -9.12, -1.65, -6.35, 1.65, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -8.9, 5.0, -6.35, 7.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -8.0, 19.0, 8.0, 31.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -14.9, -24.9, -1.2, -11.0, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -1.2, -20.9, 10.7, -18.5, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -1.2, -11.0, 0.8, -6.9, 0.02)
 
 	_add_navigation_rectangle(navigation_mesh, -6.35, -6.9, 6.35, -3.05, CafeEnvironment.MEZZANINE_FLOOR_Y)
 	_add_navigation_rectangle(navigation_mesh, -6.35, -3.05, 2.2, 1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
 	_add_navigation_rectangle(navigation_mesh, 5.4, -3.05, 6.35, 1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, 2.2, -3.05, 5.4, -2.25, CafeEnvironment.MEZZANINE_FLOOR_Y)
 
 	_add_navigation_polygon(navigation_mesh, [
 		Vector3(3.61, 0.02, 1.95),
 		Vector3(4.89, 0.02, 2.45),
-		Vector3(4.89, 2.165, -0.65),
-		Vector3(3.61, 2.165, -0.65),
+		Vector3(4.89, 1.65, -0.65),
+		Vector3(3.61, 1.65, -0.65),
 	])
-	_add_navigation_rectangle(navigation_mesh, 3.45, -2.2, 5.05, -0.8, 2.165)
+	_add_navigation_rectangle(navigation_mesh, 3.45, -2.2, 5.05, -0.8, 1.65)
 	_add_navigation_polygon(navigation_mesh, [
-		Vector3(4.25, 2.165, -1.89),
-		Vector3(4.25, 2.165, -0.61),
-		Vector3(2.2, 4.19, -0.61),
-		Vector3(2.2, 4.19, -1.89),
+		Vector3(4.25, 1.65, -1.89),
+		Vector3(4.25, 1.65, -0.61),
+		Vector3(2.2, 3.2, -0.61),
+		Vector3(2.2, 3.2, -1.89),
 	])
 	navigation_mesh.vertices = _navigation_vertices
 	for polygon in _navigation_polygons:

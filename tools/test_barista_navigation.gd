@@ -38,7 +38,11 @@ func _test() -> void:
 	if not reached_cashier:
 		push_error(
 			"Auto movement should reach the bartender-side cashier station: position=%s target=%s velocity=%s."
-			% [player.global_position, cashier, player.velocity]
+			% [
+				player.global_position,
+				cashier,
+				player.velocity,
+			]
 		)
 		quit(1)
 		return
@@ -68,7 +72,7 @@ func _test() -> void:
 		if player.global_position.distance_to(upper_seat["stand_position"]) <= 0.55:
 			reached_mezzanine_seat = true
 			break
-	if not reached_mezzanine_seat or player.global_position.y < 4.0:
+	if not reached_mezzanine_seat or player.global_position.y < 3.1:
 		var collision_details := ""
 		for collision_index in range(player.get_slide_collision_count()):
 			var slide_collision := player.get_slide_collision(collision_index)

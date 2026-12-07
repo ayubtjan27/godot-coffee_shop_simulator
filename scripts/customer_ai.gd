@@ -2,8 +2,8 @@ extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
-const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
-const STAIR_TOP := Vector3(2.2, 4.19, -1.25)
+const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
+const STAIR_TOP := Vector3(2.2, 3.2, -1.25)
 
 @export var walk_speed := 2.0
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
@@ -80,20 +80,25 @@ func move_to(target: Vector3, next_state: String) -> void:
 	_route_waypoints.clear()
 	_route_waypoint_index = 0
 	if target.y > 1.0 and global_position.y < 1.0:
-		if target.z < -3.5:
+		if target.z < -2.7:
 			_route_waypoints.assign([
 				STAIR_BOTTOM,
 				STAIR_LANDING,
 				STAIR_TOP,
-				Vector3(target.x, target.y, -2.2),
+				Vector3(1.7, target.y, STAIR_TOP.z),
+				Vector3(1.7, target.y, -2.65),
+				Vector3(target.x, target.y, -2.65),
+				Vector3(target.x, target.y, -3.2),
 				target,
 			])
 		else:
 			_route_waypoints.assign([STAIR_BOTTOM, STAIR_LANDING, STAIR_TOP, target])
 	elif target.y < 1.0 and global_position.y > 1.0:
-		if global_position.z < -3.5:
+		if global_position.z < -3.05:
 			_route_waypoints.assign([
-				Vector3(global_position.x, global_position.y, -2.2),
+				Vector3(global_position.x, global_position.y, -2.65),
+				Vector3(1.7, global_position.y, -2.65),
+				Vector3(1.7, global_position.y, STAIR_TOP.z),
 				STAIR_TOP,
 				STAIR_LANDING,
 				STAIR_BOTTOM,
@@ -102,6 +107,8 @@ func move_to(target: Vector3, next_state: String) -> void:
 			])
 		else:
 			_route_waypoints.assign([
+				Vector3(1.7, global_position.y, STAIR_TOP.z),
+				Vector3(1.7, global_position.y, -2.65),
 				STAIR_TOP,
 				STAIR_LANDING,
 				STAIR_BOTTOM,

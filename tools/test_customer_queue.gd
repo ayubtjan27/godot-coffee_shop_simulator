@@ -78,16 +78,19 @@ func _test_customer_queue() -> void:
 	dining_customer.position = Vector3(5.15, 0, 0.45)
 	root.add_child(dining_customer)
 	await process_frame
-	var mezzanine_seat := Vector3(3.4, 4.19, -4.8)
+	var mezzanine_seat := Vector3(3.4, 3.2, -4.8)
 	dining_customer.call("move_to", mezzanine_seat, "seat")
 	var dining_route: Array = dining_customer.get("_route_waypoints")
 	if (
-		dining_route.size() != 5
+		dining_route.size() != 8
 		or dining_route[0].distance_to(Vector3(4.25, 0.0, 2.45)) > 0.1
-		or dining_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1
-		or dining_route[2].distance_to(Vector3(2.2, 4.19, -1.25)) > 0.1
-		or dining_route[3].distance_to(Vector3(3.4, 4.19, -2.2)) > 0.1
-		or dining_route[4].distance_to(mezzanine_seat) > 0.1
+		or dining_route[1].distance_to(Vector3(4.25, 1.65, -1.25)) > 0.1
+		or dining_route[2].distance_to(Vector3(2.2, 3.2, -1.25)) > 0.1
+		or dining_route[3].distance_to(Vector3(1.7, 3.2, -1.25)) > 0.1
+		or dining_route[4].distance_to(Vector3(1.7, 3.2, -2.65)) > 0.1
+		or dining_route[5].distance_to(Vector3(3.4, 3.2, -2.65)) > 0.1
+		or dining_route[6].distance_to(Vector3(3.4, 3.2, -3.2)) > 0.1
+		or dining_route[7].distance_to(mezzanine_seat) > 0.1
 	):
 		push_error("Dine-in customers should use the stairs and open aisle to reach mezzanine seats.")
 		quit(1)

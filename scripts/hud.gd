@@ -33,18 +33,29 @@ class CafeMap extends Control:
 
 	const AREA_POSITIONS := {
 		"ground_floor": Vector3(0, 0, 3.8),
-		"mezzanine": Vector3(0.0, 4.19, -2.8),
-		"garden": Vector3(0, 0, 12.0),
+		"mezzanine": Vector3(0.0, 3.2, -2.8),
+		"garden": Vector3(0, 0, 23.0),
+		"academy": Vector3(-20.0, 0, 2.6),
+		"self_service": Vector3(-12.2, 0, 4.7),
+		"parking": Vector3(-8.0, 0, -18.0),
+		"main_gate": Vector3(13.0, 0, -22.5),
+		"main_road": Vector3(13.0, 0, 0),
 	}
 	const AREA_LABELS := {
 		"ground_floor": "Lantai dasar",
 		"mezzanine": "Mezzanine",
-		"garden": "Taman outdoor",
+		"garden": "Taman & air mancur",
+		"academy": "Coffee Academy",
+		"self_service": "Self-Service Bar",
+		"parking": "Parkir belakang",
+		"main_gate": "Gerbang utama",
+		"main_road": "Jalan utama",
 	}
 	const MAP_BOUNDS := {
 		"ground_floor": Rect2(-7.0, -7.0, 14.0, 12.0),
 		"mezzanine": Rect2(-7.0, -7.0, 14.0, 10.5),
-		"garden": Rect2(-7.0, 5.0, 22.7, 15.8),
+		"garden": Rect2(-8.0, 5.0, 24.0, 27.0),
+		"complex": Rect2(-31.0, -29.0, 49.0, 63.0),
 	}
 
 	var player_position := Vector3.ZERO
@@ -65,6 +76,8 @@ class CafeMap extends Control:
 				_draw_mezzanine(floor_rect)
 			"garden":
 				_draw_garden(floor_rect)
+			"complex":
+				_draw_complex(floor_rect)
 			_:
 				_draw_ground_floor(floor_rect)
 		if map_floor == "ground_floor":
@@ -201,7 +214,39 @@ class CafeMap extends Control:
 			Vector2(4.5, 10.2),
 		]:
 			_draw_world_box(rect, table - Vector2(0.65, 0.45), table + Vector2(0.65, 0.45), Color(0.46, 0.31, 0.2))
-		for z in [-8.0, -5.45, -2.9, -0.35, 2.2, 4.75, 7.3, 9.85, 12.4, 14.95, 17.5]:
+		_draw_world_box(rect, Vector2(-8.0, 19.0), Vector2(8.0, 31.0), Color(0.34, 0.46, 0.31))
+		_draw_world_box(rect, Vector2(-5.3, 18.5), Vector2(-3.7, 31.0), Color(0.76, 0.67, 0.52))
+		_draw_world_box(rect, Vector2(-4.3, 18.5), Vector2(-2.2, 31.0), Color(0.76, 0.67, 0.52))
+		_draw_world_box(rect, Vector2(9.0, -29.0), Vector2(15.7, 33.0), Color(0.19, 0.22, 0.21))
+		_draw_world_box(rect, Vector2(-14.9, -24.9), Vector2(-1.2, -11.0), Color(0.28, 0.3, 0.29))
+		_draw_world_box(rect, Vector2(-29.0, -9.0), Vector2(-9.0, 9.0), Color(0.63, 0.58, 0.48))
+		for z in range(-27, 35, 3):
+			_draw_world_box(rect, Vector2(13.13, z), Vector2(13.27, z + 1.1), Color(0.86, 0.76, 0.53))
+
+	func _draw_complex(rect: Rect2) -> void:
+		_draw_world_box(rect, Vector2(-7, -7), Vector2(7, 5), Color(0.72, 0.68, 0.58))
+		_draw_world_box(rect, Vector2(-29, -9), Vector2(-9, 9), Color(0.63, 0.58, 0.48))
+		_draw_world_box(rect, Vector2(-8, 19), Vector2(8, 31), Color(0.34, 0.46, 0.31))
+		_draw_world_box(rect, Vector2(-15, -25), Vector2(-1, -11), Color(0.28, 0.3, 0.29))
+		_draw_world_box(rect, Vector2(10.7, -29), Vector2(15.7, 34), Color(0.19, 0.22, 0.21))
+		_draw_world_box(rect, Vector2(-1, -21), Vector2(11, -18.5), Color(0.26, 0.28, 0.27))
+		for route_point in [
+			Vector3(0, 0, 4),
+			Vector3(-6, 0, 6),
+			Vector3(-10, 0, 4),
+			Vector3(-10, 0, -10),
+			Vector3(10, 0, -22),
+		]:
+			var route_start: Vector3 = route_point
+			var route_end := route_start + Vector3(0.1, 0, 2.0)
+			_draw_world_box(
+				rect,
+				Vector2(route_start.x - 0.32, route_start.z),
+				Vector2(route_end.x + 0.32, route_end.z),
+				Color(0.73, 0.66, 0.5)
+			)
+		for index in range(25):
+			var z := -27.0 + index * 2.55
 			_draw_world_box(rect, Vector2(13.13, z), Vector2(13.27, z + 1.1), Color(0.86, 0.76, 0.53))
 
 	func _floor_for_area(area_id: String) -> String:
@@ -210,6 +255,8 @@ class CafeMap extends Control:
 				return "mezzanine"
 			"garden":
 				return "garden"
+			"academy", "self_service", "parking", "main_gate", "main_road":
+				return "complex"
 			_:
 				return "ground_floor"
 
@@ -253,6 +300,9 @@ var _station_label: Label
 var _station_detail: Label
 var _station_panel: PanelContainer
 var _station_body: VBoxContainer
+var _academy_panel: PanelContainer
+var _academy_step_label: Label
+var _academy_step_button: Button
 var _utility_button: Button
 var _auto_direction_button: Button
 var _choice_card: PanelContainer
@@ -315,6 +365,7 @@ func _process(delta: float) -> void:
 		_map_board.queue_redraw()
 	_update_action_state()
 	_update_auto_direction()
+	_update_academy_ui()
 	_update_seat_button()
 	_update_pickup_list()
 	_update_clock_labels()
@@ -541,6 +592,20 @@ func _build_ui() -> void:
 	_primary_button.custom_minimum_size.y = 72
 	_primary_button.add_theme_font_size_override("font_size", 20)
 	_station_body.add_child(_primary_button)
+	_academy_panel = _panel(_safe_area, 0.34, 0.32, 0.66, 0.66)
+	_academy_panel.visible = false
+	var academy_content := _margin(_academy_panel, 14, 10, 14, 10)
+	var academy_column := VBoxContainer.new()
+	academy_column.add_theme_constant_override("separation", 7)
+	academy_content.add_child(academy_column)
+	academy_column.add_child(_label("AKADEMI KOPI • RACIK MANDIRI", 13, ACCENT))
+	_academy_step_label = _label("", 12, TEXT_PRIMARY)
+	_academy_step_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	academy_column.add_child(_academy_step_label)
+	_academy_step_button = _button("MULAI MERACIK", _on_academy_step_pressed, true)
+	_academy_step_button.custom_minimum_size = Vector2(220, 68)
+	_academy_step_button.add_theme_font_size_override("font_size", 17)
+	academy_column.add_child(_academy_step_button)
 
 	var feedback_panel := _panel(_safe_area, 0.31, 0.87, 0.68, 0.96)
 	var feedback_margin := _margin(feedback_panel, 8, 3, 8, 3)
@@ -1036,7 +1101,14 @@ func _show_full_map() -> void:
 	destinations.add_child(_label("AREA", 10, ACCENT))
 	destinations.add_child(_button("Lantai dasar", Callable(self, "_teleport_to_area").bind("ground_floor"), false))
 	destinations.add_child(_button("Mezzanine", Callable(self, "_teleport_to_area").bind("mezzanine"), false))
-	destinations.add_child(_button("Taman outdoor", Callable(self, "_teleport_to_area").bind("garden"), false))
+	for area_id in ["academy", "self_service", "garden", "parking", "main_gate", "main_road"]:
+		destinations.add_child(
+			_button(
+				str(CafeMap.AREA_LABELS[area_id]),
+				Callable(self, "_teleport_to_area").bind(area_id),
+				false
+			)
+		)
 	_add_separator(destinations, false)
 	destinations.add_child(_label("TELEPORT STASIUN", 10, ACCENT))
 	for station_id in GameManager.STATION_POSITIONS:
@@ -1069,7 +1141,8 @@ func _show_full_map() -> void:
 	for floor_info in [
 		["ground_floor", "LANTAI DASAR"],
 		["mezzanine", "MEZZANINE"],
-		["garden", "OUTDOOR"],
+		["garden", "TAMAN"],
+		["complex", "KOMPLEKS"],
 	]:
 		var floor_id: String = floor_info[0]
 		var floor_button := _button(
@@ -1126,6 +1199,34 @@ func _teleport_to_area(area_id: String) -> void:
 	_barista.call("teleport_to", target)
 	_close_phone()
 	_set_feedback("Berpindah ke %s." % CafeMap.AREA_LABELS.get(area_id, "area"))
+
+
+func _update_academy_ui() -> void:
+	if not is_instance_valid(_academy_panel):
+		return
+	var interaction := ""
+	if is_instance_valid(_barista) and is_instance_valid(_cafe):
+		interaction = _cafe.get_academy_interaction(_barista.global_position)
+	_academy_panel.visible = not interaction.is_empty()
+	if interaction.is_empty():
+		return
+	var step := int(_cafe.get_academy_step())
+	_academy_step_label.text = "%s\n%s" % [
+		"COFFEE ACADEMY" if interaction == "academy" else "SELF-SERVICE BAR",
+		_cafe.get_academy_step_label(),
+	]
+	_academy_step_button.text = (
+		"MULAI MERACIK" if step < 0 else ("LATTE ART ✓ SELESAI" if step >= 4 else "LANJUTKAN • LANGKAH %d" % (step + 2))
+	)
+	_academy_step_button.disabled = step >= 4
+
+
+func _on_academy_step_pressed() -> void:
+	if not is_instance_valid(_cafe):
+		push_error("The coffee academy interaction has no active cafe environment.")
+		return
+	_set_feedback(_cafe.advance_academy_step())
+	_update_academy_ui()
 
 
 func _open_stock_app() -> void:

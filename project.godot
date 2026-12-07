@@ -37,7 +37,7 @@ window/handheld/orientation=0
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.mobile="gl_compatibility"
 limits/opengl/max_lights_per_object=4
 limits/opengl/max_renderable_lights=8
 environment/defaults/default_clear_color=Color(0.055, 0.075, 0.065, 1)

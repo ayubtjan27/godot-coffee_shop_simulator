@@ -2,9 +2,9 @@ extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
 const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
-const STAIR_LANDING := Vector3(4.25, 2.165, -1.25)
-const STAIR_TOP := Vector3(2.2, 4.19, -1.25)
-const SERVICE_COUNTER_WEST_X := -5.8
+const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
+const STAIR_TOP := Vector3(2.2, 3.2, -1.25)
+const SERVICE_COUNTER_WEST_X := -6.25
 const SERVICE_COUNTER_APPROACH_Z := -2.8
 signal sat_down(seat_index: int)
 signal stood_up(seat_index: int)
@@ -29,6 +29,7 @@ var _auto_move_target := Vector3.ZERO
 var _auto_move_radius := 1.0
 var _auto_move_active := false
 var _auto_direct_waypoints := false
+var _auto_direct_route := false
 var _auto_waypoints: Array[Vector3] = []
 var _auto_waypoint_index := 0
 var _navigation_wait := 0.0
@@ -98,9 +99,13 @@ func set_move_target(target: Vector3, stop_distance: float = 1.0) -> void:
 		_stand_up()
 	_auto_move_target = target
 	_auto_move_radius = maxf(0.35, stop_distance)
+	_auto_direct_route = target.x < -9.0 and global_position.x > -8.0
 	_auto_direct_waypoints = (
-		global_position.y < 1.0
-		and _needs_service_counter_entry(target, global_position)
+		_auto_direct_route
+		or (
+			global_position.y < 1.0
+			and _needs_service_counter_entry(target, global_position)
+		)
 	)
 	_auto_waypoints = _route_to_target(target)
 	_auto_waypoint_index = 0
@@ -135,15 +140,30 @@ func is_sitting() -> bool:
 
 func _route_to_target(target: Vector3) -> Array[Vector3]:
 	var waypoints: Array[Vector3] = []
-	if target.y > 1.0 and global_position.y < 1.0:
+	if target.x < -9.0 and global_position.x > -8.0:
+		var route_z := global_position.z
+		if route_z > 1.55 and route_z < 4.5:
+			route_z = 4.2
+			waypoints.append(Vector3(global_position.x, 0.02, route_z))
+		waypoints.append(Vector3(-6.25, 0.02, route_z))
+		waypoints.append(Vector3(-6.25, 0.02, 0.0))
+		waypoints.append(Vector3(-8.2, 0.02, 0.0))
+		waypoints.append(Vector3(-10.0, 0.02, 0.0))
+		waypoints.append(Vector3(-10.5, 0.02, -3.0))
+		waypoints.append(Vector3(-16.0, 0.02, -3.0))
+		waypoints.append(Vector3(target.x, 0.02, -3.0))
+	elif target.y > 1.0 and global_position.y < 1.0:
 		if global_position.z > 4.5:
 			waypoints.append(Vector3(0.0, 0.02, 4.2))
 		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
 		waypoints.append(STAIR_LANDING)
 		waypoints.append(STAIR_TOP)
 	elif target.y < 1.0 and global_position.y > 1.0:
-		if global_position.z < -3.5:
-			waypoints.append(Vector3(global_position.x, global_position.y, -2.2))
+		if global_position.z < -3.05:
+			waypoints.append(Vector3(global_position.x, global_position.y, -2.65))
+		if global_position.x > 2.2:
+			waypoints.append(Vector3(1.7, global_position.y, -2.65))
+		waypoints.append(Vector3(1.7, global_position.y, -1.25))
 		waypoints.append(STAIR_TOP)
 		waypoints.append(STAIR_LANDING)
 		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
@@ -163,8 +183,11 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 			route_origin = Vector3(SERVICE_COUNTER_WEST_X, 0.02, SERVICE_COUNTER_APPROACH_Z)
 			waypoints.append(route_origin)
 		waypoints.append(Vector3(target.x, 0.02, SERVICE_COUNTER_APPROACH_Z))
-	if target.y > 1.0 and target.z < -3.5 and route_origin.z > -3.5:
-		waypoints.append(Vector3(target.x, target.y, -2.2))
+	if target.y > 1.0 and target.z < -2.7 and route_origin.z > -2.7:
+		waypoints.append(Vector3(1.7, target.y, STAIR_TOP.z))
+		waypoints.append(Vector3(1.7, target.y, -2.65))
+		waypoints.append(Vector3(target.x, target.y, -2.65))
+		waypoints.append(Vector3(target.x, target.y, -3.2))
 	waypoints.append(target)
 	return waypoints
 
@@ -188,7 +211,8 @@ func _set_next_auto_waypoint() -> void:
 	var current_waypoint := _auto_waypoints[_auto_waypoint_index]
 	var previous_waypoint := _auto_waypoints[_auto_waypoint_index - 1]
 	_auto_direct_waypoints = (
-		current_waypoint.distance_to(STAIR_LANDING) < 0.1
+		_auto_direct_route
+		or current_waypoint.distance_to(STAIR_LANDING) < 0.1
 		or (
 			previous_waypoint.distance_to(STAIR_LANDING) < 0.1
 			and (

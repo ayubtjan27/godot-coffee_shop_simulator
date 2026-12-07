@@ -57,16 +57,19 @@ func _test_hud_layout() -> void:
 		return
 	var mezzanine_route: Array = player.call(
 		"_route_to_target",
-		Vector3(3.4, 4.19, -4.8)
+		Vector3(3.4, 3.2, -4.8)
 	)
-	if mezzanine_route.size() != 5 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 2.45)) > 0.1:
+	if mezzanine_route.size() != 8 or mezzanine_route[0].distance_to(Vector3(4.25, 0.0, 2.45)) > 0.1:
 		push_error("Auto movement to the mezzanine should use the current interior stair entrance.")
 		quit(1)
 		return
 	if (
-		mezzanine_route[1].distance_to(Vector3(4.25, 2.165, -1.25)) > 0.1
-		or mezzanine_route[2].distance_to(Vector3(2.2, 4.19, -1.25)) > 0.1
-		or mezzanine_route[3].distance_to(Vector3(3.4, 4.19, -2.2)) > 0.1
+		mezzanine_route[1].distance_to(Vector3(4.25, 1.65, -1.25)) > 0.1
+		or mezzanine_route[2].distance_to(Vector3(2.2, 3.2, -1.25)) > 0.1
+		or mezzanine_route[3].distance_to(Vector3(1.7, 3.2, -1.25)) > 0.1
+		or mezzanine_route[4].distance_to(Vector3(1.7, 3.2, -2.65)) > 0.1
+		or mezzanine_route[5].distance_to(Vector3(3.4, 3.2, -2.65)) > 0.1
+		or mezzanine_route[6].distance_to(Vector3(3.4, 3.2, -3.2)) > 0.1
 	):
 		push_error("The mezzanine route should follow the stairs and approach upper seats through the open aisle.")
 		quit(1)
@@ -275,7 +278,7 @@ func _test_hud_layout() -> void:
 			push_error("The cafe walls should have visible finish and decor: %s." % wall_detail)
 			quit(1)
 			return
-	player.teleport_to(Vector3(0, 0, -5.7))
+	player.teleport_to(Vector3(2.0, 0, -5.7))
 	player.set("_camera_yaw", 0.0)
 	player.set("_camera_pitch", 0.0)
 	player.set("_camera_collision_distance", 3.0)
@@ -323,7 +326,11 @@ func _test_hud_layout() -> void:
 		push_error("The customer-facing monitor should show a welcome message before an order.")
 		quit(1)
 		return
-	if mezzanine_floor.position.y < 4.0 or garden_floor.position.z < 10.0 or garden_floor.mesh.size.z < 14.0:
+	if (
+		absf(mezzanine_floor.position.y + 0.09 - 3.2) > 0.05
+		or garden_floor.position.z < 10.0
+		or garden_floor.mesh.size.z < 14.0
+	):
 		push_error("The cafe should include an elevated lounge floor and an expanded outdoor patio.")
 		quit(1)
 		return
@@ -344,15 +351,18 @@ func _test_hud_layout() -> void:
 		push_error("Both compact stair flights need one-sided, non-blocking walkable ramp collision surfaces.")
 		quit(1)
 		return
-	if environment.get_node_or_null("Lounge table 0 collision") == null or environment.get_node_or_null("Chair seat collision") == null:
+	if (
+		environment.get_node_or_null("Lounge table 0 collision") == null
+		or environment.get_node_or_null("Modern lounge chair collision") == null
+	):
 		push_error("Tables and chairs must block characters rather than remain decorative meshes.")
 		quit(1)
 		return
 	for chair_index in range(4):
-		if (
-			environment.get_node_or_null("Mezzanine dining chair seat %d collision" % chair_index) == null
-			or environment.get_node_or_null("Mezzanine dining chair back %d collision" % chair_index) == null
-		):
+		var mezzanine_chair_collision := environment.get_node_or_null(
+			"Modern mezzanine chair %d collision" % chair_index
+		) as StaticBody3D
+		if mezzanine_chair_collision == null or mezzanine_chair_collision.get_child_count() < 2:
 			push_error("Every mezzanine dine-in table should have a physical chair and collision.")
 			quit(1)
 			return
@@ -407,7 +417,7 @@ func _test_hud_layout() -> void:
 		await physics_frame
 		lower_frames += 1
 	player.call("set_move_input", Vector2.ZERO)
-	if lower_frames >= 100 or player.global_position.y < 1.75:
+	if lower_frames >= 100 or player.global_position.y < 1.55:
 		var collision_details := ""
 		for collision_index in range(player.get_slide_collision_count()):
 			var slide_collision := player.get_slide_collision(collision_index)
@@ -421,7 +431,7 @@ func _test_hud_layout() -> void:
 		await physics_frame
 		landing_frames += 1
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 2.0 or player.global_position.z > -0.9 or player.global_position.z < -1.65:
+	if player.global_position.y < 1.55 or player.global_position.z > -0.9 or player.global_position.z < -1.65:
 		push_error("The player should cross the half-height landing without walking off it: %s." % player.global_position)
 		quit(1)
 		return
@@ -429,7 +439,7 @@ func _test_hud_layout() -> void:
 	for _frame in range(70):
 		await physics_frame
 	player.call("set_move_input", Vector2.ZERO)
-	if player.global_position.y < 3.9 or player.global_position.x > 2.4:
+	if player.global_position.y < 3.1 or player.global_position.x > 2.4:
 		push_error("The turned stair flight should reach the mezzanine without leaving the interior: %s." % player.global_position)
 		quit(1)
 		return
@@ -713,8 +723,8 @@ func _test_hud_layout() -> void:
 	await process_frame
 	map_board = hud.get("_map_board")
 	var map_floor_buttons: Dictionary = hud.get("_map_floor_buttons")
-	if map_floor_buttons.size() != 3:
-		push_error("The full-screen map should provide separate ground, mezzanine, and outdoor floor tabs.")
+	if map_floor_buttons.size() != 4:
+		push_error("The full-screen map should provide floor tabs plus an integrated site plan.")
 		quit(1)
 		return
 	(map_floor_buttons["mezzanine"] as Button).emit_signal("pressed")
@@ -723,7 +733,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
-	var mezzanine_position := Vector3(0.0, 4.19, -2.8)
+	var mezzanine_position := Vector3(0.0, 3.2, -2.8)
 	map_point = map_board.call("_world_to_map", map_floor, mezzanine_position)
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
@@ -750,7 +760,7 @@ func _test_hud_layout() -> void:
 		quit(1)
 		return
 	map_floor = Rect2(Vector2(16, 16), map_board.size - Vector2(32, 32))
-	var garden_position := Vector3(0, 0, 12.0)
+	var garden_position := Vector3(0, 0, 23.0)
 	map_point = map_board.call("_world_to_map", map_floor, garden_position)
 	map_touch.position = map_board.get_global_transform_with_canvas() * map_point
 	map_touch.pressed = true
