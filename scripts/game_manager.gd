@@ -5,6 +5,7 @@ signal order_changed
 signal feedback_changed(message: String)
 signal customer_served(customer: Node3D)
 signal customer_at_pickup(customer: Node3D)
+signal customer_at_counter(customer: Node3D)
 signal profile_changed
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
@@ -15,6 +16,8 @@ const STATION_POSITIONS := {
 	"syrup": Vector3(2.25, 0, -2.65),
 	"mixing": Vector3(3.65, 0, -2.65),
 	"pickup": Vector3(5.15, 0, -2.65),
+	"academy": Vector3(-13.0, 0, -2.35),
+	"self_service": Vector3(-13.2, 0, 0.25),
 }
 const STATION_LABELS := {
 	"cashier": "Kasir",
@@ -23,6 +26,30 @@ const STATION_LABELS := {
 	"syrup": "Sirup & bahan",
 	"mixing": "Mixing & finishing",
 	"pickup": "Meja pickup",
+	"academy": "Akademi Kopi",
+	"self_service": "Bar Mandiri",
+}
+const ZONE_DESTINATIONS := {
+	"main_hall": Vector3(0.0, 0.0, 2.8),
+	"mezzanine": Vector3(-0.5, 3.2, -3.4),
+	"academy": Vector3(-13.0, 0.0, -2.35),
+	"self_service": Vector3(-13.2, 0.0, 0.25),
+	"patio": Vector3(-1.5, 0.0, 8.6),
+	"garden": Vector3(-2.0, 0.0, 15.2),
+	"main_gate": Vector3(8.8, 0.0, 6.2),
+	"main_road": Vector3(11.9, 0.0, 4.0),
+	"parking": Vector3(-2.5, 0.0, -13.5),
+}
+const ZONE_LABELS := {
+	"main_hall": "Main Hall",
+	"mezzanine": "Lantai 2 Mezzanine",
+	"academy": "Coffee Academy",
+	"self_service": "Bar Mandiri",
+	"patio": "Patio",
+	"garden": "Taman",
+	"main_gate": "Gerbang Utama",
+	"main_road": "Jalan Utama",
+	"parking": "Parkiran",
 }
 const DRINKS := [
 	{
@@ -69,6 +96,9 @@ var stage := "waiting"
 var current_order: Dictionary = {}
 var current_step := 0
 var mistakes := 0
+var order_patience := 1.0
+var _order_elapsed := 0.0
+const ORDER_PATIENCE_DURATION := 150.0
 var active_customer: Node3D
 var queued_customers: Array[Node3D] = []
 var pickup_orders: Array[Dictionary] = []
@@ -101,6 +131,7 @@ func _ready() -> void:
 	_http.timeout = 15.0
 	add_child(_http)
 	customer_at_pickup.connect(_on_customer_at_pickup)
+	customer_at_counter.connect(_on_customer_at_counter)
 	_load_local_progress()
 	api_player_id = _read_player_id()
 	if api_player_id > 0:
@@ -108,6 +139,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if not current_order.is_empty():
+		_order_elapsed += delta
+		order_patience = clampf(1.0 - (_order_elapsed / ORDER_PATIENCE_DURATION) * 0.85, 0.15, 1.0)
+	else:
+		_order_elapsed = 0.0
+		order_patience = 1.0
 	for index in range(pickup_orders.size() - 1, -1, -1):
 		var pickup: Dictionary = pickup_orders[index]
 		if not bool(pickup.get("started", false)):
@@ -120,6 +157,31 @@ func _process(delta: float) -> void:
 
 func advance_game_minute() -> void:
 	world_time_minutes += 1
+	var expired_customers: Array[Node3D] = []
+	if is_instance_valid(active_customer) and active_customer.has_method("advance_wait_minute"):
+		if active_customer.call("advance_wait_minute"):
+			expired_customers.append(active_customer)
+	for customer in queued_customers.duplicate():
+		if is_instance_valid(customer) and customer.has_method("advance_wait_minute"):
+			if customer.call("advance_wait_minute"):
+				expired_customers.append(customer)
+	for customer in expired_customers:
+		if customer == active_customer:
+			active_customer = null
+			current_order = {}
+			current_step = 0
+			mistakes = 0
+			_order_elapsed = 0.0
+			order_patience = 1.0
+			stage = "waiting"
+		else:
+			queued_customers.erase(customer)
+		_report("Pelanggan pergi karena menunggu lebih dari batas waktunya.")
+	if not expired_customers.is_empty():
+		_reposition_queue()
+		_promote_customer()
+		order_changed.emit()
+		state_changed.emit()
 	if world_time_minutes >= 24 * 60:
 		world_time_minutes = 0
 		day_count += 1
@@ -387,29 +449,86 @@ func register_customer(customer: Node3D) -> void:
 	if not shop_is_open:
 		customer.queue_free()
 		return
-	var customer_order := _create_order()
+	customer.call("set_guest_name", _random_customer_name())
+	if randf() < 0.14:
+		customer.call("start_self_service", Vector3(-12.2, 0.02, 4.7))
+		order_changed.emit()
+		return
+	customer.call("begin_waiting", randi_range(12, 30))
 	if active_customer == null:
-		customer.call("assign_order", customer_order, cashier_position, "counter")
-		_activate_customer(customer, customer_order)
+		_activate_customer(customer)
 	else:
 		queued_customers.append(customer)
 		var queue_index := queued_customers.size() - 1
 		var queue_position := cashier_position + Vector3(0.95, 0, 0.85 + queue_index * 0.9)
-		customer.call("assign_order", customer_order, queue_position, "queue")
+		customer.call("move_to", queue_position, "queue")
 		_reposition_queue()
 	order_changed.emit()
 
 
-func _activate_customer(customer: Node3D, customer_order: Dictionary) -> void:
+func _activate_customer(customer: Node3D) -> void:
 	active_customer = customer
-	current_order = customer_order.duplicate(true)
+	current_order = {}
 	current_step = 0
 	mistakes = 0
 	stage = "waiting"
 	customer.call("move_to", cashier_position, "counter")
 	order_changed.emit()
 	state_changed.emit()
-	_report("%s has arrived at the counter." % current_order.get("customer_name", "Customer"))
+	_report("Pelanggan berjalan menuju kasir.")
+
+
+func _on_customer_at_counter(customer: Node3D) -> void:
+	if customer != active_customer or not current_order.is_empty():
+		return
+	current_order = _create_order()
+	customer.call("assign_order", current_order, customer.global_position, "waiting")
+	order_changed.emit()
+	state_changed.emit()
+	_report("%s tiba di kasir dan memesan %s." % [
+		current_order.get("customer_name", "Pelanggan"),
+		current_order.get("drink", "kopi"),
+	])
+
+
+func complete_customer_self_service(customer: Node3D) -> void:
+	if not is_instance_valid(customer):
+		return
+	const SELF_SERVICE_PRICE := 22000
+	if coffee_stock <= 0:
+		_report("Stok biji kopi habis; pelanggan self-service tidak dapat membayar.")
+		return
+	coffee_stock -= 1
+	cash += SELF_SERVICE_PRICE
+	cups_sold += 1
+	state_changed.emit()
+	order_changed.emit()
+	_report("%s menyelesaikan self-service. Saldo bertambah Rp 22.000." % customer.get("customer_name"))
+	save_progress()
+
+
+func complete_five_step_craft(mode_label: String = "Akademi Kopi") -> void:
+	if not current_order.is_empty() and is_instance_valid(active_customer):
+		if stage == "waiting":
+			stage = "accepted"
+		_consume_stock("coffee", 1)
+		var steps: Array = current_order.get("steps", [])
+		current_step = steps.size()
+		stage = "ready"
+		order_changed.emit()
+		state_changed.emit()
+		_report("%s: 5 tahap peracikan %s selesai! Pilih sajian di meja pickup." % [
+			mode_label,
+			current_order.get("drink", "Kopi"),
+		])
+		return
+	cash += 12000
+	reputation = clampi(reputation + 2, 0, 100)
+	cups_sold += 1
+	state_changed.emit()
+	order_changed.emit()
+	_report("%s: Sesi racik 5 tahap selesai! +Rp 12.000 & Reputasi +2." % mode_label)
+	save_progress()
 
 
 func _create_order() -> Dictionary:
@@ -470,7 +589,7 @@ func _format_order_notes(order: Dictionary) -> String:
 
 
 func accept_customer() -> void:
-	if stage != "waiting" or active_customer == null:
+	if stage != "waiting" or active_customer == null or current_order.is_empty():
 		_report("There is no customer ready to order.")
 		return
 	stage = "accepted"
@@ -649,8 +768,7 @@ func _promote_customer() -> void:
 	if not shop_is_open or active_customer != null or queued_customers.is_empty():
 		return
 	var next_customer: Node3D = queued_customers.pop_front()
-	var next_order: Dictionary = next_customer.get("order")
-	_activate_customer(next_customer, next_order)
+	_activate_customer(next_customer)
 	_reposition_queue()
 
 

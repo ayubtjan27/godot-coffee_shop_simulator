@@ -1,23 +1,39 @@
 extends Node3D
 class_name CafeEnvironment
 
+const EXTERIOR_BUILDER = preload("res://scripts/exterior_complex.gd")
+
 const WOOD := Color(0.24, 0.15, 0.095)
+const WOOD_OAK := Color(0.56, 0.38, 0.22)
 const WOOD_LIGHT := Color(0.48, 0.31, 0.18)
 const FOREST := Color(0.075, 0.22, 0.15)
-const BRASS := Color(0.63, 0.46, 0.23)
+const EMERALD := Color(0.157, 0.447, 0.31)
+const BRASS := Color(0.76, 0.58, 0.28)
+const IRON_BLACK := Color(0.09, 0.10, 0.10)
 const TILE := Color(0.67, 0.62, 0.52)
-const WALL := Color(0.82, 0.77, 0.66)
-const STEEL := Color(0.40, 0.44, 0.43)
+const WALL := Color(0.84, 0.79, 0.70)
+const BRICK := Color(0.54, 0.30, 0.21)
+const STEEL := Color(0.42, 0.46, 0.45)
+
+const MAIN_HALL_CEILING_Y := 6.0
 const MEZZANINE_FLOOR_Y := 3.2
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
-const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
-const STAIR_TOP := Vector3(2.2, MEZZANINE_FLOOR_Y, -1.25)
-const CHAIR_SCENE: PackedScene = preload("res://assets/models/cafe_chair.glb")
-const TABLE_SCENE: PackedScene = preload("res://assets/models/cafe_table.glb")
+const STAIR_LANDING_Y := 1.6
+const STAIR_BOTTOM := Vector3(6.11, 0.0, 1.35)
+const STAIR_LOWER_START := Vector3(6.11, 0.0, 1.06)
+const STAIR_LOWER_END := Vector3(6.11, STAIR_LANDING_Y, -1.46)
+const STAIR_LANDING := Vector3(6.11, STAIR_LANDING_Y, -2.11)
+const STAIR_UPPER_START := Vector3(5.46, STAIR_LANDING_Y, -2.11)
+const STAIR_UPPER_END := Vector3(2.94, MEZZANINE_FLOOR_Y, -2.11)
+const STAIR_TOP := Vector3(2.65, MEZZANINE_FLOOR_Y, -2.11)
+
+const LAYER_WALL := 1 | 4
+const LAYER_CEILING := 1 | 8
+const LAYER_FURNITURE := 16
 
 var _customer_display: Label3D
+var _barista_display: Label3D
 var _seat_spots: Array[Dictionary] = []
-var _academy_step := -1
+var _seat_markers: Array[Marker3D] = []
 var _traffic_cars: Array[Dictionary] = []
 
 
@@ -27,614 +43,336 @@ func _ready() -> void:
 	_build_lounge()
 	_build_decor()
 	_build_second_floor()
-	_build_outdoor()
-	_build_coffee_academy()
-	_build_garden_and_site()
-	_build_main_gate_and_parking()
-	_build_road_traffic()
+	var first_ext_child := get_child_count()
+	EXTERIOR_BUILDER.build_phase2_academy_and_self_service(self)
+	EXTERIOR_BUILDER.build_phase3_patio_and_garden(self)
+	_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self)
+	_disable_shadows_since(first_ext_child)
 	GameManager.order_changed.connect(_refresh_customer_display)
 	GameManager.state_changed.connect(_refresh_customer_display)
 	_refresh_customer_display()
 
 
+func _process(delta: float) -> void:
+	for item in _traffic_cars:
+		var follow := item.get("follow") as PathFollow3D
+		if is_instance_valid(follow):
+			follow.progress += float(item.get("speed", 6.5)) * delta
+
+
 func _build_room() -> void:
-	_box("Warm stone tile floor", Vector3(14, 0.18, 12), Vector3(0, -0.12, -1), TILE, 0.78, true)
-	_box("Back wall left of parking entrance", Vector3(5.7, 6.0, 0.22), Vector3(-4.15, 3.0, -6.95), WALL, 0.9, true)
-	_box("Back wall right of parking entrance", Vector3(5.7, 6.0, 0.22), Vector3(4.15, 3.0, -6.95), WALL, 0.9, true)
-	_box("Back wall parking entrance header", Vector3(2.6, 3.0, 0.22), Vector3(0, 4.5, -6.95), WALL, 0.9, true)
-	_box("Left wall academy entry front pier", Vector3(0.22, 6.0, 5.0), Vector3(-6.95, 3.0, -4.5), WALL, 0.9, true)
-	_box("Left wall academy entry rear pier", Vector3(0.22, 6.0, 5.0), Vector3(-6.95, 3.0, 5.0), WALL, 0.9, true)
-	_box("Left wall academy entry header", Vector3(0.22, 3.0, 4.0), Vector3(-6.95, 4.5, 0), WALL, 0.9, true)
-	_box("Right wall front pier", Vector3(0.22, 6.0, 4.2), Vector3(6.95, 3.0, -4.8), WALL, 0.9, true)
-	_box("Right wall rear pier", Vector3(0.22, 6.0, 4.2), Vector3(6.95, 3.0, 4.8), WALL, 0.9, true)
-	_box("Window sill wall", Vector3(0.22, 1.0, 5.4), Vector3(6.95, 0.5, 0), WALL, 0.9, true)
-	_box("Window header wall", Vector3(0.22, 1.2, 5.4), Vector3(6.95, 5.4, 0), WALL, 0.9, true)
-	_glass_panel("Dine-in window", Vector3(0.05, 3.75, 5.4), Vector3(6.95, 2.875, 0))
-	_box("Front wall left", Vector3(4.4, 6.0, 0.22), Vector3(-4.8, 3.0, 4.95), WALL, 0.9, true)
-	_box("Front wall right outer", Vector3(1.3, 6.0, 0.22), Vector3(6.35, 3.0, 4.95), WALL, 0.9, true)
-	_box("Front wall right inner", Vector3(0.7, 6.0, 0.22), Vector3(3.2, 3.0, 4.95), WALL, 0.9, true)
-	_box("Front sign header", Vector3(5.2, 0.55, 0.28), Vector3(0, 5.78, 4.8), FOREST, 0.65)
-	_box("Entry mat", Vector3(2.3, 0.035, 1.1), Vector3(0, 0.0, 4.1), FOREST, 0.96)
-	_box("Main Hall high ceiling", Vector3(14, 0.18, 12), Vector3(0, 6.0, -1), Color(0.18, 0.2, 0.18), 0.86, true)
-	_box("Rear window glass", Vector3(2.1, 1.7, 0.04), Vector3(-4.5, 2.45, -6.81), Color(0.36, 0.60, 0.65), 0.12)
-	_box("Window sill", Vector3(2.35, 0.12, 0.2), Vector3(-4.5, 1.55, -6.72), WOOD_LIGHT, 0.65)
-	_box("Wall shelf", Vector3(3.2, 0.12, 0.42), Vector3(4.85, 2.75, -6.62), WOOD_LIGHT, 0.75)
-	for index in range(5):
-		_box("Shelf coffee tin %d" % index, Vector3(0.35, 0.48, 0.3), Vector3(3.7 + index * 0.56, 3.04, -6.58), [FOREST, Color(0.68, 0.49, 0.28), Color(0.76, 0.73, 0.65)][index % 3], 0.58)
+	# Floor 1 Main Hall Slab (X: [-7, 7], Z: [-7, 5], size.z = 12.0 so zero overlap with Z >= 5 patio!)
+	_box_layered("Warm stone tile floor", Vector3(14.0, 0.18, 12.0), Vector3(0.0, -0.09, -1.0), TILE, 0.76, true, LAYER_WALL)
+
+	# High Ceiling (Y = 6.0m) + Industrial Steel Beams + Roof Cap
+	_box_layered("Main Hall ceiling slab", Vector3(14.2, 0.22, 12.2), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.11, -1.0), Color(0.22, 0.24, 0.23), 0.84, true, LAYER_CEILING)
+	_box_layered("Main Hall exterior roof cap", Vector3(14.5, 0.18, 12.5), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.31, -1.0), Color(0.17, 0.19, 0.18), 0.82, false, LAYER_CEILING)
+	for beam_idx in range(5):
+		var bx := -5.6 + beam_idx * 2.8
+		_box_layered("Main Hall industrial beam %d" % beam_idx, Vector3(0.22, 0.26, 11.6), Vector3(bx, MAIN_HALL_CEILING_Y - 0.13, -1.0), IRON_BLACK, 0.52, false, LAYER_CEILING)
+	for cross_z in [-5.2, -1.2, 2.8]:
+		_box_layered("Main Hall cross purlin", Vector3(13.6, 0.16, 0.18), Vector3(0.0, MAIN_HALL_CEILING_Y - 0.10, cross_z), IRON_BLACK, 0.52, false, LAYER_CEILING)
+
+	# North Back Wall (full 6.0m height, tight without gaps or z-fighting)
+	_box_layered("Back wall", Vector3(14.0, MAIN_HALL_CEILING_Y, 0.24), Vector3(0.0, MAIN_HALL_CEILING_Y * 0.5, -6.88), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Mezzanine rear brick accent", Vector3(13.4, 2.55, 0.04), Vector3(0.0, 4.58, -6.73), BRICK, 0.90, false, 0)
+
+	# West Shared Wall with Coffee Academy (X = -6.88, Y: 0..6.0m, wide sliding-glass portal at Z in [0.12, 3.88], Y: 0..2.95m)
+	_box_layered("Left wall north section", Vector3(0.24, MAIN_HALL_CEILING_Y, 6.88), Vector3(-6.88, 3.0, -3.32), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Left wall portal header", Vector3(0.24, 3.05, 3.76), Vector3(-6.88, 4.475, 2.0), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Left wall south pier", Vector3(0.24, MAIN_HALL_CEILING_Y, 0.88), Vector3(-6.88, 3.0, 4.32), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Mezzanine west brick accent", Vector3(0.04, 2.55, 10.2), Vector3(-6.73, 4.58, -1.6), BRICK, 0.90, false, 0)
+
+	# East Side Wall (X = +6.88, Y: 0..6.0m, solid behind L-shape staircase Z in [-6.76, +1.6], glass window at Z in [1.6, 4.4])
+	_box_layered("Right wall stair backing", Vector3(0.24, MAIN_HALL_CEILING_Y, 8.36), Vector3(6.88, 3.0, -2.58), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Right wall south pier", Vector3(0.24, MAIN_HALL_CEILING_Y, 0.36), Vector3(6.88, 3.0, 4.58), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Right wall window sill", Vector3(0.24, 0.85, 2.80), Vector3(6.88, 0.425, 3.0), WALL, 0.88, true, LAYER_WALL)
+	_box_layered("Right wall window header", Vector3(0.24, 2.75, 2.80), Vector3(6.88, 4.625, 3.0), WALL, 0.88, true, LAYER_WALL)
+	_glass_panel("Dine-in east window", Vector3(0.06, 2.40, 2.80), Vector3(6.88, 2.05, 3.0))
+
+	# South Front Facade (Z = +4.88, Y: 0..6.0m): Floor-to-Ceiling Glass Curtain Wall + Central Main Entrance Doorway (X in [-1.6, +1.6])
+	_box_layered("Front facade top fascia", Vector3(14.0, 0.45, 0.26), Vector3(0.0, 5.775, 4.88), IRON_BLACK, 0.45, true, LAYER_WALL)
+	_box_layered("Front facade corner pier L", Vector3(0.36, 5.55, 0.26), Vector3(-6.82, 2.775, 4.88), IRON_BLACK, 0.45, true, LAYER_WALL)
+	_box_layered("Front facade corner pier R", Vector3(0.36, 5.55, 0.26), Vector3(6.82, 2.775, 4.88), IRON_BLACK, 0.45, true, LAYER_WALL)
+	_box_layered("Front entrance jamb L", Vector3(0.18, 5.55, 0.26), Vector3(-1.72, 2.775, 4.88), IRON_BLACK, 0.42, true, LAYER_WALL)
+	_box_layered("Front entrance jamb R", Vector3(0.18, 5.55, 0.26), Vector3(1.72, 2.775, 4.88), IRON_BLACK, 0.42, true, LAYER_WALL)
+	_box_layered("Front entrance transom bar", Vector3(3.26, 0.18, 0.26), Vector3(0.0, 3.05, 4.88), IRON_BLACK, 0.42, true, LAYER_WALL)
+	# Floor-to-ceiling curtain glass panels
+	_glass_panel("Front curtain glass lower L", Vector3(4.82, 3.0, 0.06), Vector3(-4.22, 1.50, 4.88))
+	_glass_panel("Front curtain glass lower R", Vector3(4.82, 3.0, 0.06), Vector3(4.22, 1.50, 4.88))
+	_glass_panel("Front curtain glass upper L", Vector3(4.82, 2.42, 0.06), Vector3(-4.22, 4.35, 4.88))
+	_glass_panel("Front curtain glass upper C", Vector3(3.26, 2.42, 0.06), Vector3(0.0, 4.35, 4.88))
+	_glass_panel("Front curtain glass upper R", Vector3(4.82, 2.42, 0.06), Vector3(4.22, 4.35, 4.88))
+	for mullion_x in [-4.22, 4.22]:
+		_box_layered("Front glass mullion", Vector3(0.10, 5.55, 0.14), Vector3(mullion_x, 2.775, 4.88), IRON_BLACK, 0.42, false, 0)
+	_box_layered("Front mid transom L", Vector3(4.82, 0.14, 0.14), Vector3(-4.22, 3.05, 4.88), IRON_BLACK, 0.42, false, 0)
+	_box_layered("Front mid transom R", Vector3(4.82, 0.14, 0.14), Vector3(4.22, 3.05, 4.88), IRON_BLACK, 0.42, false, 0)
+	_box_layered("Entry mat", Vector3(2.4, 0.025, 1.05), Vector3(0.0, 0.012, 4.2), FOREST, 0.94, false, 0)
 
 
 func _build_service_bar() -> void:
-	_box("Service counter base", Vector3(9.0, 1.0, 1.05), Vector3(0, 0.5, -1.55), WOOD, 0.68, true)
-	_box("Stone counter top", Vector3(9.2, 0.13, 1.22), Vector3(0, 1.08, -1.55), Color(0.24, 0.27, 0.25), 0.32)
-	_box("Cash register base", Vector3(0.76, 0.15, 0.58), Vector3(-2.2, 1.22, -1.55), STEEL, 0.33)
-	_box("Cash register screen", Vector3(0.72, 0.49, 0.08), Vector3(-2.2, 1.52, -1.66), Color(0.04, 0.12, 0.11), 0.24)
-	_box("Barista screen glass", Vector3(0.64, 0.4, 0.018), Vector3(-2.2, 1.53, -1.715), Color(0.16, 0.40, 0.34), 0.12)
-	_box("Customer display glass", Vector3(0.54, 0.31, 0.018), Vector3(-2.2, 1.55, -1.39), Color(0.17, 0.42, 0.35), 0.12)
+	# Main Service Counter (X in [-4.6, +3.3], Z = -1.75) + Pickup Counter (X in [+3.4, +5.2], Z = -1.75)
+	_box_layered("Service counter base", Vector3(7.9, 1.0, 1.02), Vector3(-0.65, 0.5, -1.75), WOOD_OAK, 0.64, true, LAYER_FURNITURE)
+	_box_layered("Service counter dark kickplate", Vector3(7.94, 0.12, 1.05), Vector3(-0.65, 0.06, -1.75), IRON_BLACK, 0.50, false, 0)
+	_box_layered("Stone counter top", Vector3(8.05, 0.12, 1.18), Vector3(-0.65, 1.06, -1.75), Color(0.18, 0.20, 0.19), 0.26, false, 0)
+
+	# Backbar Prep Cabinet along North Wall (Z = -6.28, X in [-5.8, +2.4], 100% clear of East stairs!)
+	_box_layered("Backbar lower cabinet", Vector3(8.2, 0.94, 0.82), Vector3(-1.7, 0.47, -6.28), WOOD_OAK, 0.66, true, LAYER_FURNITURE)
+	_box_layered("Backbar stone worktop", Vector3(8.3, 0.09, 0.90), Vector3(-1.7, 0.985, -6.28), Color(0.18, 0.20, 0.19), 0.28, false, 0)
+
+	# Sharp Dual-Sided POS Terminal Monitor at Cashier (X = -2.2, Z = -1.75)
+	_box_layered("POS die-cast base", Vector3(0.46, 0.05, 0.38), Vector3(-2.2, 1.145, -1.75), IRON_BLACK, 0.30, false, 0)
+	_box_layered("POS angled neck", Vector3(0.12, 0.28, 0.12), Vector3(-2.2, 1.28, -1.75), IRON_BLACK, 0.30, false, 0)
+	_box_layered("POS dual bezel housing", Vector3(0.68, 0.44, 0.07), Vector3(-2.2, 1.50, -1.75), IRON_BLACK, 0.24, false, 0)
+
+	var barista_screen := _box_layered("POS barista touchscreen", Vector3(0.61, 0.37, 0.012), Vector3(-2.2, 1.50, -1.792), Color(0.07, 0.24, 0.18), 0.14, false, 0)
+	var b_mat := barista_screen.material_override as StandardMaterial3D
+	b_mat.emission_enabled = true
+	b_mat.emission = Color(0.10, 0.36, 0.25)
+	b_mat.emission_energy_multiplier = 0.72
+
+	var customer_screen := _box_layered("POS customer display glass", Vector3(0.56, 0.33, 0.012), Vector3(-2.2, 1.50, -1.708), Color(0.07, 0.24, 0.18), 0.14, false, 0)
+	var c_mat := customer_screen.material_override as StandardMaterial3D
+	c_mat.emission_enabled = true
+	c_mat.emission = Color(0.10, 0.36, 0.25)
+	c_mat.emission_energy_multiplier = 0.72
+
 	_customer_display = Label3D.new()
 	_customer_display.name = "Customer Order Display"
-	_customer_display.position = Vector3(-2.2, 1.55, -1.375)
-	_customer_display.font_size = 20
-	_customer_display.pixel_size = 0.0025
-	_customer_display.modulate = Color(0.72, 1.0, 0.78)
-	_customer_display.outline_size = 4
-	_customer_display.no_depth_test = false
+	_customer_display.position = Vector3(-2.2, 1.50, -1.694)
+	_customer_display.font_size = 22
+	_customer_display.pixel_size = 0.0022
+	_customer_display.modulate = Color(0.95, 0.96, 0.90)
+	_customer_display.outline_size = 5
+	_customer_display.outline_modulate = Color(0.04, 0.12, 0.09)
 	_customer_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_customer_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_customer_display)
-	var register_text := Label3D.new()
-	register_text.name = "Barista Register Display"
-	register_text.position = Vector3(-2.2, 1.53, -1.73)
-	register_text.rotation.y = PI
-	register_text.text = "BEAN & BLOOM\nKASIR"
-	register_text.font_size = 18
-	register_text.pixel_size = 0.0025
-	register_text.modulate = Color(0.78, 1.0, 0.85)
-	register_text.outline_size = 4
-	register_text.no_depth_test = false
-	register_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	register_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	add_child(register_text)
-	var generated_equipment := false
+
+	_barista_display = Label3D.new()
+	_barista_display.name = "Barista Register Display"
+	_barista_display.position = Vector3(-2.2, 1.50, -1.806)
+	_barista_display.rotation.y = PI
+	_barista_display.text = "POS TERMINAL\nSIAP MELAYANI"
+	_barista_display.font_size = 20
+	_barista_display.pixel_size = 0.0022
+	_barista_display.modulate = Color(0.92, 0.98, 0.88)
+	_barista_display.outline_size = 5
+	_barista_display.outline_modulate = Color(0.04, 0.12, 0.09)
+	_barista_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_barista_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	add_child(_barista_display)
+
+	# Espresso Machine, Dual Burr Grinders, Steamer, Syrups & Pickup Counter
 	if ResourceLoader.exists("res://assets/models/espresso_equipment.glb"):
 		var equipment_scene: PackedScene = load("res://assets/models/espresso_equipment.glb")
 		var equipment: Node3D = equipment_scene.instantiate()
-		equipment.position = Vector3(0, 0, -1.62)
+		equipment.position = Vector3(0.0, 0.0, -1.82)
 		add_child(equipment)
-		generated_equipment = true
 	else:
 		_build_procedural_espresso_equipment()
-	if not generated_equipment:
-		_box("Milk pitcher", Vector3(0.32, 0.38, 0.28), Vector3(1.45, 1.34, -1.5), STEEL, 0.25)
-		_box("Syrup bottle one", Vector3(0.2, 0.48, 0.2), Vector3(2.05, 1.37, -1.52), Color(0.35, 0.14, 0.09), 0.28)
-		_box("Syrup bottle two", Vector3(0.2, 0.48, 0.2), Vector3(2.34, 1.37, -1.52), Color(0.55, 0.31, 0.12), 0.28)
-		_box("Syrup bottle three", Vector3(0.2, 0.48, 0.2), Vector3(2.63, 1.37, -1.52), Color(0.31, 0.25, 0.17), 0.28)
-		_box("Knock box", Vector3(0.38, 0.22, 0.32), Vector3(0.3, 1.22, -1.48), Color(0.16, 0.18, 0.17), 0.32)
-		_box("Tamping mat", Vector3(0.46, 0.04, 0.38), Vector3(0.3, 1.16, -1.2), Color(0.12, 0.14, 0.13), 0.88)
-		_cylinder("Rinsing pitcher", 0.12, 0.28, Vector3(1.02, 1.28, -1.48), STEEL, 0.24)
-		_box("Cup stack", Vector3(0.34, 0.4, 0.32), Vector3(-2.0, 1.34, -1.52), Color(0.84, 0.8, 0.7), 0.35)
-		for index in range(3):
-			_cylinder(
-				"Tea and coffee canister %d" % index,
-				0.13,
-				0.32,
-				Vector3(3.9 + index * 0.38, 1.32, -1.48),
-				[Color(0.56, 0.34, 0.17), Color(0.73, 0.66, 0.5), Color(0.3, 0.36, 0.31)][index],
-				0.48
-			)
-	_box("Pastry oven", Vector3(1.0, 0.72, 0.8), Vector3(3.72, 1.46, -1.62), Color(0.22, 0.22, 0.2), 0.36)
-	_box("Oven glass", Vector3(0.75, 0.4, 0.03), Vector3(3.72, 1.45, -1.2), Color(0.11, 0.16, 0.15), 0.16)
-	_box("Pickup counter", Vector3(2.1, 0.84, 0.78), Vector3(5.15, 0.42, -1.55), WOOD_LIGHT, 0.68, true)
-	_box("Pickup stone top", Vector3(2.18, 0.12, 0.86), Vector3(5.15, 0.9, -1.55), Color(0.3, 0.31, 0.28), 0.32)
-	_box("Pickup sign", Vector3(1.55, 0.34, 0.05), Vector3(5.15, 1.25, -1.55), FOREST, 0.72)
+
+	_box_layered("Pickup counter", Vector3(1.85, 0.90, 0.94), Vector3(4.35, 0.45, -1.75), WOOD_LIGHT, 0.66, true, LAYER_FURNITURE)
+	_box_layered("Pickup stone top", Vector3(1.95, 0.11, 1.04), Vector3(4.35, 0.955, -1.75), Color(0.24, 0.26, 0.25), 0.28, false, 0)
+	_box_layered("Pickup sign", Vector3(1.35, 0.30, 0.05), Vector3(4.35, 1.24, -1.75), FOREST, 0.65, false, 0)
 
 
 func _build_procedural_espresso_equipment() -> void:
-	_box("Espresso machine body", Vector3(1.7, 0.98, 0.72), Vector3(-0.65, 1.62, -1.62), STEEL, 0.24)
-	_box("Espresso machine front", Vector3(1.5, 0.62, 0.08), Vector3(-0.65, 1.55, -1.23), Color(0.28, 0.31, 0.3), 0.27)
-	_box("Machine drip tray", Vector3(1.15, 0.09, 0.48), Vector3(-0.65, 1.14, -1.17), STEEL, 0.3)
-	_box("Espresso group head", Vector3(0.24, 0.26, 0.32), Vector3(-0.65, 1.28, -1.16), BRASS, 0.25)
-	_cylinder("Steam wand", 0.035, 0.55, Vector3(-0.06, 1.34, -1.22), STEEL)
-	_box("Grinder body", Vector3(0.48, 0.68, 0.45), Vector3(0.67, 1.47, -1.62), Color(0.13, 0.15, 0.14), 0.32)
-	_cylinder("Grinder hopper", 0.17, 0.36, Vector3(0.67, 1.96, -1.62), Color(0.62, 0.57, 0.46), 0.18)
+	_box_layered("Espresso machine body", Vector3(1.56, 0.78, 0.68), Vector3(-0.65, 1.51, -1.80), IRON_BLACK, 0.24, false, 0)
+	_box_layered("Espresso machine steel front", Vector3(1.42, 0.54, 0.08), Vector3(-0.65, 1.48, -1.43), STEEL, 0.22, false, 0)
+	_box_layered("Machine drip tray", Vector3(1.24, 0.08, 0.42), Vector3(-0.65, 1.16, -1.42), STEEL, 0.28, false, 0)
+	for gh_x in [-0.95, -0.35]:
+		_box_layered("Espresso group head", Vector3(0.22, 0.20, 0.26), Vector3(gh_x, 1.38, -1.38), BRASS, 0.24, false, 0)
+	for cup_i in range(5):
+		_cylinder("Espresso warmer cup %d" % cup_i, 0.06, 0.09, Vector3(-1.15 + cup_i * 0.25, 1.95, -1.80), Color(0.95, 0.94, 0.91), 0.25)
+	_cylinder("Steam wand", 0.028, 0.46, Vector3(0.05, 1.34, -1.42), STEEL, 0.20)
+	for gr_idx in range(2):
+		var gx := 0.58 + gr_idx * 0.48
+		_box_layered("Grinder body %d" % gr_idx, Vector3(0.36, 0.58, 0.38), Vector3(gx, 1.41, -1.80), IRON_BLACK, 0.28, false, 0)
+		_cylinder("Grinder hopper %d" % gr_idx, 0.14, 0.30, Vector3(gx, 1.84, -1.80), Color(0.55, 0.46, 0.33), 0.18)
+	_cylinder("Milk pitcher", 0.11, 0.26, Vector3(1.52, 1.25, -1.72), STEEL, 0.20)
+	for syr_idx in range(4):
+		var scol: Color = [Color(0.45, 0.20, 0.10), Color(0.64, 0.38, 0.14), Color(0.35, 0.26, 0.16), Color(0.54, 0.28, 0.12)][syr_idx]
+		_cylinder("Syrup bottle %d" % syr_idx, 0.07, 0.38, Vector3(1.95 + syr_idx * 0.24, 1.31, -1.74), scol, 0.25)
 
 
 func _refresh_customer_display() -> void:
-	if not is_instance_valid(_customer_display):
-		return
-	if GameManager.current_order.is_empty():
-		_customer_display.text = "SELAMAT DATANG\nSILAKAN PESAN"
-	else:
-		_customer_display.text = "PESANAN ANDA\n%s" % GameManager.current_order.get("drink", "KOPI")
+	if is_instance_valid(_customer_display):
+		if GameManager.current_order.is_empty():
+			_customer_display.text = "SELAMAT DATANG\nSILAKAN PESAN"
+		else:
+			_customer_display.text = "PESANAN AKTIF\n%s\nRp %d" % [
+				GameManager.current_order.get("drink", "KOPI"),
+				int(GameManager.current_order.get("price", 28000)),
+			]
+	if is_instance_valid(_barista_display):
+		if GameManager.current_order.is_empty():
+			_barista_display.text = "POS TERMINAL\nMENUNGGU PELANGGAN"
+		else:
+			_barista_display.text = "%s\n%s" % [
+				str(GameManager.current_order.get("customer_name", "TAMU")).to_upper(),
+				str(GameManager.current_order.get("drink", "KOPI")).to_upper(),
+			]
 
 
 func _build_lounge() -> void:
 	for index in range(3):
-		var x := -5.2 + index * 1.95
-		_add_table("Lounge table %d" % index, Vector3(x, 0, 2.45))
-		_cylinder("Lounge coffee cup %d" % index, 0.11, 0.16, Vector3(x + 0.28, 1.06, 2.42), Color(0.84, 0.8, 0.7), 0.32)
+		var x := -4.6 + index * 2.15
+		_box_layered("Lounge table %d" % index, Vector3(1.22, 0.10, 0.84), Vector3(x, 0.78, 2.35), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
+		_cylinder("Table pedestal %d" % index, 0.075, 0.74, Vector3(x, 0.38, 2.35), IRON_BLACK, 0.46, true)
+		_cylinder("Lounge coffee cup %d" % index, 0.08, 0.13, Vector3(x + 0.26, 0.90, 2.32), Color(0.92, 0.89, 0.82), 0.30)
+		var tbl_col := get_node_or_null("Lounge table %d collision" % index) as StaticBody3D
 		for side in [-1.0, 1.0]:
-			var z := 1.85 if side < 0 else 3.05
-			var seat_position := Vector3(x, 0, z)
-			_add_chair("Modern lounge chair", Vector3(x, 0, z), PI if side > 0 else 0.0)
-			_register_seat(seat_position, PI if side > 0 else 0.0, Vector3(0, 0, side * 0.82))
-	var window_table_position := Vector3(6.12, 0, 3.5)
-	_add_table("Window-side dine-in table", Vector3(6.12, 0, 3.5))
-	_cylinder("Window table coffee cup", 0.11, 0.16, Vector3(6.35, 1.06, 3.48), Color(0.84, 0.8, 0.7), 0.32)
-	_add_chair("Modern window-side chair", Vector3(5.96, 0, 2.72), 0.0)
-	_register_seat(window_table_position + Vector3(-0.16, 0, -0.78), 0.0, Vector3(0, 0, -0.82))
-	_box("Plant pot", Vector3(0.52, 0.55, 0.52), Vector3(-6.15, 0.28, -3.9), Color(0.45, 0.25, 0.16), 0.88)
-	for index in range(5):
-		var leaf := _sphere("Plant leaf", Vector3(0.16, 0.52, 0.13), Vector3(-6.15 + sin(index * TAU / 5.0) * 0.23, 0.78, -3.9 + cos(index * TAU / 5.0) * 0.23), FOREST, 0.92)
-		leaf.rotation.z = sin(index * TAU / 5.0) * 0.4
+			var z := 1.72 if side < 0 else 2.98
+			var yaw := 0.0 if side < 0 else PI
+			var back_z := z + (0.25 if side > 0 else -0.25)
+			var seat_name := "Chair seat" if (index == 0 and side < 0) else "Chair seat %d_%s" % [index, "N" if side < 0 else "S"]
+			var back_name := "Chair back" if (index == 0 and side < 0) else "Chair back %d_%s" % [index, "N" if side < 0 else "S"]
+			_box_layered(seat_name, Vector3(0.62, 0.09, 0.58), Vector3(x, 0.44, z), WOOD_OAK, 0.64, true, LAYER_FURNITURE)
+			_box_layered(back_name, Vector3(0.62, 0.48, 0.09), Vector3(x, 0.76, back_z), WOOD, 0.68, true, LAYER_FURNITURE)
+			for lx in [-0.25, 0.25]:
+				for lz in [-0.24, 0.24]:
+					_box_layered("Lounge chair leg", Vector3(0.05, 0.42, 0.05), Vector3(x + lx, 0.21, z + lz), IRON_BLACK, 0.42, false, 0)
+			var cbodies: Array = []
+			var s_col := get_node_or_null("%s collision" % seat_name) as StaticBody3D
+			var b_col := get_node_or_null("%s collision" % back_name) as StaticBody3D
+			if is_instance_valid(s_col):
+				cbodies.append(s_col)
+			if is_instance_valid(b_col):
+				cbodies.append(b_col)
+			if is_instance_valid(tbl_col):
+				cbodies.append(tbl_col)
+			_register_seat_marker(Vector3(x, 0.0, z), yaw, Vector3(0.0, 0.0, side * 0.80), Vector3(0.0, 0.06, 0.08), cbodies, "main_hall")
+
+	# East Window-side Emerald Sofa Nook (X = 5.4, Z = 3.2)
+	_box_layered("Window-side dine-in table", Vector3(1.05, 0.10, 0.74), Vector3(5.35, 0.78, 3.35), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
+	_cylinder("Window table pedestal", 0.075, 0.74, Vector3(5.35, 0.38, 3.35), IRON_BLACK, 0.46, true)
+	_box_layered("Window-side chair seat", Vector3(1.15, 0.46, 0.62), Vector3(5.35, 0.23, 4.18), EMERALD, 0.78, true, LAYER_FURNITURE)
+	_box_layered("Window-side chair back", Vector3(1.15, 0.54, 0.14), Vector3(5.35, 0.72, 4.44), EMERALD, 0.78, true, LAYER_FURNITURE)
+	var win_bodies: Array = []
+	for cname in ["Window-side chair seat collision", "Window-side chair back collision", "Window-side dine-in table collision"]:
+		var col := get_node_or_null(cname) as StaticBody3D
+		if is_instance_valid(col):
+			win_bodies.append(col)
+	_register_seat_marker(Vector3(5.35, 0.0, 4.12), PI, Vector3(-0.95, 0.0, -0.75), Vector3(0.0, 0.06, 0.08), win_bodies, "main_hall")
 
 
 func _build_second_floor() -> void:
 	var first_new_child := get_child_count()
-	_box("Mezzanine rear floor", Vector3(14, 0.18, 3.95), Vector3(0, MEZZANINE_FLOOR_Y - 0.09, -5.025), TILE, 0.78, true)
-	_box("Mezzanine front left floor", Vector3(9.4, 0.18, 4.6), Vector3(-2.5, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
-	_box("Mezzanine front right floor", Vector3(1.6, 0.18, 4.6), Vector3(6.2, MEZZANINE_FLOOR_Y - 0.09, -0.75), TILE, 0.78, true)
-	_box("Mezzanine stair exit bridge", Vector3(3.2, 0.18, 0.84), Vector3(3.8, MEZZANINE_FLOOR_Y - 0.09, -2.65), TILE, 0.78, true)
 
+	# 1. Solid Lantai 2 Mezzanine Floor Slabs at Y = 3.20m (ONLY in Main Hall!)
+	_box_layered("Mezzanine rear floor", Vector3(13.52, 0.18, 4.00), Vector3(0.0, MEZZANINE_FLOOR_Y - 0.09, -4.76), WOOD_OAK, 0.72, true, LAYER_WALL)
+	_box_layered("Mezzanine stair arrival floor", Vector3(9.70, 0.18, 1.30), Vector3(-1.91, MEZZANINE_FLOOR_Y - 0.09, -2.11), WOOD_OAK, 0.72, true, LAYER_WALL)
+	_box_layered("Mezzanine west balcony floor", Vector3(4.56, 0.18, 5.06), Vector3(-4.48, MEZZANINE_FLOOR_Y - 0.09, 1.07), WOOD_OAK, 0.72, true, LAYER_WALL)
+
+	# Matte-black structural steel fascia trim around Mezzanine edge
+	_box_layered("Mezzanine steel fascia Z", Vector3(5.24, 0.22, 0.08), Vector3(0.32, MEZZANINE_FLOOR_Y - 0.10, -1.45), IRON_BLACK, 0.42, false, 0)
+	_box_layered("Mezzanine steel fascia X", Vector3(0.08, 0.22, 5.08), Vector3(-2.20, MEZZANINE_FLOOR_Y - 0.10, 1.07), IRON_BLACK, 0.42, false, 0)
+	_box_layered("Mezzanine steel fascia S", Vector3(4.58, 0.22, 0.08), Vector3(-4.48, MEZZANINE_FLOOR_Y - 0.10, 3.60), IRON_BLACK, 0.42, false, 0)
+
+	# 2. Symmetric Solid L-Shape Staircase against East Side Wall (9 steps + Square Landing + 9 steps, ZERO hollow gaps!)
 	_build_stair_flight_z(
 		"Lower mezzanine stair flight",
-		STAIR_BOTTOM,
-		Vector3(STAIR_LANDING.x, STAIR_LANDING.y, -0.65),
-		1.28,
-		11
+		STAIR_LOWER_START,
+		STAIR_LOWER_END,
+		1.30,
+		9
 	)
-	_box("Half-height stair landing", Vector3(1.42, 0.14, 1.4), Vector3(4.25, STAIR_LANDING.y - 0.07, -1.5), WOOD_LIGHT, 0.68, true)
+	# Solid Closed Square Landing (Bordes) 1.30m x 1.30m at Y = 1.60m (solid plinth down to Y=0 so zero hollow space!)
+	_box_layered("Half-height stair landing", Vector3(1.30, STAIR_LANDING_Y, 1.30), Vector3(6.11, STAIR_LANDING_Y * 0.5, -2.11), WOOD_OAK, 0.68, false, 0)
+	_box_layered("Stair landing walkable slab", Vector3(1.32, 0.18, 1.32), Vector3(6.11, STAIR_LANDING_Y - 0.09, -2.11), WOOD_LIGHT, 0.64, true, LAYER_WALL)
 	_build_stair_flight_x(
 		"Upper mezzanine stair flight",
-		STAIR_LANDING,
-		STAIR_TOP,
-		1.28,
-		11
+		STAIR_UPPER_START,
+		STAIR_UPPER_END,
+		1.30,
+		9
 	)
+	# Landing corner matte-black iron railing + oak handrail (North edge only; West edge opens onto Upper Flight!)
+	_box_layered("Landing corner post SW", Vector3(0.06, 1.06, 0.06), Vector3(5.43, STAIR_LANDING_Y + 0.53, -1.43), IRON_BLACK, 0.38, false, 0)
+	_box_layered("Landing corner post NW", Vector3(0.06, 1.06, 0.06), Vector3(5.43, STAIR_LANDING_Y + 0.53, -2.79), IRON_BLACK, 0.38, false, 0)
+	_box_layered("Landing side handrail N", Vector3(1.34, 0.08, 0.08), Vector3(6.11, STAIR_LANDING_Y + 1.04, -2.79), WOOD_OAK, 0.55, true, LAYER_WALL)
 
-	_box("Second floor rear wall", Vector3(14, 2.8, 0.22), Vector3(0, 4.6, -6.95), WALL, 0.9, true)
-	_box("Second floor left wall", Vector3(0.22, 2.8, 14), Vector3(-6.95, 4.6, 0), WALL, 0.9, true)
-	_box("Second floor right wall", Vector3(0.22, 2.8, 14), Vector3(6.95, 4.6, 0), WALL, 0.9, true)
-	_box("Upper timber beam rear", Vector3(14, 0.22, 0.24), Vector3(0, 5.86, -6.75), WOOD, 0.72)
-	_box("Upper timber beam front", Vector3(14, 0.22, 0.24), Vector3(0, 5.86, 1.3), WOOD, 0.72)
-	for index in range(5):
-		var x := -5.6 + index * 2.8
-		_box("Upper roof rafter", Vector3(0.16, 0.18, 8.1), Vector3(x, 5.82, -2.7), WOOD_LIGHT, 0.7)
-	for index in range(8):
-		var z := -6.1 + index * 1.05
-		_box("Upper ceiling timber slat", Vector3(13.6, 0.12, 0.16), Vector3(0, 5.7, z), WOOD, 0.7)
-	_build_rattan_feature()
-
-	for index in range(4):
-		var x := -4.8 + index * 3.0
-		_box("Upper lounge banquette", Vector3(1.9, 0.62, 0.78), Vector3(x, MEZZANINE_FLOOR_Y + 0.37, -5.35), FOREST, 0.82, true)
-		_box("Upper lounge back", Vector3(1.9, 0.82, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.78, -5.68), WOOD, 0.78, true)
-		_add_table("Upper lounge table", Vector3(x, MEZZANINE_FLOOR_Y - 0.02, -3.9))
-		_box(
-			"Upper coworking laptop base %d" % index,
-			Vector3(0.46, 0.035, 0.32),
-			Vector3(x - 0.16, MEZZANINE_FLOOR_Y + 0.855, -3.91),
-			STEEL,
-			0.42
-		)
-		_box(
-			"Upper coworking laptop screen %d" % index,
-			Vector3(0.44, 0.3, 0.035),
-			Vector3(x - 0.16, MEZZANINE_FLOOR_Y + 1.01, -4.04),
-			Color(0.08, 0.14, 0.13),
-			0.28
-		)
-		_cylinder(
-			"Upper lounge coffee cup %d" % index,
-			0.075,
-			0.12,
-			Vector3(x + 0.38, MEZZANINE_FLOOR_Y + 0.9, -3.88),
-			Color(0.88, 0.83, 0.72),
-			0.3
-		)
-		_add_chair(
-			"Modern mezzanine chair %d" % index,
-			Vector3(x, MEZZANINE_FLOOR_Y, -3.1),
-			PI
-		)
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -4.65), 0.0, Vector3(1.75, 0, 0))
-		_register_seat(Vector3(x, MEZZANINE_FLOOR_Y, -3.1), PI, Vector3(1.75, 0, 0))
-
+	# 3. Transparent Glass Balcony Railing with Matte Black Iron Frame & Wooden Handrail
 	for rail in [
-		["left", Vector3(0.06, 0.76, 4.6), Vector3(-1.9, 4.62, 1.2), Vector3(0.1, 0.1, 4.6)],
-		["right", Vector3(0.06, 0.76, 4.6), Vector3(6.45, 4.62, 1.2), Vector3(0.1, 0.1, 4.6)],
-		["front", Vector3(4.1, 0.76, 0.06), Vector3(0.35, MEZZANINE_FLOOR_Y + 0.43, 3.45), Vector3(4.1, 0.1, 0.1)],
-		["front right", Vector3(1.4, 0.76, 0.06), Vector3(5.55, MEZZANINE_FLOOR_Y + 0.43, 3.45), Vector3(1.4, 0.1, 0.1)],
+		["center atrium", Vector3(5.10, 0.92, 0.05), Vector3(0.36, MEZZANINE_FLOOR_Y + 0.48, -1.46), Vector3(5.14, 0.08, 0.10)],
+		["west atrium", Vector3(0.05, 0.92, 5.06), Vector3(-2.20, MEZZANINE_FLOOR_Y + 0.48, 1.07), Vector3(0.10, 0.08, 5.10)],
+		["south balcony", Vector3(4.56, 0.92, 0.05), Vector3(-4.48, MEZZANINE_FLOOR_Y + 0.48, 3.60), Vector3(4.60, 0.08, 0.10)],
 	]:
-		var rail_name: String = rail[0]
-		var glass_dimensions: Vector3 = rail[1]
-		var rail_position: Vector3 = rail[2]
-		var top_dimensions: Vector3 = rail[3]
-		_glass_panel("Atrium glass balustrade %s" % rail_name, glass_dimensions, rail_position)
-		_box(
-			"Atrium dark metal handrail %s" % rail_name,
-			top_dimensions,
-			rail_position + Vector3(0, 0.43, 0),
-			Color(0.08, 0.1, 0.095),
-			0.38,
-			true
-		)
+		var rname: String = rail[0]
+		var gdims: Vector3 = rail[1]
+		var rpos: Vector3 = rail[2]
+		var top_dims: Vector3 = rail[3]
+		_glass_panel("Atrium glass balustrade %s" % rname, gdims, rpos)
+		_box_layered("Atrium black rail bottom %s" % rname, top_dims * Vector3(1.0, 0.7, 1.0), rpos - Vector3(0, 0.44, 0), IRON_BLACK, 0.38, false, 0)
+		_box_layered("Atrium wood handrail %s" % rname, top_dims, rpos + Vector3(0, 0.48, 0), WOOD_OAK, 0.52, true, LAYER_WALL)
 
-	_box("Upper floor planter", Vector3(0.6, 0.46, 0.6), Vector3(-5.8, 4.38, -1.1), Color(0.45, 0.25, 0.16), 0.88)
-	for index in range(5):
-		_sphere(
-			"Mezzanine planter leaf",
-			Vector3(0.18, 0.5, 0.16),
-			Vector3(-5.8 + sin(index * TAU / 5.0) * 0.24, 4.82, -1.1 + cos(index * TAU / 5.0) * 0.24),
-			FOREST,
-			0.92
-		)
-	_disable_shadows_since(first_new_child)
+	# 4. Mezzanine Coworking Furniture: 4 Emerald Green Booth Sofas at Exposed Brick Wall + 2 Balcony-Edge 2-Seat Tables
+	for index in range(4):
+		var x := -5.0 + index * 2.95
+		_box_layered("Upper lounge banquette %d" % index, Vector3(1.85, 0.48, 0.74), Vector3(x, MEZZANINE_FLOOR_Y + 0.24, -5.85), EMERALD, 0.78, true, LAYER_FURNITURE)
+		_box_layered("Upper lounge back %d" % index, Vector3(1.85, 0.68, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.68, -6.16), EMERALD, 0.78, true, LAYER_FURNITURE)
+		_box_layered("Upper lounge table %d" % index, Vector3(1.24, 0.09, 0.72), Vector3(x, MEZZANINE_FLOOR_Y + 0.76, -4.85), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
+		_cylinder("Upper table pedestal %d" % index, 0.07, 0.72, Vector3(x, MEZZANINE_FLOOR_Y + 0.37, -4.85), IRON_BLACK, 0.46, true)
+		_box_layered("Upper coworking laptop base %d" % index, Vector3(0.42, 0.03, 0.28), Vector3(x - 0.15, MEZZANINE_FLOOR_Y + 0.82, -4.86), STEEL, 0.35, false, 0)
+		_box_layered("Upper coworking laptop screen %d" % index, Vector3(0.40, 0.26, 0.03), Vector3(x - 0.15, MEZZANINE_FLOOR_Y + 0.96, -4.98), IRON_BLACK, 0.24, false, 0)
+		_cylinder("Upper lounge coffee cup %d" % index, 0.07, 0.11, Vector3(x + 0.35, MEZZANINE_FLOOR_Y + 0.86, -4.82), Color(0.92, 0.88, 0.80), 0.30)
 
+		_box_layered("Mezzanine dining chair seat %d" % index, Vector3(0.64, 0.09, 0.58), Vector3(x, MEZZANINE_FLOOR_Y + 0.44, -4.08), EMERALD, 0.74, true, LAYER_FURNITURE)
+		_box_layered("Mezzanine dining chair back %d" % index, Vector3(0.64, 0.48, 0.09), Vector3(x, MEZZANINE_FLOOR_Y + 0.76, -3.80), WOOD, 0.68, true, LAYER_FURNITURE)
+		for leg in range(4):
+			var leg_x := x + (-0.26 if leg % 2 == 0 else 0.26)
+			var leg_z := -4.30 if leg < 2 else -3.86
+			_box_layered("Mezzanine dining chair leg %d-%d" % [index, leg], Vector3(0.05, 0.42, 0.05), Vector3(leg_x, MEZZANINE_FLOOR_Y + 0.21, leg_z), IRON_BLACK, 0.42, false, 0)
 
-func _build_outdoor() -> void:
-	var first_new_child := get_child_count()
-	_box("Garden patio stone floor", Vector3(14, 0.18, 14), Vector3(0, -0.12, 12), Color(0.48, 0.48, 0.39), 0.94, true)
-	_box("East garden footpath", Vector3(2.4, 0.08, 22), Vector3(8.15, -0.03, 6), Color(0.62, 0.57, 0.47), 0.9, true)
-	_box("Garden road connector", Vector3(1.35, 0.08, 2.4), Vector3(10.03, -0.03, 5), Color(0.62, 0.57, 0.47), 0.9, true)
-	_box("East-side public road", Vector3(5.8, 0.12, 64), Vector3(13.0, -0.04, 2.0), Color(0.18, 0.2, 0.19), 0.96, true)
-	for index in range(25):
-		_box("Road center marker %d" % index, Vector3(0.12, 0.025, 1.1), Vector3(13.2, 0.035, -27.0 + index * 2.55), Color(0.88, 0.78, 0.53), 0.84)
-	_box("Garden road curb", Vector3(0.18, 0.2, 64), Vector3(10.55, 0.02, 2.0), Color(0.69, 0.64, 0.53), 0.86)
-	for index in range(24):
-		_box(
-			"East facade timber screen %d" % index,
-			Vector3(0.14, 3.35, 0.12),
-			Vector3(7.14, 2.0, -6.1 + index * 0.44),
-			WOOD_LIGHT if index % 3 == 0 else WOOD,
-			0.82
-		)
-	for index in range(8):
-		var z := 5.4 + index * 1.35
-		_box("Garden entry path paver", Vector3(2.2, 0.035, 0.95), Vector3(0, 0.005, z), Color(0.7, 0.65, 0.54), 0.9)
+		var booth_bodies: Array = []
+		for bname in [
+			"Upper lounge banquette %d collision" % index,
+			"Upper lounge back %d collision" % index,
+			"Upper lounge table %d collision" % index,
+		]:
+			var col := get_node_or_null(bname) as StaticBody3D
+			if is_instance_valid(col):
+				booth_bodies.append(col)
+		var chair_bodies: Array = []
+		for cname in [
+			"Mezzanine dining chair seat %d collision" % index,
+			"Mezzanine dining chair back %d collision" % index,
+			"Upper lounge table %d collision" % index,
+		]:
+			var col := get_node_or_null(cname) as StaticBody3D
+			if is_instance_valid(col):
+				chair_bodies.append(col)
 
-	for table_index in range(4):
-		var x := -4.3 + table_index * (8.6 / 3.0)
-		var z := 10.2 if table_index % 2 == 0 else 14.5
-		_add_table("Garden dine-in table", Vector3(x, 0, z))
-		_cylinder("Garden coffee cup", 0.11, 0.16, Vector3(x + 0.3, 1.06, z), Color(0.84, 0.8, 0.7), 0.32)
-		_cylinder("Patio umbrella pole", 0.045, 1.8, Vector3(x, 1.92, z), STEEL, 0.46)
-		var umbrella_mesh := CylinderMesh.new()
-		umbrella_mesh.top_radius = 0.08
-		umbrella_mesh.bottom_radius = 1.0
-		umbrella_mesh.height = 0.34
-		var umbrella := MeshInstance3D.new()
-		umbrella.name = "Forest green patio umbrella %d" % table_index
-		umbrella.mesh = umbrella_mesh
-		umbrella.position = Vector3(x, 2.82, z)
-		umbrella.material_override = _material(FOREST, 0.76)
-		add_child(umbrella)
+		_register_seat_marker(Vector3(x, MEZZANINE_FLOOR_Y, -5.65), 0.0, Vector3(1.18, 0.0, 0.25), Vector3(0.0, 0.06, 0.08), booth_bodies, "mezzanine")
+		_register_seat_marker(Vector3(x, MEZZANINE_FLOOR_Y, -4.08), PI, Vector3(0.0, 0.0, 0.76), Vector3(0.0, 0.06, 0.08), chair_bodies, "mezzanine")
+
+	# 2 Balcony-Edge Wooden 2-Seat Coworking Tables along West Glass Balcony (overlooking Floor 1!)
+	for b_idx in range(2):
+		var bz := -0.1 + b_idx * 2.15
+		var bx := -3.05
+		_box_layered("Balcony edge table %d" % b_idx, Vector3(0.92, 0.09, 0.78), Vector3(bx, MEZZANINE_FLOOR_Y + 0.76, bz), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
+		_cylinder("Balcony edge pedestal %d" % b_idx, 0.065, 0.72, Vector3(bx, MEZZANINE_FLOOR_Y + 0.37, bz), IRON_BLACK, 0.45, false)
+		_box_layered("Balcony laptop %d" % b_idx, Vector3(0.36, 0.03, 0.26), Vector3(bx + 0.05, MEZZANINE_FLOOR_Y + 0.82, bz), STEEL, 0.35, false, 0)
+		var btbl_col := get_node_or_null("Balcony edge table %d collision" % b_idx) as StaticBody3D
 		for side in [-1.0, 1.0]:
-			var chair_z: float = z + float(side) * 0.78
-			_add_chair("Modern garden cafe chair", Vector3(x, 0, chair_z), PI if side > 0 else 0.0)
-			_register_seat(Vector3(x, 0, chair_z), PI if side > 0 else 0.0, Vector3(0, 0, side * 0.82))
+			var cz: float = bz + side * 0.68
+			var cyaw := 0.0 if side < 0 else PI
+			_box_layered("Balcony chair seat %d_%s" % [b_idx, "N" if side < 0 else "S"], Vector3(0.56, 0.08, 0.54), Vector3(bx, MEZZANINE_FLOOR_Y + 0.44, cz), WOOD_OAK, 0.62, true, LAYER_FURNITURE)
+			_box_layered("Balcony chair back %d_%s" % [b_idx, "N" if side < 0 else "S"], Vector3(0.56, 0.44, 0.08), Vector3(bx, MEZZANINE_FLOOR_Y + 0.74, cz + side * 0.24), WOOD, 0.66, true, LAYER_FURNITURE)
+			var cb: Array = []
+			for cn in [
+				"Balcony chair seat %d_%s collision" % [b_idx, "N" if side < 0 else "S"],
+				"Balcony chair back %d_%s collision" % [b_idx, "N" if side < 0 else "S"],
+			]:
+				var cnode := get_node_or_null(cn) as StaticBody3D
+				if is_instance_valid(cnode):
+					cb.append(cnode)
+			if is_instance_valid(btbl_col):
+				cb.append(btbl_col)
+			_register_seat_marker(Vector3(bx, MEZZANINE_FLOOR_Y, cz), cyaw, Vector3(-0.82, 0.0, 0.0), Vector3(0.0, 0.06, 0.08), cb, "mezzanine")
 
-	for side in [-1.0, 1.0]:
-		for index in range(4):
-			var z := 7.4 + index * 3.2
-			_box("Garden raised planter", Vector3(1.05, 0.58, 1.05), Vector3(side * 6.05, 0.29, z), WOOD, 0.82)
-			_cylinder("Garden tree trunk", 0.12, 1.5, Vector3(side * 6.05, 1.32, z), WOOD_LIGHT, 0.9, true)
-			_sphere("Garden canopy", Vector3(0.9, 0.85, 0.9), Vector3(side * 6.05, 2.1, z), FOREST, 0.94)
-
-	_box("Patio pergola post left", Vector3(0.16, 3.1, 0.16), Vector3(-5.0, 1.55, 13.0), WOOD, 0.68, true)
-	_box("Patio pergola post right", Vector3(0.16, 3.1, 0.16), Vector3(5.0, 1.55, 13.0), WOOD, 0.68, true)
-	_box("Patio pergola crossbeam", Vector3(10.1, 0.18, 0.2), Vector3(0, 3.05, 13.0), WOOD_LIGHT, 0.65)
-	_box("Pergola weatherproof roof panel", Vector3(4.8, 0.16, 4.2), Vector3(-2.55, 3.12, 13.0), WOOD_LIGHT, 0.72)
-	_box("Pergola roof fascia", Vector3(4.95, 0.18, 0.18), Vector3(-2.55, 3.0, 10.82), WOOD, 0.68)
-	for index in range(7):
-		_box(
-			"Patio pergola slat",
-			Vector3(0.16, 0.12, 4.2),
-			Vector3(-4.3 + index * 1.43, 3.08, 13.0),
-			WOOD,
-			0.68
-		)
-	for index in range(9):
-		_cylinder(
-			"Warm pergola festoon bulb %d" % index,
-			0.075,
-			0.13,
-			Vector3(-4.0 + index, 2.77 + (0.13 if index % 2 == 0 else 0.0), 13.0),
-			Color(1.0, 0.74, 0.38),
-			0.25
-		)
-	_build_park_bench("Garden reading bench", Vector3(-3.3, 0, 23.5), 0.0)
-	_register_seat(Vector3(-3.3, 0, 23.5), 0.0, Vector3(0, 0, 0.85))
-	_box("Garden water feature basin", Vector3(1.7, 0.34, 1.7), Vector3(0, 0.17, 17.6), Color(0.31, 0.38, 0.34), 0.3)
-	_cylinder("Garden water feature", 0.38, 0.32, Vector3(0, 0.51, 17.6), Color(0.31, 0.53, 0.57), 0.12)
 	_disable_shadows_since(first_new_child)
-
-
-func _build_coffee_academy() -> void:
-	var first_new_child := get_child_count()
-	var center_x := -19.0
-	_box("Academy oak and stone floor", Vector3(20, 0.18, 18), Vector3(center_x, -0.12, 0), TILE, 0.78, true)
-	_box("Academy west wall", Vector3(0.22, 4.2, 18), Vector3(-29, 2.1, 0), WALL, 0.9, true)
-	_box("Academy north wall", Vector3(20, 4.2, 0.22), Vector3(center_x, 2.1, -9), WALL, 0.9, true)
-	_box("Academy south wall", Vector3(20, 4.2, 0.22), Vector3(center_x, 2.1, 9), WALL, 0.9, true)
-	_box("Academy shared wall rear pier", Vector3(0.22, 4.2, 7.3), Vector3(-9, 2.1, -5.35), WALL, 0.9, true)
-	_box("Academy shared wall front pier", Vector3(0.22, 4.2, 7.3), Vector3(-9, 2.1, 5.35), WALL, 0.9, true)
-	_box("Academy entrance lintel", Vector3(0.22, 1.4, 3.4), Vector3(-9, 3.5, 0), WALL, 0.9, true)
-	_box("Academy low roof", Vector3(20, 0.18, 18), Vector3(center_x, 4.2, 0), Color(0.2, 0.23, 0.2), 0.82, true)
-
-	for frame_z in [-1.76, 1.76]:
-		_box("Academy glass doorway frame", Vector3(0.12, 2.8, 0.12), Vector3(-9.0, 1.4, frame_z), STEEL, 0.38, true)
-		_box("Academy open sliding glass door", Vector3(0.045, 2.65, 0.84), Vector3(-9.13, 1.33, frame_z + signf(frame_z) * 0.48), Color(0.36, 0.65, 0.7, 0.22), 0.12)
-	_box("Academy door top track", Vector3(0.12, 0.09, 3.55), Vector3(-9.0, 2.86, 0), STEEL, 0.38)
-	_box("Hall to academy connector floor", Vector3(2.2, 0.12, 3.4), Vector3(-7.95, -0.1, 0), TILE, 0.78, true)
-	_box("Hall to academy covered connector", Vector3(2.15, 0.08, 3.4), Vector3(-7.96, 2.82, 0), WOOD_LIGHT, 0.58)
-
-	_box("Coffee Academy training island", Vector3(8.4, 0.18, 1.35), Vector3(-20.0, 1.0, -5.1), Color(0.18, 0.2, 0.19), 0.3, true)
-	_box("Academy training island oak base", Vector3(8.0, 0.88, 1.15), Vector3(-20.0, 0.48, -5.1), WOOD, 0.68, true)
-	for index in range(3):
-		var machine_x := -23.0 + index * 3.0
-		_box("Academy commercial espresso machine", Vector3(1.5, 1.05, 0.82), Vector3(machine_x, 1.62, -5.15), STEEL, 0.24)
-		_box("Academy espresso screen", Vector3(0.42, 0.28, 0.04), Vector3(machine_x, 1.72, -4.72), Color(0.06, 0.18, 0.15), 0.22)
-		_cylinder("Academy grinder hopper", 0.17, 0.3, Vector3(machine_x - 0.78, 1.86, -5.1), Color(0.55, 0.45, 0.3), 0.2)
-		_cylinder("Academy cupping bowl", 0.13, 0.1, Vector3(machine_x + 0.55, 1.15, -4.75), Color(0.86, 0.83, 0.75), 0.32)
-	_box("Academy flavor wheel backing", Vector3(0.08, 2.0, 3.4), Vector3(-28.72, 2.5, -0.1), WOOD, 0.7)
-	var flavor_wheel := _box("Academy coffee flavor wheel", Vector3(0.035, 1.72, 2.8), Vector3(-28.66, 2.5, -0.1), Color(0.43, 0.57, 0.36), 0.72)
-	var wheel_text := Label3D.new()
-	wheel_text.name = "Academy coffee flavor guide"
-	wheel_text.position = flavor_wheel.position + Vector3(0.035, 0, 0)
-	wheel_text.rotation.y = PI / 2.0
-	wheel_text.text = "COFFEE FLAVOR WHEEL\nFRUITY • FLORAL • COCOA\nRATIO 1:2  •  TASTE  •  REFINE"
-	wheel_text.font_size = 30
-	wheel_text.pixel_size = 0.006
-	wheel_text.modulate = Color(0.96, 0.91, 0.78)
-	wheel_text.outline_size = 5
-	wheel_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	wheel_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	add_child(wheel_text)
-
-	_box("Self-service bar oak front", Vector3(4.4, 0.95, 1.4), Vector3(-12.2, 0.48, 4.7), WOOD, 0.68, true)
-	_box("Self-service bar stone top", Vector3(4.55, 0.16, 1.5), Vector3(-12.2, 1.02, 4.7), Color(0.23, 0.26, 0.24), 0.3, true)
-	_box("Self-service bean-to-cup machine", Vector3(1.05, 1.2, 0.72), Vector3(-13.1, 1.7, 4.68), STEEL, 0.25)
-	_box("Self-service digital brew guide", Vector3(0.74, 0.55, 0.055), Vector3(-13.1, 2.15, 4.29), Color(0.05, 0.18, 0.14), 0.2)
-	_box("Self-service milk steamer", Vector3(0.58, 0.82, 0.58), Vector3(-12.0, 1.52, 4.65), STEEL, 0.25)
-	for index in range(3):
-		var bottle_x := -11.25 + index * 0.38
-		_box("Self-service syrup bottle", Vector3(0.22, 0.42, 0.22), Vector3(bottle_x, 1.33, 4.68), [Color(0.42, 0.22, 0.1), Color(0.62, 0.38, 0.14), Color(0.31, 0.23, 0.16)][index], 0.32)
-	_box("Self-service coffee process sign", Vector3(0.08, 1.25, 4.3), Vector3(-9.85, 2.25, 0.0), WOOD, 0.68)
-	var process_sign := Label3D.new()
-	process_sign.name = "Self-service five-step sign"
-	process_sign.position = Vector3(-9.78, 2.25, 0.0)
-	process_sign.rotation.y = PI / 2.0
-	process_sign.text = "SELF-SERVICE BAR\n1 GILING  2 EKSTRAKSI\n3 SUSU  4 PANAS  5 LATTE ART"
-	process_sign.font_size = 26
-	process_sign.pixel_size = 0.006
-	process_sign.modulate = Color(0.97, 0.92, 0.8)
-	process_sign.outline_size = 4
-	process_sign.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	process_sign.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	add_child(process_sign)
-
-	for index in range(3):
-		var x := -24.0 + index * 4.0
-		_add_table("Academy collaborative oak table", Vector3(x, 0, 1.6))
-		_add_chair("Academy training chair", Vector3(x, 0, 2.65), PI)
-		_register_seat(Vector3(x, 0, 2.65), PI, Vector3(0, 0, -0.82))
-	_add_table("Self-service lounge table", Vector3(-13.3, 0, 0.0))
-	for side in [-1.0, 1.0]:
-		var chair_position := Vector3(-13.3, 0, side * 0.92)
-		_add_chair("Self-service lounge chair", chair_position, PI if side < 0 else 0.0)
-		_register_seat(chair_position, PI if side < 0 else 0.0, Vector3(0, 0, -side * 0.82))
-
-	for index in range(3):
-		var pendant_x := -24.0 + index * 4.0
-		_box("Academy pendant drop", Vector3(0.025, 0.75, 0.025), Vector3(pendant_x, 3.52, 1.6), BRASS, 0.4)
-		_sphere("Academy warm pendant shade", Vector3(0.36, 0.16, 0.36), Vector3(pendant_x, 3.1, 1.6), BRASS, 0.36)
-	_disable_shadows_since(first_new_child)
-
-
-func _build_garden_and_site() -> void:
-	_box("North side landscaped garden lawn", Vector3(16, 0.12, 12), Vector3(0, -0.12, 25), Color(0.18, 0.36, 0.2), 0.96, true)
-	for index in range(13):
-		var progress := float(index) / 12.0
-		var path_x := -4.5 + 2.3 * sin(progress * PI)
-		var path_z := 19.0 + progress * 12.0
-		_box("Curving garden stepping stone %02d" % index, Vector3(1.35, 0.06, 0.9), Vector3(path_x, 0.0, path_z), TILE, 0.88)
-	_build_park_bench("North garden park bench", Vector3(3.2, 0, 25.0), PI)
-	_register_seat(Vector3(3.2, 0, 25.0), PI, Vector3(0, 0, 0.82))
-	for index in range(5):
-		var z := 20.0 + index * 2.7
-		_box("North garden planter", Vector3(0.8, 0.48, 0.8), Vector3(6.7, 0.24, z), WOOD, 0.82)
-		_cylinder("North garden tree trunk", 0.11, 1.5, Vector3(6.7, 1.2, z), WOOD_LIGHT, 0.9)
-		_sphere("North garden tree canopy", Vector3(1.05, 0.94, 1.05), Vector3(6.7, 2.05, z), FOREST, 0.94)
-	for index in range(4):
-		var bollard_z := 21.0 + index * 3.0
-		_cylinder("Garden path bollard", 0.1, 0.75, Vector3(-6.2, 0.37, bollard_z), STEEL, 0.5)
-		_sphere("Garden path warm lamp", Vector3(0.16, 0.14, 0.16), Vector3(-6.2, 0.8, bollard_z), Color(1.0, 0.79, 0.46), 0.3)
-
-
-func _build_park_bench(label: String, position: Vector3, facing_yaw: float) -> void:
-	var bench := Node3D.new()
-	bench.name = label
-	bench.position = position
-	bench.rotation.y = facing_yaw
-	add_child(bench)
-	_box("Garden bench wood seat", Vector3(1.7, 0.14, 0.52), position + Vector3(0, 0.52, 0), WOOD_LIGHT, 0.68, true)
-	_box("Garden bench wood back", Vector3(1.7, 0.62, 0.13), position + Vector3(0, 0.89, -0.2).rotated(Vector3.UP, facing_yaw), WOOD, 0.72)
-	for x in [-0.66, 0.66]:
-		_box("Garden bench steel side support", Vector3(0.1, 0.62, 0.56), position + Vector3(x, 0.31, 0).rotated(Vector3.UP, facing_yaw), STEEL, 0.48)
-
-
-func _build_main_gate_and_parking() -> void:
-	_box("Rear parking lot asphalt", Vector3(14, 0.12, 14), Vector3(-8.0, -0.12, -18.0), Color(0.25, 0.28, 0.27), 0.94, true)
-	_box("Parking driveway from gate", Vector3(12.6, 0.1, 2.5), Vector3(4.4, -0.02, -19.7), Color(0.24, 0.27, 0.26), 0.95, true)
-	_box("Parking to road asphalt apron", Vector3(2.0, 0.12, 4.0), Vector3(10.4, -0.03, -19.7), Color(0.24, 0.27, 0.26), 0.95, true)
-	_box("Parking pedestrian walk to cafe", Vector3(1.7, 0.1, 4.6), Vector3(-0.5, -0.015, -8.95), TILE, 0.9, true)
-	for slot in range(5):
-		var slot_x := -13.1 + slot * 2.45
-		_box("Parking stall left marker", Vector3(0.055, 0.025, 4.2), Vector3(slot_x, 0.0, -17.9), Color(0.92, 0.91, 0.83), 0.88)
-		_box("Parking stall right marker", Vector3(0.055, 0.025, 4.2), Vector3(slot_x + 2.25, 0.0, -17.9), Color(0.92, 0.91, 0.83), 0.88)
-		_box("Parking wheel stop", Vector3(1.5, 0.16, 0.22), Vector3(slot_x + 1.12, 0.06, -20.0), Color(0.62, 0.64, 0.6), 0.85)
-		if slot % 2 == 0:
-			_build_parked_car(Vector3(slot_x + 1.1, 0.02, -17.5), [Color(0.18, 0.32, 0.46), Color(0.59, 0.23, 0.16), Color(0.72, 0.68, 0.54)][slot / 2])
-	_box("Main gate left concrete pier", Vector3(0.8, 3.4, 0.9), Vector3(10.0, 1.7, -22.5), Color(0.16, 0.2, 0.18), 0.68, true)
-	_box("Main gate right concrete pier", Vector3(0.8, 3.4, 0.9), Vector3(16.0, 1.7, -22.5), Color(0.16, 0.2, 0.18), 0.68, true)
-	_box("Main gate timber slat screen left", Vector3(0.12, 2.6, 4.1), Vector3(9.4, 1.35, -22.5), WOOD_LIGHT, 0.72)
-	_box("Main gate timber slat screen right", Vector3(0.12, 2.6, 4.1), Vector3(16.6, 1.35, -22.5), WOOD_LIGHT, 0.72)
-	_box("Coffee shop illuminated gate monument", Vector3(0.42, 3.1, 1.0), Vector3(9.55, 1.55, -22.5), FOREST, 0.42)
-	var gate_label := Label3D.new()
-	gate_label.name = "Main gate sign lettering"
-	gate_label.position = Vector3(9.3, 1.6, -22.5)
-	gate_label.rotation.y = PI / 2.0
-	gate_label.text = "A\nGERBANG UTAMA\nBEAN & BLOOM"
-	gate_label.font_size = 32
-	gate_label.pixel_size = 0.008
-	gate_label.modulate = Color(0.95, 0.91, 0.8)
-	gate_label.outline_size = 7
-	gate_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gate_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	add_child(gate_label)
-	_box("Automated gate barrier arm", Vector3(0.16, 0.14, 6.1), Vector3(13.0, 1.05, -20.0), Color(0.88, 0.82, 0.65), 0.48)
-	_box("Parking pedestrian canopy", Vector3(2.4, 0.16, 10.0), Vector3(-0.15, 2.75, -15.0), WOOD_LIGHT, 0.72)
-	for lamp_index in range(4):
-		_cylinder("Parking warm bollard", 0.12, 1.05, Vector3(-14.6, 0.52, -23.0 + lamp_index * 3.0), STEEL, 0.45)
-
-
-func _build_parked_car(position: Vector3, color: Color) -> void:
-	var car := Node3D.new()
-	car.name = "Customer parked car"
-	car.position = position
-	add_child(car)
-	_box("Parked car painted body", Vector3(1.75, 0.66, 3.5), position + Vector3(0, 0.62, 0), color, 0.18)
-	_box("Parked car passenger cabin", Vector3(1.38, 0.67, 1.75), position + Vector3(0, 1.23, -0.05), Color(0.11, 0.18, 0.18, 0.8), 0.14)
-	for x in [-0.89, 0.89]:
-		for z in [-1.1, 1.1]:
-			var wheel := _cylinder("Parked car tire", 0.33, 0.18, position + Vector3(x, 0.36, z), Color(0.035, 0.04, 0.04), 0.92)
-			wheel.rotation.z = PI / 2.0
-
-
-func _build_road_traffic() -> void:
-	for index in range(4):
-		var traffic_car := Node3D.new()
-		traffic_car.name = "Road traffic car %d" % index
-		add_child(traffic_car)
-		var car_color: Color = [
-			Color(0.2, 0.34, 0.48),
-			Color(0.66, 0.23, 0.14),
-			Color(0.74, 0.69, 0.55),
-			Color(0.16, 0.2, 0.19),
-		][index]
-		_box_relative(traffic_car, "Road car body", Vector3(1.55, 0.62, 3.0), Vector3(0, 0.6, 0), car_color, 0.16)
-		_box_relative(traffic_car, "Road car cabin", Vector3(1.18, 0.63, 1.45), Vector3(0, 1.18, -0.05), Color(0.12, 0.2, 0.19), 0.12)
-		for x in [-0.79, 0.79]:
-			for z in [-0.92, 0.92]:
-				var wheel := _cylinder_relative(traffic_car, "Road car tire", 0.28, 0.16, Vector3(x, 0.32, z), Color(0.035, 0.04, 0.04), 0.92)
-				wheel.rotation.z = PI / 2.0
-		_traffic_cars.append({
-			"node": traffic_car,
-			"lane_x": 12.0 if index % 2 == 0 else 14.35,
-			"direction": 1.0 if index % 2 == 0 else -1.0,
-			"z": -25.0 + index * 15.0,
-			"speed": 3.0 + float(index % 3) * 0.65,
-		})
-	for index in range(6):
-		var streetlight_z := -24.0 + index * 10.0
-		_box("Road streetlight pole", Vector3(0.14, 5.2, 0.14), Vector3(9.25, 2.6, streetlight_z), STEEL, 0.58)
-		_box("Road streetlight arm", Vector3(1.1, 0.12, 0.12), Vector3(9.78, 5.12, streetlight_z), STEEL, 0.5)
-		_sphere("Road streetlight lamp", Vector3(0.28, 0.12, 0.22), Vector3(10.3, 5.0, streetlight_z), Color(1.0, 0.78, 0.46), 0.32)
-	set_process(true)
-
-
-func _box_relative(
-	parent: Node3D,
-	label: String,
-	dimensions: Vector3,
-	position: Vector3,
-	color: Color,
-	roughness: float
-) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = dimensions
-	var instance := MeshInstance3D.new()
-	instance.name = label
-	instance.mesh = mesh
-	instance.material_override = _material(color, roughness)
-	instance.position = position
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(instance)
-	return instance
-
-
-func _cylinder_relative(
-	parent: Node3D,
-	label: String,
-	radius: float,
-	height: float,
-	position: Vector3,
-	color: Color,
-	roughness: float
-) -> MeshInstance3D:
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius
-	mesh.height = height
-	var instance := MeshInstance3D.new()
-	instance.name = label
-	instance.mesh = mesh
-	instance.position = position
-	instance.material_override = _material(color, roughness)
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(instance)
-	return instance
-
-
-func get_academy_interaction(position: Vector3) -> String:
-	var academy_distance := Vector2(position.x + 20.0, position.z + 0.8).length()
-	var self_service_distance := Vector2(position.x + 12.2, position.z - 4.7).length()
-	if minf(academy_distance, self_service_distance) > 3.2:
-		return ""
-	return "academy" if academy_distance <= self_service_distance else "self_service"
-
-
-func get_academy_step() -> int:
-	return _academy_step
-
-
-func advance_academy_step() -> String:
-	if _academy_step < 0:
-		_academy_step = 0
-	elif _academy_step < 4:
-		_academy_step += 1
-	if _academy_step >= 4:
-		return "Latte Art siap — racikan selesai!"
-	return [
-		"Giling biji pilihan hingga halus.",
-		"Ekstraksi espresso dengan rasio 1:2.",
-		"Tambahkan susu atau alternatif nabati.",
-		"Panaskan dan teksturkan susu.",
-		"Tuangkan latte art untuk penyajian.",
-	][_academy_step]
-
-
-func get_academy_step_label() -> String:
-	if _academy_step < 0:
-		return "5 langkah: Giling → Ekstraksi → Susu → Panas → Latte Art"
-	if _academy_step >= 4:
-		return "5/5 • Latte Art selesai"
-	var names := ["Giling", "Ekstraksi", "Susu", "Panas", "Latte Art"]
-	return "%d/5 • %s" % [_academy_step + 1, names[_academy_step]]
-
-
-func _process(delta: float) -> void:
-	for car in _traffic_cars:
-		var node := car["node"] as Node3D
-		var direction := float(car["direction"])
-		var road_z := float(car["z"]) + direction * float(car["speed"]) * delta
-		if road_z > 34.0:
-			road_z = -30.0
-		elif road_z < -30.0:
-			road_z = 34.0
-		car["z"] = road_z
-		node.position = Vector3(float(car["lane_x"]), 0.0, road_z)
-		node.rotation.y = 0.0 if direction > 0.0 else PI
 
 
 func _build_stair_flight_z(label: String, start: Vector3, finish: Vector3, width: float, steps: int) -> void:
@@ -644,21 +382,39 @@ func _build_stair_flight_z(label: String, start: Vector3, finish: Vector3, width
 	var length := Vector2(run, rise).length()
 	var angle := atan2(rise, run)
 	var center := (start + finish) * 0.5
-	var ramp := _box("%s support ramp" % label, Vector3(width, 0.16, length), center, WOOD_LIGHT, 0.7)
+	var ramp := _box_layered("%s support ramp" % label, Vector3(width, 0.18, length), center, WOOD, 0.70, false, 0)
 	ramp.rotation.x = angle * -direction
 	_add_ramp_surface_collision(label, start, finish, width, true)
 	var tread := run / float(steps)
 	var riser := rise / float(steps)
 	for index in range(steps):
-		var step_height := riser * float(index + 1)
-		var position := Vector3(
+		var step_top_y := start.y + riser * float(index + 1)
+		# Closed monolithic step block down to y = 0.0 so ZERO hollow middle or gaps between steps!
+		var block_pos := Vector3(
 			start.x,
-			start.y + step_height * 0.5,
+			step_top_y * 0.5,
 			start.z + direction * tread * (float(index) + 0.5)
 		)
-		var shade: Color = [WOOD_LIGHT, Color(0.43, 0.28, 0.16), Color(0.52, 0.35, 0.21)][index % 3]
-		_box("%s tread %02d" % [label, index + 1], Vector3(width, step_height, tread + 0.025), position, shade, 0.76)
-	_add_stair_rails(label, start, finish, width, true)
+		_box_layered(
+			"%s riser block %02d" % [label, index + 1],
+			Vector3(width - 0.02, step_top_y - 0.03, tread + 0.02),
+			block_pos - Vector3(0, 0.015, 0),
+			Color(0.20, 0.18, 0.16),
+			0.78,
+			false,
+			0
+		)
+		_box_layered(
+			"%s tread %02d" % [label, index + 1],
+			Vector3(width, 0.045, tread + 0.03),
+			Vector3(block_pos.x, step_top_y - 0.022, block_pos.z),
+			WOOD_OAK,
+			0.62,
+			false,
+			0
+		)
+	# Matte-black iron railing + wooden handrail on open West edge (side = -1.0)
+	_add_stair_rail_single_side(label, start, finish, width, true, -1.0)
 
 
 func _build_stair_flight_x(label: String, start: Vector3, finish: Vector3, width: float, steps: int) -> void:
@@ -668,21 +424,37 @@ func _build_stair_flight_x(label: String, start: Vector3, finish: Vector3, width
 	var length := Vector2(run, rise).length()
 	var angle := atan2(rise, run)
 	var center := (start + finish) * 0.5
-	var ramp := _box("%s support ramp" % label, Vector3(length, 0.16, width), center, WOOD_LIGHT, 0.7)
+	var ramp := _box_layered("%s support ramp" % label, Vector3(length, 0.22, width), center - Vector3(0, 0.10, 0), IRON_BLACK, 0.55, false, 0)
 	ramp.rotation.z = angle * direction
 	_add_ramp_surface_collision(label, start, finish, width, false)
 	var tread := run / float(steps)
 	var riser := rise / float(steps)
 	for index in range(steps):
-		var step_height := riser * float(index + 1)
-		var position := Vector3(
-			start.x + direction * tread * (float(index) + 0.5),
-			start.y + step_height * 0.5,
-			start.z
+		var step_top_y := start.y + riser * float(index + 1)
+		var base_y := start.y + riser * maxf(0.0, float(index) - 1.2)
+		var block_h := maxf(0.22, step_top_y - base_y)
+		var step_x := start.x + direction * tread * (float(index) + 0.5)
+		_box_layered(
+			"%s riser block %02d" % [label, index + 1],
+			Vector3(tread + 0.03, block_h, width - 0.02),
+			Vector3(step_x, step_top_y - block_h * 0.5, start.z),
+			Color(0.18, 0.17, 0.16),
+			0.76,
+			false,
+			0
 		)
-		var shade: Color = [WOOD_LIGHT, Color(0.43, 0.28, 0.16), Color(0.52, 0.35, 0.21)][index % 3]
-		_box("%s tread %02d" % [label, index + 1], Vector3(tread + 0.025, step_height, width), position, shade, 0.76)
-	_add_stair_rails(label, start, finish, width, false)
+		_box_layered(
+			"%s tread %02d" % [label, index + 1],
+			Vector3(tread + 0.035, 0.045, width),
+			Vector3(step_x, step_top_y - 0.022, start.z),
+			WOOD_OAK,
+			0.62,
+			false,
+			0
+		)
+	# Matte-black iron railing + wooden handrail on both open sides of upper flight
+	_add_stair_rail_single_side(label, start, finish, width, false, 1.0)
+	_add_stair_rail_single_side(label, start, finish, width, false, -1.0)
 
 
 func _add_ramp_surface_collision(
@@ -710,98 +482,155 @@ func _add_ramp_surface_collision(
 	collision.shape = shape
 	var body := StaticBody3D.new()
 	body.name = "%s support ramp collision" % label
+	body.collision_layer = LAYER_WALL
 	body.add_child(collision)
 	add_child(body)
 
 
-func _add_stair_rails(label: String, start: Vector3, finish: Vector3, width: float, along_z: bool) -> void:
-	for side in [-1.0, 1.0]:
-		var first_post := 0 if along_z else 1
-		for index in range(first_post, 7):
-			var progress := float(index) / 6.0
-			var post_position := start.lerp(finish, progress)
-			post_position.y += 0.58
-			if along_z:
-				post_position.x += side * (width * 0.5 + 0.12)
-			else:
-				post_position.z += side * (width * 0.5 + 0.12)
-			_box("%s brass baluster" % label, Vector3(0.055, 1.08, 0.055), post_position, BRASS, 0.42, true)
-		var rail_center := (start + finish) * 0.5
-		rail_center.y += 1.1
+func _add_stair_rail_single_side(label: String, start: Vector3, finish: Vector3, width: float, along_z: bool, side: float) -> void:
+	for index in range(7):
+		var progress := float(index) / 6.0
+		var post_pos := start.lerp(finish, progress)
+		post_pos.y += 0.52
 		if along_z:
-			rail_center.x += side * (width * 0.5 + 0.12)
-			var rail := _box("%s timber handrail" % label, Vector3(0.12, 0.12, start.distance_to(finish)), rail_center, WOOD, 0.58, true)
-			rail.rotation.x = atan2(finish.y - start.y, absf(finish.z - start.z)) * (1.0 if finish.z < start.z else -1.0)
+			post_pos.x += side * (width * 0.5 + 0.04)
 		else:
-			rail_center.z += side * (width * 0.5 + 0.12)
-			var rail := _box("%s timber handrail" % label, Vector3(start.distance_to(finish), 0.12, 0.12), rail_center, WOOD, 0.58, true)
-			rail.rotation.z = atan2(finish.y - start.y, finish.x - start.x)
+			post_pos.z += side * (width * 0.5 + 0.04)
+		_box_layered("%s black baluster" % label, Vector3(0.05, 1.04, 0.05), post_pos, IRON_BLACK, 0.38, false, 0)
+	var rail_center := (start + finish) * 0.5
+	rail_center.y += 1.04
+	if along_z:
+		rail_center.x += side * (width * 0.5 + 0.04)
+		var rail := _box_layered("%s wood handrail" % label, Vector3(0.09, 0.08, start.distance_to(finish) + 0.08), rail_center, WOOD_OAK, 0.52, true, LAYER_WALL)
+		rail.rotation.x = atan2(finish.y - start.y, absf(finish.z - start.z)) * (1.0 if finish.z < start.z else -1.0)
+		var col := get_node_or_null("%s wood handrail collision" % label) as Node3D
+		if is_instance_valid(col):
+			col.rotation = rail.rotation
+	else:
+		rail_center.z += side * (width * 0.5 + 0.04)
+		var rail := _box_layered("%s wood handrail %s" % [label, "S" if side > 0 else "N"], Vector3(start.distance_to(finish) + 0.08, 0.08, 0.09), rail_center, WOOD_OAK, 0.52, true, LAYER_WALL)
+		rail.rotation.z = atan2(finish.y - start.y, finish.x - start.x)
+		var col := get_node_or_null("%s wood handrail %s collision" % [label, "S" if side > 0 else "N"]) as Node3D
+		if is_instance_valid(col):
+			col.rotation = rail.rotation
 
 
-func _build_rattan_feature() -> void:
-	var rattan_material := _material(Color(0.58, 0.41, 0.25), 0.82)
+func _build_decor() -> void:
+	# 1. Three Crisp Emissive LED Digital Menu Boards on Unobstructed Backbar (Z = -6.72, Y = 2.62m)
+	for index in range(3):
+		var x := -3.35 + index * 2.02
+		_box_layered(
+			"Backbar digital menu frame %d" % index,
+			Vector3(1.94, 1.08, 0.08),
+			Vector3(x, 2.52, -6.72),
+			IRON_BLACK,
+			0.28,
+			false,
+			0
+		)
+		var display := _box_layered(
+			"Backbar digital menu display %d" % index,
+			Vector3(1.82, 0.96, 0.02),
+			Vector3(x, 2.52, -6.665),
+			Color(0.95, 0.95, 0.95),
+			0.18,
+			false,
+			0
+		)
+		var display_material := display.material_override as StandardMaterial3D
+		var tex_path := "res://assets/textures/menu_board_%d.png" % index
+		if ResourceLoader.exists(tex_path):
+			var menu_tex := load(tex_path) as Texture2D
+			display_material.albedo_texture = menu_tex
+			display_material.emission_enabled = true
+			display_material.emission_texture = menu_tex
+			display_material.emission_energy_multiplier = 0.85
+		else:
+			display_material.emission_enabled = true
+			display_material.emission = Color(0.14, 0.42, 0.25)
+			display_material.emission_energy_multiplier = 0.72
+
+	# 2. Backbar Floating Oak Shelves (Left & Right of Digital Menu Boards)
+	for shelf_x in [-5.35, 2.65]:
+		for shelf_level in range(2):
+			var shelf_y := 1.92 + shelf_level * 0.62
+			_box_layered(
+				"Backbar floating shelf %s %d" % [str(shelf_x), shelf_level],
+				Vector3(1.45, 0.08, 0.38),
+				Vector3(shelf_x, shelf_y, -6.56),
+				WOOD_OAK,
+				0.64,
+				false,
+				0
+			)
+			for item_index in range(3):
+				var item_x: float = shelf_x - 0.44 + item_index * 0.44
+				var item_color: Color = [Color(0.58, 0.38, 0.20), FOREST, Color(0.84, 0.80, 0.72)][item_index]
+				_box_layered(
+					"Backbar coffee jar",
+					Vector3(0.24, 0.34, 0.22),
+					Vector3(item_x, shelf_y + 0.21, -6.56),
+					item_color,
+					0.56,
+					false,
+					0
+				)
+
+	# 3. Warm Hanging Pendant Lights at Y = 3.0m (suspended from Y = 6.0m High Ceiling!)
 	for index in range(4):
-		var hoop := MeshInstance3D.new()
-		hoop.name = "Woven atrium pendant hoop %d" % index
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.025
-		torus.outer_radius = 0.72
-		torus.rings = 24
-		torus.ring_segments = 8
-		hoop.mesh = torus
-		hoop.material_override = rattan_material
-		hoop.position = Vector3(3.9, 4.9, -0.7)
-		hoop.scale = Vector3(1.8, 0.78, 1.0)
-		hoop.rotation_degrees = Vector3(index * 17.0, index * 43.0, index * 13.0)
-		add_child(hoop)
+		var lx := -4.2 + index * 2.8
+		var lz := 0.8 if index % 2 == 0 else -0.4
+		_box_layered("Pendant cord %d" % index, Vector3(0.025, 2.95, 0.025), Vector3(lx, 4.52, lz), IRON_BLACK, 0.48, false, 0)
+		var shade := _sphere("Pendant shade %d" % index, Vector3(0.44, 0.22, 0.44), Vector3(lx, 3.0, lz), BRASS, 0.28)
+		var smat := shade.material_override as StandardMaterial3D
+		smat.emission_enabled = true
+		smat.emission = Color(1.0, 0.76, 0.42)
+		smat.emission_energy_multiplier = 0.55
+		var light := OmniLight3D.new()
+		light.name = "Warm pendant light %d" % index
+		light.position = Vector3(lx, 2.86, lz)
+		light.light_color = Color(1.0, 0.78, 0.48)
+		light.light_energy = 0.92
+		light.omni_range = 7.5
+		light.shadow_enabled = false
+		add_child(light)
 
 
-func _register_seat(position: Vector3, facing_yaw: float, stand_offset: Vector3) -> void:
+func _register_seat_marker(
+	floor_position: Vector3,
+	facing_yaw: float,
+	stand_offset: Vector3,
+	visual_offset: Vector3 = Vector3(0.0, 0.06, 0.08),
+	chair_bodies: Array = [],
+	zone: String = "main_hall"
+) -> Marker3D:
+	var seat_index := _seat_spots.size()
+	var marker := Marker3D.new()
+	marker.name = "SeatMarker_%02d" % seat_index
+	var forward := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, facing_yaw)
+	marker.position = floor_position + Vector3(0.0, 0.48 + visual_offset.y, 0.0) + forward * visual_offset.z
+	marker.rotation.y = facing_yaw
+	marker.set_meta("seat_index", seat_index)
+	marker.set_meta("floor_position", floor_position)
+	marker.set_meta("visual_offset", visual_offset)
+	marker.set_meta("zone", zone)
+	marker.add_to_group("seat_markers")
+	add_child(marker)
+	_seat_markers.append(marker)
 	_seat_spots.append({
-		"position": position,
+		"position": floor_position,
 		"facing_yaw": facing_yaw,
-		"stand_position": position + stand_offset,
+		"stand_position": floor_position + stand_offset,
+		"visual_offset": visual_offset,
+		"marker": marker,
+		"chair_bodies": chair_bodies,
+		"zone": zone,
 		"occupant": 0,
 	})
+	return marker
 
 
-func _add_chair(label: String, position: Vector3, facing_yaw: float) -> void:
-	var chair: Node3D = CHAIR_SCENE.instantiate()
-	chair.name = label
-	chair.position = position
-	chair.rotation.y = facing_yaw
-	add_child(chair)
-	var body := StaticBody3D.new()
-	body.name = "%s collision" % label
-	body.position = position
-	body.rotation.y = facing_yaw
-	_add_box_collision(body, Vector3(0, 0.49, 0), Vector3(0.68, 0.13, 0.68))
-	_add_box_collision(body, Vector3(0, 0.87, -0.275), Vector3(0.66, 0.74, 0.095))
-	add_child(body)
-
-
-func _add_table(label: String, position: Vector3) -> void:
-	var table: Node3D = TABLE_SCENE.instantiate()
-	table.name = label
-	table.position = position
-	add_child(table)
-	var body := StaticBody3D.new()
-	body.name = "%s collision" % label
-	body.position = position
-	_add_box_collision(body, Vector3(0, 0.94, 0), Vector3(1.3, 0.12, 0.82))
-	add_child(body)
-
-
-func _add_box_collision(parent: Node3D, position: Vector3, dimensions: Vector3) -> void:
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = dimensions
-	collision.position = position
-	collision.shape = shape
-	parent.add_child(collision)
-
-
-func find_player_seat(position: Vector3, max_distance: float = 1.5) -> Dictionary:
+func find_player_seat(position: Vector3, max_distance: float = 1.65) -> Dictionary:
 	var nearest: Dictionary = {}
 	var nearest_distance := max_distance
 	for index in range(_seat_spots.size()):
@@ -818,24 +647,18 @@ func find_player_seat(position: Vector3, max_distance: float = 1.5) -> Dictionar
 
 
 func claim_customer_seat(customer: Node3D) -> Dictionary:
-	var available := -1
-	var nearest_distance := INF
+	var available: Array[int] = []
 	for index in range(_seat_spots.size()):
 		var spot: Dictionary = _seat_spots[index]
-		if int(spot["occupant"]) != 0:
-			continue
-		var seat_position: Vector3 = spot["position"]
-		if absf(customer.global_position.y - seat_position.y) > 4.5:
-			continue
-		var distance := customer.global_position.distance_to(seat_position)
-		if distance < nearest_distance:
-			nearest_distance = distance
-			available = index
-	if available < 0:
+		if int(spot["occupant"]) == 0:
+			available.append(index)
+	if available.is_empty():
 		return {}
-	_seat_spots[available]["occupant"] = customer.get_instance_id()
-	var result := _seat_spots[available].duplicate()
-	result["index"] = available
+	# Distribute customers naturally across Main Hall, Mezzanine, Patio & Garden!
+	var chosen_index: int = available[randi_range(0, available.size() - 1)]
+	_seat_spots[chosen_index]["occupant"] = customer.get_instance_id()
+	var result := _seat_spots[chosen_index].duplicate()
+	result["index"] = chosen_index
 	return result
 
 
@@ -870,216 +693,6 @@ func _disable_shadows_since(first_child_index: int) -> void:
 			geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _build_decor() -> void:
-	_build_wall_finishes()
-
-	for index in range(3):
-		var x := -2.15 + index * 2.15
-		_box(
-			"Backbar digital menu frame %d" % index,
-			Vector3(1.95, 0.92, 0.1),
-			Vector3(x, 3.12, -6.75),
-			Color(0.025, 0.035, 0.03),
-			0.34
-		)
-		var display := _box(
-			"Backbar digital menu display %d" % index,
-			Vector3(1.78, 0.75, 0.025),
-			Vector3(x, 3.12, -6.685),
-			Color(0.08, 0.2, 0.14),
-			0.28
-		)
-		var display_material := display.material_override as StandardMaterial3D
-		display_material.emission_enabled = true
-		display_material.emission = Color(0.12, 0.38, 0.22)
-		display_material.emission_energy_multiplier = 0.65
-		var display_text := Label3D.new()
-		display_text.name = "Backbar menu text %d" % index
-		display_text.position = Vector3(x, 3.12, -6.66)
-		display_text.font_size = 16
-		display_text.pixel_size = 0.005
-		display_text.modulate = Color(0.88, 0.9, 0.72)
-		display_text.outline_size = 3
-		display_text.text = [
-			"ESPRESSO\nSINGLE  22K\nDOUBLE  27K",
-			"LATTE\nHOT  32K\nICED  35K",
-			"MANUAL BREW\nV60  30K\nCOLD BREW  34K",
-		][index]
-		display_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		display_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		add_child(display_text)
-
-	for shelf_side in [-1.0, 1.0]:
-		for shelf_level in range(2):
-			var shelf_x: float = shelf_side * (4.75 if shelf_level == 0 else 5.65)
-			var shelf_y: float = 2.18 + shelf_level * 0.62
-			_box(
-				"Backbar floating shelf %s %d" % [shelf_side, shelf_level],
-				Vector3(1.25, 0.09, 0.42),
-				Vector3(shelf_x, shelf_y, -6.62),
-				WOOD_LIGHT,
-				0.68
-			)
-			for item_index in range(3):
-				var item_x: float = shelf_x - 0.42 + item_index * 0.42
-				var item_color: Color = (
-					[Color(0.35, 0.18, 0.1), Color(0.73, 0.57, 0.32), Color(0.78, 0.74, 0.62)][item_index]
-				)
-				_box(
-					"Backbar coffee jar %s %d-%d" % [shelf_side, shelf_level, item_index],
-					Vector3(0.24, 0.34, 0.25),
-					Vector3(item_x, shelf_y + 0.21, -6.62),
-					item_color,
-					0.56
-				)
-
-	for index in range(3):
-		_box("Pendant cord", Vector3(0.025, 0.58, 0.025), Vector3(-3.1 + index * 3.1, 3.96, 0.4), BRASS, 0.48)
-		_sphere("Pendant shade", Vector3(0.42, 0.2, 0.42), Vector3(-3.1 + index * 3.1, 3.62, 0.4), BRASS, 0.32)
-		var light := OmniLight3D.new()
-		light.name = "Warm pendant light"
-		light.position = Vector3(-3.1 + index * 3.1, 3.35, 0.4)
-		light.light_color = Color(1.0, 0.75, 0.46)
-		light.light_energy = 0.85
-		light.omni_range = 6.0
-		light.shadow_enabled = false
-		add_child(light)
-
-
-func _build_wall_finishes() -> void:
-	for side in [-1.0, 1.0]:
-		_box(
-			"West wall oak wainscoting",
-			Vector3(0.09, 1.28, 4.3),
-			Vector3(-6.77, 0.72, side * 4.25),
-			Color(0.31, 0.23, 0.16),
-			0.78
-		)
-	for side in [-1.0, 1.0]:
-		_box(
-			"West wall wainscot cap",
-			Vector3(0.13, 0.09, 4.5),
-			Vector3(-6.75, 1.39, side * 4.25),
-			WOOD_LIGHT,
-			0.66
-		)
-		_box(
-			"West wall baseboard",
-			Vector3(0.12, 0.14, 4.5),
-			Vector3(-6.75, 0.08, side * 4.25),
-			WOOD,
-			0.72
-		)
-	for index in range(14):
-		var z := -6.35 + index * 0.9
-		if absf(z) < 2.2:
-			continue
-		_box(
-			"West wall panel stile %02d" % index,
-			Vector3(0.04, 1.06, 0.035),
-			Vector3(-6.69, 0.73, z),
-			WOOD_LIGHT if index % 3 == 0 else Color(0.4, 0.29, 0.2),
-			0.76
-		)
-	for index in range(4):
-		_build_west_wall_art(index, -4.85 + index * 3.0, 2.48)
-	for index in range(2):
-		_build_west_wall_art(index + 4, -4.35 + index * 2.2, 4.55)
-	_build_mezzanine_brick_feature()
-
-
-func _build_west_wall_art(index: int, wall_z: float, wall_y: float) -> void:
-	if absf(wall_z) < 2.2:
-		return
-	var art_colors: Array[Color] = [
-		Color(0.21, 0.29, 0.23),
-		Color(0.68, 0.48, 0.29),
-		Color(0.37, 0.23, 0.17),
-		Color(0.75, 0.68, 0.52),
-	]
-	_box(
-		"Coffee wall art frame %d" % index,
-		Vector3(0.09, 1.08, 0.82),
-		Vector3(-6.76, wall_y, wall_z),
-		WOOD,
-		0.58
-	)
-	_box(
-		"Coffee wall art print %d" % index,
-		Vector3(0.025, 0.88, 0.62),
-		Vector3(-6.70, wall_y, wall_z),
-		art_colors[index % art_colors.size()],
-		0.9
-	)
-	_box(
-		"Coffee poster cup %d" % index,
-		Vector3(0.035, 0.18, 0.22),
-		Vector3(-6.675, wall_y - 0.11, wall_z),
-		Color(0.88, 0.82, 0.68),
-		0.44
-	)
-	_box(
-		"Coffee poster cup band %d" % index,
-		Vector3(0.04, 0.035, 0.24),
-		Vector3(-6.67, wall_y - 0.12, wall_z),
-		BRASS,
-		0.48
-	)
-	for steam_index in range(2):
-		_box(
-			"Coffee poster steam %d-%d" % [index, steam_index],
-			Vector3(0.025, 0.15, 0.025),
-			Vector3(-6.675, wall_y + 0.12, wall_z - 0.045 + steam_index * 0.09),
-			Color(0.94, 0.87, 0.72),
-			0.72
-		)
-
-
-func _build_mezzanine_brick_feature() -> void:
-	_box(
-		"Mezzanine brick mortar bed",
-		Vector3(4.0, 2.6, 0.035),
-		Vector3(4.65, 4.5, -6.82),
-		Color(0.42, 0.31, 0.25),
-		0.96
-	)
-	var brick_material := StandardMaterial3D.new()
-	brick_material.vertex_color_use_as_albedo = true
-	brick_material.roughness = 0.92
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_material(brick_material)
-	var brick_colors: Array[Color] = [
-		Color(0.47, 0.25, 0.18),
-		Color(0.55, 0.30, 0.21),
-		Color(0.61, 0.35, 0.25),
-		Color(0.42, 0.23, 0.18),
-		Color(0.65, 0.39, 0.28),
-	]
-	for row in range(9):
-		var row_y := 3.3 + row * 0.29
-		var row_offset := 0.0 if row % 2 == 0 else 0.26
-		for column in range(7):
-			var left := 2.72 + column * 0.55 + row_offset
-			var right := minf(left + 0.49, 6.62)
-			var bottom := row_y
-			var top := row_y + 0.245
-			surface.set_color(brick_colors[(row * 3 + column) % brick_colors.size()])
-			surface.add_vertex(Vector3(left, bottom, -6.78))
-			surface.add_vertex(Vector3(right, bottom, -6.78))
-			surface.add_vertex(Vector3(right, top, -6.78))
-			surface.add_vertex(Vector3(left, bottom, -6.78))
-			surface.add_vertex(Vector3(right, top, -6.78))
-			surface.add_vertex(Vector3(left, top, -6.78))
-	surface.generate_normals()
-	var bricks := MeshInstance3D.new()
-	bricks.name = "Mezzanine exposed brick accent"
-	bricks.mesh = surface.commit()
-	bricks.material_override = brick_material
-	bricks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(bricks)
-
-
 func _box(
 	label: String,
 	dimensions: Vector3,
@@ -1087,6 +700,18 @@ func _box(
 	color: Color,
 	roughness: float,
 	collision: bool = false
+) -> MeshInstance3D:
+	return _box_layered(label, dimensions, position, color, roughness, collision, LAYER_WALL)
+
+
+func _box_layered(
+	label: String,
+	dimensions: Vector3,
+	position: Vector3,
+	color: Color,
+	roughness: float,
+	collision: bool = false,
+	layer_mask: int = LAYER_WALL
 ) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = dimensions
@@ -1102,6 +727,7 @@ func _box(
 	if collision:
 		var body := StaticBody3D.new()
 		body.name = "%s collision" % label
+		body.collision_layer = layer_mask
 		body.position = position
 		var shape := CollisionShape3D.new()
 		var box_shape := BoxShape3D.new()
@@ -1116,9 +742,9 @@ func _glass_panel(label: String, dimensions: Vector3, position: Vector3) -> Mesh
 	var mesh := BoxMesh.new()
 	mesh.size = dimensions
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.36, 0.65, 0.7, 0.22)
+	material.albedo_color = Color(0.38, 0.66, 0.72, 0.22)
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.roughness = 0.12
+	material.roughness = 0.10
 	material.metallic = 0.08
 	var instance := MeshInstance3D.new()
 	instance.name = label
@@ -1128,6 +754,7 @@ func _glass_panel(label: String, dimensions: Vector3, position: Vector3) -> Mesh
 	add_child(instance)
 	var body := StaticBody3D.new()
 	body.name = "%s collision" % label
+	body.collision_layer = LAYER_WALL
 	body.position = position
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
@@ -1160,6 +787,7 @@ func _cylinder(
 	if collision:
 		var body := StaticBody3D.new()
 		body.name = "%s collision" % label
+		body.collision_layer = LAYER_FURNITURE
 		body.position = position
 		var shape := CollisionShape3D.new()
 		var cylinder_shape := CylinderShape3D.new()
@@ -1173,7 +801,7 @@ func _cylinder(
 
 func _sphere(
 	label: String,
-	scale: Vector3,
+	scale_vec: Vector3,
 	position: Vector3,
 	color: Color,
 	roughness: float
@@ -1182,7 +810,7 @@ func _sphere(
 	var instance := MeshInstance3D.new()
 	instance.name = label
 	instance.mesh = mesh
-	instance.scale = scale
+	instance.scale = scale_vec
 	instance.position = position
 	instance.material_override = _material(color, roughness)
 	add_child(instance)

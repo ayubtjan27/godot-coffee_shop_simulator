@@ -1,9 +1,12 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
-const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
-const STAIR_TOP := Vector3(2.2, 3.2, -1.25)
+const STAIR_BOTTOM := Vector3(6.11, 0.0, 1.35)
+const STAIR_LANDING := Vector3(6.11, 1.6, -2.11)
+const STAIR_TOP := Vector3(2.65, 3.2, -2.11)
+const ROOFTOP_STAIR_BOTTOM := Vector3(8.5, 3.2, -4.5)
+const ROOFTOP_STAIR_LANDING := Vector3(8.5, 4.2, -1.2)
+const ROOFTOP_STAIR_TOP := Vector3(4.5, 7.19, -1.2)
 
 @export var walk_speed := 2.0
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
@@ -29,6 +32,10 @@ var _move_target := Vector3.ZERO
 var _route_waypoints: Array[Vector3] = []
 var _route_waypoint_index := 0
 var _direct_stair_route := false
+var _remaining_wait_minutes := 30
+var _self_service_duration := 0.0
+var _self_service_visits := 0
+var _self_service_repeat := false
 
 
 func _ready() -> void:
@@ -63,58 +70,149 @@ func configure(
 func assign_order(next_order: Dictionary, target: Vector3, next_state: String = "counter") -> void:
 	order = next_order
 	customer_name = str(order.get("customer_name", "Guest"))
-	_order_bubble = Label3D.new()
-	_order_bubble.name = "OrderBubble"
-	_order_bubble.position = Vector3(0, 2.25, 0)
-	_order_bubble.text = "%s\n%s" % [customer_name, order.get("drink", "Coffee")]
-	_order_bubble.font_size = 18
-	_order_bubble.pixel_size = 0.002
-	_order_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_order_bubble.no_depth_test = false
-	add_child(_order_bubble)
+	set_guest_name(customer_name)
+	set_order_bubble("%s\n%s" % [customer_name, order.get("drink", "Coffee")])
 	move_to(target, next_state)
+
+
+func set_guest_name(next_name: String) -> void:
+	customer_name = next_name
+	set_order_bubble(customer_name)
+
+
+func set_order_bubble(text: String) -> void:
+	if not is_instance_valid(_order_bubble):
+		_order_bubble = Label3D.new()
+		_order_bubble.name = "OrderBubble"
+		_order_bubble.position = Vector3(0, 2.25, 0)
+		_order_bubble.font_size = 30
+		_order_bubble.pixel_size = 0.0026
+		_order_bubble.outline_size = 8
+		_order_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_order_bubble.no_depth_test = false
+		add_child(_order_bubble)
+	_order_bubble.text = text
+
+
+func begin_waiting(maximum_minutes: int) -> void:
+	_remaining_wait_minutes = clampi(maximum_minutes, 1, 30)
+
+
+func advance_wait_minute() -> bool:
+	if not ["queue", "counter", "waiting"].has(_state):
+		return false
+	_remaining_wait_minutes -= 1
+	if _remaining_wait_minutes > 0:
+		return false
+	set_order_bubble("%s\nMENINGGALKAN ANTREAN" % customer_name)
+	move_to(_exit_position, "leaving")
+	return true
+
+
+func start_self_service(target: Vector3) -> void:
+	if _self_service_visits >= 2:
+		move_to(_exit_position, "leaving")
+		return
+	order = {
+		"customer_name": customer_name,
+		"drink": "Self-service",
+		"price": 22000,
+		"serving": "dine_in",
+	}
+	_self_service_repeat = _self_service_visits > 0
+	set_order_bubble("%s\nSELF-SERVICE" % customer_name)
+	move_to(target, "self_service_travel")
+
+
+func _finish_self_service() -> void:
+	_self_service_visits += 1
+	GameManager.complete_customer_self_service(self)
+	set_order_bubble("%s\nKOPI SIAP" % customer_name)
+	if _self_service_visits < 2 and _random.randf() < 0.08:
+		_state = "self_service_pause"
+		_idle_time = 0.0
+		_self_service_duration = _random.randf_range(8.0, 20.0)
+		return
+	if _random.randf() < 0.7 and is_instance_valid(_cafe):
+		_seat_record = _cafe.claim_customer_seat(self)
+		if not _seat_record.is_empty():
+			_seat_position = _seat_record.get("position", _seat_position)
+			_seat_wait_time = _random.randf_range(12.0, 24.0)
+			move_to(_seat_position, "seat")
+			return
+	move_to(_exit_position, "leaving")
 
 
 func move_to(target: Vector3, next_state: String) -> void:
 	_state = next_state
 	_route_waypoints.clear()
 	_route_waypoint_index = 0
-	if target.y > 1.0 and global_position.y < 1.0:
+	if target.y > 6.5:
+		if global_position.y < 1.0:
+			if global_position.z > 4.5:
+				_route_waypoints.append(Vector3(0.0, 0.02, 4.2))
+			_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
+			_route_waypoints.append(STAIR_BOTTOM)
+			_route_waypoints.append(STAIR_LANDING)
+			_route_waypoints.append(STAIR_TOP)
+		if global_position.y < 3.5:
+			_route_waypoints.append(Vector3(2.8, 3.2, -3.4))
+			_route_waypoints.append(Vector3(6.0, 3.2, -4.6))
+			_route_waypoints.append(Vector3(8.5, 3.2, -5.3))
+			_route_waypoints.append(ROOFTOP_STAIR_BOTTOM)
+			_route_waypoints.append(ROOFTOP_STAIR_LANDING)
+			_route_waypoints.append(ROOFTOP_STAIR_TOP)
+		elif global_position.y < 6.5:
+			_route_waypoints.append(ROOFTOP_STAIR_LANDING)
+			_route_waypoints.append(ROOFTOP_STAIR_TOP)
+	elif global_position.y > 6.5:
+		_route_waypoints.append(ROOFTOP_STAIR_TOP)
+		_route_waypoints.append(ROOFTOP_STAIR_LANDING)
+		_route_waypoints.append(ROOFTOP_STAIR_BOTTOM)
+		_route_waypoints.append(Vector3(8.5, 3.2, -5.3))
+		_route_waypoints.append(Vector3(6.0, 3.2, -4.6))
+		_route_waypoints.append(Vector3(2.8, 3.2, -3.4))
+		if target.y < 1.0:
+			_route_waypoints.append(STAIR_TOP)
+			_route_waypoints.append(STAIR_LANDING)
+			_route_waypoints.append(STAIR_BOTTOM)
+			_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
+			_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 5.4))
+			_route_waypoints.append(Vector3(2.4, 0.02, 5.4))
+			_route_waypoints.append(Vector3(2.4, 0.02, 4.2))
+		_route_waypoints.append(target)
+	elif target.y > 1.0 and global_position.y < 1.0:
+		if global_position.z > 4.5:
+			_route_waypoints.append(Vector3(0.0, 0.02, 4.2))
+		_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
+		_route_waypoints.append(STAIR_BOTTOM)
+		_route_waypoints.append(STAIR_LANDING)
+		_route_waypoints.append(STAIR_TOP)
 		if target.z < -2.7:
-			_route_waypoints.assign([
-				STAIR_BOTTOM,
-				STAIR_LANDING,
-				STAIR_TOP,
-				Vector3(1.7, target.y, STAIR_TOP.z),
-				Vector3(1.7, target.y, -2.65),
-				Vector3(target.x, target.y, -2.65),
-				Vector3(target.x, target.y, -3.2),
-				target,
-			])
-		else:
-			_route_waypoints.assign([STAIR_BOTTOM, STAIR_LANDING, STAIR_TOP, target])
+			_route_waypoints.append(Vector3(1.7, target.y, -2.65))
+			_route_waypoints.append(Vector3(target.x, target.y, -2.65))
+			_route_waypoints.append(Vector3(target.x, target.y, -3.2))
+		_route_waypoints.append(target)
 	elif target.y < 1.0 and global_position.y > 1.0:
 		if global_position.z < -3.05:
-			_route_waypoints.assign([
-				Vector3(global_position.x, global_position.y, -2.65),
-				Vector3(1.7, global_position.y, -2.65),
-				Vector3(1.7, global_position.y, STAIR_TOP.z),
-				STAIR_TOP,
-				STAIR_LANDING,
-				STAIR_BOTTOM,
-				Vector3(STAIR_BOTTOM.x, 0.02, 4.0),
-				target,
-			])
-		else:
-			_route_waypoints.assign([
-				Vector3(1.7, global_position.y, STAIR_TOP.z),
-				Vector3(1.7, global_position.y, -2.65),
-				STAIR_TOP,
-				STAIR_LANDING,
-				STAIR_BOTTOM,
-				Vector3(STAIR_BOTTOM.x, 0.02, 4.0),
-				target,
-			])
+			_route_waypoints.append(Vector3(global_position.x, global_position.y, -2.65))
+			_route_waypoints.append(Vector3(1.7, global_position.y, -2.65))
+		_route_waypoints.append(Vector3(1.7, 3.2, STAIR_TOP.z))
+		_route_waypoints.append(STAIR_TOP)
+		_route_waypoints.append(STAIR_LANDING)
+		_route_waypoints.append(STAIR_BOTTOM)
+		_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
+		_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 5.4))
+		_route_waypoints.append(Vector3(2.4, 0.02, 5.4))
+		_route_waypoints.append(Vector3(2.4, 0.02, 4.2))
+		_route_waypoints.append(target)
+	if target.y > 6.5:
+		if global_position.y < 6.5:
+			var rooftop_seat_approach_z := -5.5 if target.z < -4.0 else -2.0
+			_route_waypoints.append(Vector3(2.0, ROOFTOP_STAIR_TOP.y, ROOFTOP_STAIR_TOP.z))
+			_route_waypoints.append(Vector3(2.0, ROOFTOP_STAIR_TOP.y, rooftop_seat_approach_z))
+			_route_waypoints.append(Vector3(target.x, ROOFTOP_STAIR_TOP.y, rooftop_seat_approach_z))
+		_route_waypoints.append(target)
 	_direct_stair_route = false
 	_move_target = _route_waypoints[0] if not _route_waypoints.is_empty() else target
 	if is_instance_valid(navigation_agent):
@@ -122,7 +220,13 @@ func move_to(target: Vector3, next_state: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _state == "idle" or _state == "seated" or _state == "pickup_wait":
+	if (
+		_state == "idle"
+		or _state == "seated"
+		or _state == "pickup_wait"
+		or _state == "self_service_wait"
+		or _state == "self_service_pause"
+	):
 		_process_idle_state(delta)
 		return
 	if (
@@ -135,7 +239,15 @@ func _physics_process(delta: float) -> void:
 			var current_waypoint := _route_waypoints[_route_waypoint_index]
 			var previous_waypoint := _route_waypoints[_route_waypoint_index - 1]
 			_direct_stair_route = (
-				current_waypoint.distance_to(STAIR_LANDING) < 0.1
+				current_waypoint.distance_to(ROOFTOP_STAIR_LANDING) < 0.1
+				or (
+					previous_waypoint.distance_to(ROOFTOP_STAIR_LANDING) < 0.1
+					and (
+						current_waypoint.distance_to(ROOFTOP_STAIR_TOP) < 0.1
+						or current_waypoint.distance_to(ROOFTOP_STAIR_BOTTOM) < 0.1
+					)
+				)
+				or current_waypoint.distance_to(STAIR_LANDING) < 0.1
 				or (
 					previous_waypoint.distance_to(STAIR_LANDING) < 0.1
 					and (
@@ -146,6 +258,22 @@ func _physics_process(delta: float) -> void:
 				or (
 					previous_waypoint.distance_to(STAIR_BOTTOM) < 0.1
 					and current_waypoint.distance_to(Vector3(STAIR_BOTTOM.x, 0.02, 4.0)) < 0.1
+				)
+				or (
+					previous_waypoint.distance_to(Vector3(STAIR_BOTTOM.x, 0.02, 4.0)) < 0.1
+					and current_waypoint.distance_to(Vector3(STAIR_BOTTOM.x, 0.02, 5.4)) < 0.1
+				)
+				or (
+					previous_waypoint.distance_to(Vector3(6.0, 3.2, -4.6)) < 0.1
+					and current_waypoint.distance_to(Vector3(8.5, 3.2, -5.3)) < 0.1
+				)
+				or (
+					previous_waypoint.distance_to(Vector3(8.5, 3.2, -5.3)) < 0.1
+					and current_waypoint.distance_to(ROOFTOP_STAIR_BOTTOM) < 0.1
+				)
+				or (
+					previous_waypoint.distance_to(ROOFTOP_STAIR_BOTTOM) < 0.1
+					and current_waypoint.distance_to(Vector3(8.5, 3.2, -5.3)) < 0.1
 				)
 			)
 			navigation_agent.target_position = _move_target
@@ -194,6 +322,16 @@ func _physics_process(delta: float) -> void:
 func _process_idle_state(delta: float) -> void:
 	_set_walking(false)
 	velocity = Vector3.ZERO
+	if _state == "self_service_wait":
+		_idle_time += delta
+		if _idle_time >= _self_service_duration:
+			_finish_self_service()
+		return
+	if _state == "self_service_pause":
+		_idle_time += delta
+		if _idle_time >= _self_service_duration:
+			start_self_service(Vector3(-12.2, 0.02, 4.7))
+		return
 	if _state == "seated":
 		_idle_time += delta
 		if _idle_time >= _seat_wait_time:
@@ -207,7 +345,12 @@ func _complete_move() -> void:
 	if _state == "seat":
 		global_position = _seat_position
 		_collision_shape.set_deferred("disabled", true)
-		_visual_root.position.y = 0.0
+		rotation.y = float(_seat_record.get("facing_yaw", rotation.y))
+		var visual_offset: Vector3 = _seat_record.get("visual_offset", Vector3.ZERO)
+		var marker := _seat_record.get("marker", null) as Marker3D
+		if is_instance_valid(marker) and marker.has_meta("visual_offset"):
+			visual_offset = marker.get_meta("visual_offset")
+		_visual_root.position = visual_offset
 		CHARACTER_VISUAL.set_sitting(_animation_player, true)
 		if is_instance_valid(_order_bubble):
 			_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
@@ -215,6 +358,7 @@ func _complete_move() -> void:
 		_idle_time = 0.0
 	elif _state == "seat_exit":
 		global_position = _seat_record.get("stand_position", _exit_position)
+		rotation.y = float(_seat_record.get("facing_yaw", rotation.y))
 		_collision_shape.set_deferred("disabled", false)
 		_visual_root.position.y = 0.0
 		CHARACTER_VISUAL.set_sitting(_animation_player, false)
@@ -224,9 +368,14 @@ func _complete_move() -> void:
 		move_to(_exit_position, "leaving")
 	elif _state == "counter":
 		_state = "waiting"
+		GameManager.customer_at_counter.emit(self)
 	elif _state == "pickup_travel":
 		_state = "pickup_wait"
 		GameManager.customer_at_pickup.emit(self)
+	elif _state == "self_service_travel":
+		_state = "self_service_wait"
+		_idle_time = 0.0
+		_self_service_duration = _random.randf_range(3.0, 7.0)
 	elif _state == "leaving":
 		queue_free()
 

@@ -8,7 +8,7 @@ height = 1.75
 
 [node name="Barista" type="CharacterBody3D"]
 collision_layer = 1
-collision_mask = 3
+collision_mask = 31
 script = ExtResource("1_barista")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]

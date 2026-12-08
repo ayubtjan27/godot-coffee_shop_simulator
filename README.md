@@ -55,6 +55,10 @@ digunakan untuk APK Godot.
   dipilih dari variasi model pria/wanita.
 - Model PBR stasiun espresso opsional yang dapat dibuat dengan Blender; ada
   geometri prosedural sebagai fallback.
+- HUD Android memakai ikon bahan dan aksi, target sentuh yang lebih besar,
+  panel kontras tinggi, serta teks yang diperbesar untuk layar ponsel. Kamera
+  otomatis mendekat saat terhalang dinding/langit-langit/furnitur; marker kursi
+  menyelaraskan posisi duduk barista dan pelanggan.
 
 Aset karakter berasal dari paket Quaternius Animated Men/Women berlisensi CC0;
 berkas lisensi disertakan bersama model di
@@ -136,7 +140,7 @@ Godot yang dipakai script berada di `C:\Data\Project\Game\godot` (atau
 Unity tidak dibutuhkan untuk proyek ini. Pipeline
 Blender ada di `mobile_apps\coffee_shop_simulator\tools\blender_scripts\`;
 Blender dan Python bukan prasyarat build APK. Blender dipakai opsional untuk
-menghasilkan model espresso, sedangkan Godot memakai geometri fallback bila
+menghasilkan furnitur kafe dan model espresso, sedangkan Godot memakai geometri fallback bila
 Blender tidak tersedia.
 
 ## Build APK (Linux / GitHub Actions)
@@ -206,13 +210,15 @@ Tes antrean pesanan, alur pickup, dan layout HUD:
 ## Aset Blender
 
 ```bash
+blender --background --python tools/blender_scripts/build_cafe_furniture.py
 blender --background --python tools/blender_scripts/build_furniture.py
 ```
 
-Perintah tersebut menghasilkan `assets/models/espresso_equipment.glb` secara
-lokal; file hasil generate diabaikan Git. Scene tetap memakai equipment
-prosedural jika Blender atau GLB tidak tersedia. Gunakan aset dan animasi yang
-lisensinya mengizinkan penggunaan di game.
+Pipeline tersebut menghasilkan model kursi/meja kafe dan
+`assets/models/espresso_equipment.glb`; file hasil generate diabaikan Git.
+Build APK menjalankan kedua generator secara otomatis bila Blender tersedia.
+Scene tetap memakai geometri prosedural jika Blender atau GLB tidak tersedia.
+Gunakan aset dan animasi yang lisensinya mengizinkan penggunaan di game.
 
 ## Arsip Flutter
 

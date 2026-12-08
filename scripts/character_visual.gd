@@ -43,37 +43,40 @@ static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPla
 	if animation_player == null:
 		push_error("Character model has no AnimationPlayer: %s" % scene_path)
 		return null
-	_set_walking(animation_player, false)
+	_play_action(animation_player, "Idle", true)
 	return animation_player
 
 
 static func set_walking(animation_player: AnimationPlayer, walking: bool) -> void:
 	if not is_instance_valid(animation_player):
 		return
-	_set_walking(animation_player, walking)
+	_play_action(animation_player, "Walk" if walking else "Idle", true)
 
 
-static func set_sitting(animation_player: AnimationPlayer, sitting: bool) -> void:
+static func set_sitting(animation_player: AnimationPlayer, sitting: bool, root: Node3D = null) -> void:
+	if is_instance_valid(root):
+		var apron := root.get_node_or_null("GreenApron") as Node3D
+		if is_instance_valid(apron):
+			apron.position = Vector3(0, 0.66, -0.14) if sitting else Vector3(0, 0.92, -0.18)
 	if not is_instance_valid(animation_player):
 		return
-	if not sitting:
-		_set_walking(animation_player, false)
-		return
-	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
-	var animation_name := "HumanArmature|%s_Sitting" % character_type
-	if not animation_player.has_animation(animation_name):
-		push_error("Character sitting animation is missing: %s" % animation_name)
-		return
-	animation_player.play(animation_name)
+	if sitting:
+		var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
+		var sit_anim := "HumanArmature|%s_Sitting" % character_type
+		if animation_player.has_animation(sit_anim):
+			var anim := animation_player.get_animation(sit_anim)
+			anim.loop_mode = Animation.LOOP_LINEAR
+			animation_player.play(sit_anim)
+			return
+	_play_action(animation_player, "Idle", true)
 
 
-static func _set_walking(animation_player: AnimationPlayer, walking: bool) -> void:
+static func _play_action(animation_player: AnimationPlayer, action: String, looped: bool) -> void:
 	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
-	var action := "Walk" if walking else "Idle"
 	var animation_name := "HumanArmature|%s_%s" % [character_type, action]
 	if animation_player.has_animation(animation_name):
 		var animation := animation_player.get_animation(animation_name)
-		animation.loop_mode = Animation.LOOP_LINEAR
+		animation.loop_mode = Animation.LOOP_LINEAR if looped else Animation.LOOP_NONE
 		animation_player.play(animation_name)
 	else:
 		push_error("Character animation is missing: %s" % animation_name)

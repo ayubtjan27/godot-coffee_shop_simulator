@@ -10,12 +10,14 @@ var _origin := Vector2.ZERO
 var _knob := Vector2.ZERO
 var _run_icon_visible := false
 var _sprint_active := false
+var _touch_origin := Vector2.ZERO
+var _visual_center := Vector2.ZERO
 var _travel := 44.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(148, 148)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	custom_minimum_size = Vector2.ZERO
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	_update_dimensions()
 	queue_redraw()
 
@@ -26,18 +28,18 @@ func _notification(what: int) -> void:
 
 
 func _update_dimensions() -> void:
-	var diameter := minf(size.x, size.y)
-	if diameter <= 0.0:
-		diameter = custom_minimum_size.x
-	_travel = diameter * 0.33
+	_visual_center = Vector2(size.x * 0.42, size.y * 0.53)
+	_travel = minf(size.x * 0.22, size.y * 0.24)
+	_travel = clampf(_travel, 65.0, 76.0)
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed and _pointer == -1:
 			_pointer = event.index
-			_origin = size * 0.5
-			_update_knob(_origin)
+			_touch_origin = event.position
+			_origin = _visual_center
+			_update_knob(event.position)
 			accept_event()
 		elif not event.pressed and event.index == _pointer:
 			_release()
@@ -48,8 +50,9 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and _pointer == -1:
 			_pointer = 0
-			_origin = size * 0.5
-			_update_knob(_origin)
+			_touch_origin = event.position
+			_origin = _visual_center
+			_update_knob(event.position)
 			accept_event()
 		elif not event.pressed and _pointer == 0:
 			_release()
@@ -61,12 +64,12 @@ func _gui_input(event: InputEvent) -> void:
 
 func _update_knob(local_position: Vector2) -> void:
 	_update_dimensions()
-	var drag_offset := local_position - _origin
+	var drag_offset := local_position - _touch_origin
 	_knob = drag_offset.limit_length(_travel)
 	input_changed.emit(Vector2(_knob.x / _travel, _knob.y / _travel))
 	_run_icon_visible = _pointer != -1 and drag_offset.length() >= _travel * RUN_TRIGGER_RATIO
 	var run_icon_position := _origin + drag_offset.normalized() * _travel * 0.9
-	var icon_radius := minf(size.x, size.y) * 0.05
+	var icon_radius := _travel * 0.14
 	_set_sprint_active(
 		_run_icon_visible and local_position.distance_to(run_icon_position) <= icon_radius
 	)
@@ -90,15 +93,14 @@ func _set_sprint_active(active: bool) -> void:
 
 
 func _draw() -> void:
-	var center := size * 0.5
-	var outer_radius := minf(size.x, size.y) * 0.46
+	var outer_radius := _travel / 0.72
 	var knob_radius := outer_radius * 0.34
-	draw_circle(center, outer_radius, Color(0.04, 0.08, 0.06, 0.62))
-	draw_arc(center, outer_radius, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
-	draw_circle(center + _knob, knob_radius, Color(0.89, 0.82, 0.68, 0.96))
-	draw_arc(center + _knob, knob_radius, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
+	draw_circle(_visual_center, outer_radius, Color(0.04, 0.08, 0.06, 0.62))
+	draw_arc(_visual_center, outer_radius, 0.0, TAU, 48, Color(0.83, 0.70, 0.48, 0.92), 2.0)
+	draw_circle(_visual_center + _knob, knob_radius, Color(0.89, 0.82, 0.68, 0.96))
+	draw_arc(_visual_center + _knob, knob_radius, 0.0, TAU, 32, Color(0.13, 0.31, 0.21), 2.0)
 	if _run_icon_visible:
-		_draw_run_icon(_origin + _knob.normalized() * _travel * 0.9, outer_radius * 0.14)
+		_draw_run_icon(_visual_center + _knob.normalized() * _travel * 0.9, outer_radius * 0.14)
 
 
 func _draw_run_icon(icon_center: Vector2, icon_radius: float) -> void:

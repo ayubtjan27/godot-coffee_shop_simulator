@@ -37,16 +37,6 @@ func _test() -> void:
 		push_error("Barista shirt was not recolored green.")
 		quit(1)
 		return
-	CharacterVisual.set_sitting(barista_animation, true)
-	if barista_animation.current_animation != "HumanArmature|Man_Sitting":
-		push_error("The barista should use the authored seated pose.")
-		quit(1)
-		return
-	CharacterVisual.set_sitting(barista_animation, false)
-	if barista_animation.current_animation != "HumanArmature|Man_Idle":
-		push_error("Standing up should restore the barista idle pose.")
-		quit(1)
-		return
 	CharacterVisual.set_walking(barista_animation, true)
 	if barista_animation.current_animation != "HumanArmature|Man_Walk":
 		push_error("Barista walk animation did not start.")

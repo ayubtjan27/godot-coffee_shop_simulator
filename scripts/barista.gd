@@ -1,14 +1,32 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
-const STAIR_BOTTOM := Vector3(4.25, 0.0, 2.45)
-const STAIR_LANDING := Vector3(4.25, 1.65, -1.25)
-const STAIR_TOP := Vector3(2.2, 3.2, -1.25)
-const SERVICE_COUNTER_WEST_X := -6.25
-const SERVICE_COUNTER_APPROACH_Z := -2.8
-const RESPAWN_POSITION := Vector3(0.0, 0.02, 4.1)
-const AUTO_TELEPORT_DISTANCE := 50.0
-const FALL_RESPAWN_HEIGHT := -2.0
+const MEZZANINE_FLOOR_Y := 3.2
+const STAIR_BOTTOM := Vector3(6.11, 0.0, 1.35)
+const STAIR_LANDING := Vector3(6.11, 1.6, -2.11)
+const STAIR_TOP := Vector3(2.65, MEZZANINE_FLOOR_Y, -2.11)
+const SERVICE_COUNTER_WEST_X := -5.65
+const SERVICE_COUNTER_APPROACH_Z := -2.65
+const ACADEMY_DOOR_EAST := Vector3(-6.35, 0.02, 2.0)
+const ACADEMY_DOOR_WEST := Vector3(-7.65, 0.02, 2.0)
+const EAST_WALKWAY_SOUTH := Vector3(8.3, 0.02, 5.4)
+const EAST_WALKWAY_NORTH := Vector3(8.3, 0.02, -7.8)
+
+const WALL_LAYER_BIT := 4
+const CEILING_LAYER_BIT := 8
+const FURNITURE_LAYER_BIT := 16
+const CAMERA_COLLISION_MASK := WALL_LAYER_BIT | CEILING_LAYER_BIT | FURNITURE_LAYER_BIT
+const CEILING_COLLISION_MASK := WALL_LAYER_BIT | CEILING_LAYER_BIT
+
+const DEFAULT_CAMERA_DISTANCE := 1.75
+const MIN_CAMERA_DISTANCE := 1.5
+const MAX_CAMERA_DISTANCE := 2.4
+const SHOULDER_RIGHT_OFFSET := 0.45
+const STANDING_PIVOT_HEIGHT := 1.56
+const SITTING_PIVOT_HEIGHT := 1.24
+const CAMERA_SPHERE_RADIUS := 0.25
+const CEILING_CHECK_HEIGHT := 1.45
+
 signal sat_down(seat_index: int)
 signal stood_up(seat_index: int)
 
@@ -17,8 +35,8 @@ signal stood_up(seat_index: int)
 @export var movement_acceleration := 18.0
 @export var movement_braking := 20.0
 @export var look_sensitivity := 0.008
-@export var min_camera_pitch := deg_to_rad(-12.0)
-@export var max_camera_pitch := deg_to_rad(38.0)
+@export var min_camera_pitch := deg_to_rad(-16.0)
+@export var max_camera_pitch := deg_to_rad(36.0)
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
 
 var _virtual_move := Vector2.ZERO
@@ -26,13 +44,14 @@ var _sprint_pressed := false
 var _camera_yaw := 0.0
 var _movement_reference_yaw := 0.0
 var _movement_input_active := false
-var _camera_pitch := deg_to_rad(12.0)
+var _camera_pitch := deg_to_rad(10.0)
+var _effective_camera_pitch := deg_to_rad(10.0)
+var _auto_tilt_down := 0.0
 var _mouse_camera_drag := false
 var _auto_move_target := Vector3.ZERO
 var _auto_move_radius := 1.0
 var _auto_move_active := false
 var _auto_direct_waypoints := false
-var _auto_direct_route := false
 var _auto_waypoints: Array[Vector3] = []
 var _auto_waypoint_index := 0
 var _navigation_wait := 0.0
@@ -40,21 +59,28 @@ var _pending_seat := false
 var _seat_target := Vector3.ZERO
 var _seat_stand_position := Vector3.ZERO
 var _seat_facing_yaw := 0.0
+var _seat_visual_offset := Vector3(0.0, 0.06, 0.08)
+var _seat_marker: Marker3D
+var _active_chair_bodies: Array = []
+var _standing_collision_mask := 31
 var _seat_index := -1
 var _is_sitting := false
 var _collision_shape: CollisionShape3D
-var _camera_distance := 2.4
-var _camera_collision_distance := 2.4
+var _camera_distance := DEFAULT_CAMERA_DISTANCE
+var _effective_camera_distance := DEFAULT_CAMERA_DISTANCE
 var _camera_pivot: Node3D
+var _spring_arm: SpringArm3D
+var _camera_shapecast: ShapeCast3D
+var _ceiling_raycast: RayCast3D
 var _camera: Camera3D
-var _camera_collision_probe: RayCast3D
 var _visual_root: Node3D
 var _animation_player: AnimationPlayer
 var _is_walking := false
 
 
 func _ready() -> void:
-	floor_snap_length = 0.2
+	floor_snap_length = 0.22
+	_standing_collision_mask = collision_mask
 	navigation_agent.path_desired_distance = 0.24
 	navigation_agent.target_desired_distance = 0.3
 	_collision_shape = $CollisionShape3D
@@ -63,18 +89,45 @@ func _ready() -> void:
 	add_child(_visual_root)
 	_animation_player = CHARACTER_VISUAL.build(_visual_root, true, 101)
 	rotation.y = 0.0
+
 	_camera_pivot = Node3D.new()
 	_camera_pivot.name = "CameraPivot"
-	_camera_pivot.position = Vector3(0, 1.55, 0)
+	_camera_pivot.position = Vector3(-SHOULDER_RIGHT_OFFSET, STANDING_PIVOT_HEIGHT, 0.0)
 	add_child(_camera_pivot)
-	_camera_collision_probe = RayCast3D.new()
-	_camera_collision_probe.name = "CameraCollisionProbe"
-	_camera_collision_probe.collision_mask = 1
-	_camera_collision_probe.add_exception(self)
-	_camera_pivot.add_child(_camera_collision_probe)
+
+	var sphere_shape := SphereShape3D.new()
+	sphere_shape.radius = CAMERA_SPHERE_RADIUS
+
+	_spring_arm = SpringArm3D.new()
+	_spring_arm.name = "CameraSpringArm"
+	_spring_arm.shape = sphere_shape
+	_spring_arm.collision_mask = CAMERA_COLLISION_MASK
+	_spring_arm.spring_length = _camera_distance
+	_spring_arm.margin = 0.04
+	_spring_arm.rotation.y = PI
+	_camera_pivot.add_child(_spring_arm)
+
+	_camera_shapecast = ShapeCast3D.new()
+	_camera_shapecast.name = "CameraShapeCast"
+	_camera_shapecast.shape = sphere_shape
+	_camera_shapecast.collision_mask = CAMERA_COLLISION_MASK
+	_camera_shapecast.target_position = Vector3(0.0, 0.0, -_camera_distance)
+	_camera_shapecast.max_results = 4
+	_camera_shapecast.enabled = true
+	_camera_pivot.add_child(_camera_shapecast)
+
+	_ceiling_raycast = RayCast3D.new()
+	_ceiling_raycast.name = "CeilingRayCast"
+	_ceiling_raycast.collision_mask = CEILING_COLLISION_MASK
+	_ceiling_raycast.target_position = Vector3(0.0, CEILING_CHECK_HEIGHT, 0.0)
+	_ceiling_raycast.enabled = true
+	_camera_pivot.add_child(_ceiling_raycast)
+
 	_camera = Camera3D.new()
 	_camera.name = "ThirdPersonCamera"
 	_camera.current = true
+	_camera.fov = 66.0
+	_camera.near = 0.08
 	_camera_pivot.add_child(_camera)
 	_update_camera()
 
@@ -100,23 +153,10 @@ func orbit_camera(relative: Vector2) -> void:
 func set_move_target(target: Vector3, stop_distance: float = 1.0) -> void:
 	if _is_sitting:
 		_stand_up()
-	if global_position.distance_to(target) > AUTO_TELEPORT_DISTANCE:
-		teleport_to(target)
-		return
 	_auto_move_target = target
 	_auto_move_radius = maxf(0.35, stop_distance)
-	_auto_direct_route = (
-		(target.x < -9.0 and global_position.x > -8.0)
-		or _is_parking_to_road_route(target, global_position)
-	)
-	_auto_direct_waypoints = (
-		_auto_direct_route
-		or (
-			global_position.y < 1.0
-			and _needs_service_counter_entry(target, global_position)
-		)
-	)
 	_auto_waypoints = _route_to_target(target)
+	_auto_direct_waypoints = _auto_waypoints.size() > 1
 	_auto_waypoint_index = 0
 	_navigation_wait = 0.0
 	_auto_move_active = true
@@ -133,6 +173,9 @@ func sit_at(seat: Dictionary) -> void:
 	_seat_target = seat.get("position", global_position)
 	_seat_stand_position = seat.get("stand_position", _seat_target + Vector3(0, 0, -0.8))
 	_seat_facing_yaw = float(seat.get("facing_yaw", rotation.y))
+	_seat_visual_offset = seat.get("visual_offset", Vector3(0.0, 0.06, 0.08))
+	_seat_marker = seat.get("marker", null) as Marker3D
+	_active_chair_bodies = seat.get("chair_bodies", [])
 	_seat_index = int(seat.get("index", -1))
 	set_move_target(_seat_stand_position, 0.55)
 	_auto_direct_waypoints = true
@@ -149,39 +192,60 @@ func is_sitting() -> bool:
 
 func _route_to_target(target: Vector3) -> Array[Vector3]:
 	var waypoints: Array[Vector3] = []
-	if target.x < -9.0 and global_position.x > -8.0:
-		var route_z := global_position.z
-		if route_z > 1.55 and route_z < 4.5:
-			route_z = 4.2
-			waypoints.append(Vector3(global_position.x, 0.02, route_z))
-		waypoints.append(Vector3(-6.25, 0.02, route_z))
-		waypoints.append(Vector3(-6.25, 0.02, 0.0))
-		waypoints.append(Vector3(-8.2, 0.02, 0.0))
-		waypoints.append(Vector3(-10.0, 0.02, 0.0))
-		waypoints.append(Vector3(-10.5, 0.02, -3.0))
-		waypoints.append(Vector3(-16.0, 0.02, -3.0))
-		waypoints.append(Vector3(target.x, 0.02, -3.0))
-	elif _is_parking_to_road_route(target, global_position):
-		waypoints.append(Vector3(4.4, 0.02, -19.7))
-		waypoints.append(Vector3(10.4, 0.02, -18.0))
-		waypoints.append(target)
-	elif target.y > 1.0 and global_position.y < 1.0:
-		if global_position.z > 4.5:
+	var route_origin := global_position
+
+	# 1. Descending from Mezzanine Floor 2 if target is on Ground Floor
+	if target.y < 1.0 and route_origin.y > 1.0:
+		waypoints.append(STAIR_TOP)
+		waypoints.append(STAIR_LANDING)
+		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
+		route_origin = waypoints[-1]
+
+	# 2. Routing from Rear Parking Area (Z < -7.1) to South / Indoor areas
+	if route_origin.z < -7.1 and target.z >= -7.0:
+		waypoints.append(EAST_WALKWAY_NORTH)
+		waypoints.append(EAST_WALKWAY_SOUTH)
+		route_origin = waypoints[-1]
+
+	# 3. Routing from Coffee Academy / Self-Service (X < -7.0) to Main Hall / Exterior
+	if route_origin.x < -7.0 and target.x >= -7.0:
+		if route_origin.z < 5.0:
+			waypoints.append(ACADEMY_DOOR_WEST)
+			waypoints.append(ACADEMY_DOOR_EAST)
+			route_origin = waypoints[-1]
+
+	# 4. Climbing to Mezzanine Floor 2 (only in Main Hall)
+	if target.y > 1.0 and route_origin.y < 1.0:
+		if route_origin.z > 4.6:
 			waypoints.append(Vector3(0.0, 0.02, 4.2))
 		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
 		waypoints.append(STAIR_LANDING)
 		waypoints.append(STAIR_TOP)
-	elif target.y < 1.0 and global_position.y > 1.0:
-		if global_position.z < -3.05:
-			waypoints.append(Vector3(global_position.x, global_position.y, -2.65))
-		if global_position.x > 2.2:
-			waypoints.append(Vector3(1.7, global_position.y, -2.65))
-		waypoints.append(Vector3(1.7, global_position.y, -1.25))
-		waypoints.append(STAIR_TOP)
-		waypoints.append(STAIR_LANDING)
-		waypoints.append(STAIR_BOTTOM + Vector3(0, 0.02, 0))
-		waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 4.0))
-	var route_origin := global_position if waypoints.is_empty() else waypoints[-1]
+		waypoints.append(target)
+		return waypoints
+
+	# 5. Routing into Rear Parking Area (Z < -7.1)
+	if target.z < -7.1 and route_origin.z >= -7.1:
+		if route_origin.z < 4.6 and route_origin.x < 7.0:
+			waypoints.append(Vector3(0.0, 0.02, 5.4))
+		waypoints.append(EAST_WALKWAY_SOUTH)
+		waypoints.append(EAST_WALKWAY_NORTH)
+		waypoints.append(target)
+		return waypoints
+
+	# 6. Routing into Coffee Academy / Self-Service Room (X < -7.0, Z < 5.0)
+	if target.x < -7.0 and target.z < 5.0 and route_origin.x >= -7.0:
+		if route_origin.z > 5.2:
+			waypoints.append(Vector3(0.0, 0.02, 4.2))
+		elif route_origin.z < -2.0:
+			waypoints.append(Vector3(SERVICE_COUNTER_WEST_X, 0.02, SERVICE_COUNTER_APPROACH_Z))
+			waypoints.append(Vector3(SERVICE_COUNTER_WEST_X, 0.02, 2.0))
+		waypoints.append(ACADEMY_DOOR_EAST)
+		waypoints.append(ACADEMY_DOOR_WEST)
+		waypoints.append(target)
+		return waypoints
+
+	# 7. Routing behind Main Hall Service Counter
 	if _needs_service_counter_entry(target, route_origin):
 		if route_origin.z > 4.5:
 			route_origin = Vector3(0.0, 0.02, 4.2)
@@ -190,38 +254,24 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 			route_origin = Vector3(0.9, 0.02, 4.0)
 			waypoints.append(route_origin)
 		if route_origin.x > SERVICE_COUNTER_WEST_X:
-			route_origin.x = SERVICE_COUNTER_WEST_X
+			route_origin = Vector3(SERVICE_COUNTER_WEST_X, 0.02, route_origin.z)
 			waypoints.append(route_origin)
 		if route_origin.z > SERVICE_COUNTER_APPROACH_Z:
 			route_origin = Vector3(SERVICE_COUNTER_WEST_X, 0.02, SERVICE_COUNTER_APPROACH_Z)
 			waypoints.append(route_origin)
 		waypoints.append(Vector3(target.x, 0.02, SERVICE_COUNTER_APPROACH_Z))
-	if target.y > 1.0 and target.z < -2.7 and route_origin.z > -2.7:
-		waypoints.append(Vector3(1.7, target.y, STAIR_TOP.z))
-		waypoints.append(Vector3(1.7, target.y, -2.65))
-		waypoints.append(Vector3(target.x, target.y, -2.65))
-		waypoints.append(Vector3(target.x, target.y, -3.2))
+
 	waypoints.append(target)
 	return waypoints
-
-
-func _is_parking_to_road_route(target: Vector3, origin: Vector3) -> bool:
-	return (
-		target.x >= 10.0
-		and target.x <= 16.0
-		and target.z >= -30.0
-		and target.z <= 35.0
-		and origin.x < 10.0
-		and origin.z >= -25.0
-		and origin.z <= -11.0
-	)
 
 
 func _needs_service_counter_entry(target: Vector3, route_origin: Vector3) -> bool:
 	return (
 		target.y < 1.0
+		and target.x >= -6.8
+		and target.x <= 5.5
 		and target.z < -2.0
-		and absf(target.x) <= 4.5
+		and target.z >= -6.9
 		and route_origin.y < 1.0
 		and route_origin.z > -2.0
 	)
@@ -233,25 +283,22 @@ func _set_next_auto_waypoint() -> void:
 		_auto_move_active = false
 		_finish_pending_seat()
 		return
-	var current_waypoint := _auto_waypoints[_auto_waypoint_index]
-	var previous_waypoint := _auto_waypoints[_auto_waypoint_index - 1]
-	_auto_direct_waypoints = (
-		_auto_direct_route
-		or current_waypoint.distance_to(STAIR_LANDING) < 0.1
-		or (
-			previous_waypoint.distance_to(STAIR_LANDING) < 0.1
-			and (
-				current_waypoint.distance_to(STAIR_TOP) < 0.1
-				or current_waypoint.distance_to(STAIR_BOTTOM) < 0.1
-			)
-		)
-		or (
-			previous_waypoint.distance_to(STAIR_BOTTOM) < 0.1
-			and current_waypoint.distance_to(Vector3(STAIR_BOTTOM.x, 0.02, 4.0)) < 0.1
-		)
-	)
 	navigation_agent.target_position = _auto_waypoints[_auto_waypoint_index]
 	_navigation_wait = 0.0
+
+
+func _set_chair_collision_disabled(disabled: bool) -> void:
+	if disabled:
+		collision_mask = _standing_collision_mask & (~FURNITURE_LAYER_BIT)
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				add_collision_exception_with(body)
+	else:
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				remove_collision_exception_with(body)
+		_active_chair_bodies.clear()
+		collision_mask = _standing_collision_mask
 
 
 func _finish_pending_seat() -> void:
@@ -263,13 +310,17 @@ func _finish_pending_seat() -> void:
 	_auto_move_active = false
 	_is_sitting = true
 	_pending_seat = false
+	_set_chair_collision_disabled(true)
 	_collision_shape.set_deferred("disabled", true)
-	_visual_root.position.y = 0.0
-	_camera_pivot.position.y = 1.25
-	CHARACTER_VISUAL.set_sitting(_animation_player, true)
+	if is_instance_valid(_seat_marker) and _seat_marker.has_meta("visual_offset"):
+		_seat_visual_offset = _seat_marker.get_meta("visual_offset")
+	_visual_root.position = _seat_visual_offset
 	sat_down.emit(_seat_index)
+	_is_walking = false
+	CHARACTER_VISUAL.set_sitting(_animation_player, true, _visual_root)
 	if is_instance_valid(_animation_player):
 		_animation_player.speed_scale = 1.0
+	_update_camera()
 
 
 func _stand_up() -> void:
@@ -279,12 +330,14 @@ func _stand_up() -> void:
 	rotation.y = _seat_facing_yaw
 	velocity = Vector3.ZERO
 	_is_sitting = false
+	_visual_root.position = Vector3.ZERO
+	CHARACTER_VISUAL.set_sitting(_animation_player, false, _visual_root)
 	_collision_shape.set_deferred("disabled", false)
-	_visual_root.position.y = 0.0
-	_camera_pivot.position.y = 1.55
-	CHARACTER_VISUAL.set_sitting(_animation_player, false)
+	_set_chair_collision_disabled(false)
+	_seat_marker = null
 	stood_up.emit(_seat_index)
 	_seat_index = -1
+	_update_camera()
 
 
 func cancel_auto_move() -> void:
@@ -299,34 +352,12 @@ func teleport_to(target: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_auto_move_active = false
 	_auto_direct_waypoints = false
-	_auto_direct_route = false
-	_auto_waypoints.clear()
-	_auto_waypoint_index = 0
-	_navigation_wait = 0.0
 	_virtual_move = Vector2.ZERO
 	_pending_seat = false
-	_movement_input_active = false
-
-
-func respawn() -> void:
-	teleport_to(RESPAWN_POSITION)
-	rotation.y = 0.0
-	_camera_yaw = 0.0
-	_camera_pitch = deg_to_rad(12.0)
-	_camera_collision_distance = _camera_distance
-	_sprint_pressed = false
-	_seat_index = -1
-	_visual_root.position = Vector3.ZERO
-	_camera_pivot.position.y = 1.55
-	_collision_shape.set_deferred("disabled", false)
-	_set_walking(false)
 	_update_camera()
 
 
 func _physics_process(delta: float) -> void:
-	if global_position.y < FALL_RESPAWN_HEIGHT:
-		respawn()
-		return
 	if _is_sitting:
 		global_position = _seat_target
 		velocity = Vector3.ZERO
@@ -350,9 +381,10 @@ func _physics_process(delta: float) -> void:
 	elif _auto_move_active:
 		_movement_input_active = false
 		var to_target := _auto_move_target - global_position
+		var vertical_gap := absf(_auto_move_target.y - global_position.y)
 		to_target.y = 0.0
 		var arrival_radius := _auto_move_radius + (0.05 if _pending_seat else 0.0)
-		if to_target.length() <= arrival_radius:
+		if to_target.length() <= arrival_radius and vertical_gap < 0.75:
 			_auto_move_active = false
 			_finish_pending_seat()
 		elif _auto_direct_waypoints:
@@ -365,7 +397,7 @@ func _physics_process(delta: float) -> void:
 					to_waypoint.y = 0.0
 			if _auto_move_active:
 				direction = to_waypoint.normalized()
-				movement_strength = minf(1.0, (to_target.length() - _auto_move_radius) / 0.7)
+				movement_strength = clampf((to_target.length() + vertical_gap - _auto_move_radius) / 0.7, 0.35, 1.0)
 		elif navigation_agent.is_navigation_finished():
 			var waypoint := _auto_waypoints[_auto_waypoint_index]
 			var to_waypoint := waypoint - global_position
@@ -431,7 +463,12 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(_animation_player):
 			_animation_player.speed_scale = 1.0
 	move_and_slide()
-	if _pending_seat and _auto_move_active and Vector2(_seat_target.x - global_position.x, _seat_target.z - global_position.z).length() <= _auto_move_radius:
+	if (
+		_pending_seat
+		and _auto_move_active
+		and absf(_seat_target.y - global_position.y) < 0.75
+		and Vector2(_seat_target.x - global_position.x, _seat_target.z - global_position.z).length() <= _auto_move_radius
+	):
 		_auto_move_active = false
 		_finish_pending_seat()
 	_update_camera()
@@ -458,9 +495,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_mouse_camera_drag = event.pressed and _is_camera_drag_position(event.position)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_camera_distance = maxf(1.7, _camera_distance - 0.35)
+			_camera_distance = maxf(MIN_CAMERA_DISTANCE, _camera_distance - 0.15)
 		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_camera_distance = minf(8.0, _camera_distance + 0.35)
+			_camera_distance = minf(MAX_CAMERA_DISTANCE, _camera_distance + 0.15)
 	elif (
 		event is InputEventMouseMotion
 		and OS.get_name() != "Android"
@@ -486,26 +523,65 @@ func _orbit_camera(delta: Vector2) -> void:
 	_update_camera()
 
 
-func _update_camera(delta: float = 1.0 / 60.0) -> void:
+func _update_camera() -> void:
 	if not is_instance_valid(_camera_pivot) or not is_instance_valid(_camera):
 		return
-	_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0)
-	_camera_collision_probe.target_position = Vector3(0, 0, -_camera_distance)
-	_camera_collision_probe.force_raycast_update()
-	if _camera_collision_probe.is_colliding() and _camera_collision_probe.get_collision_normal().y < -0.7:
-		_camera_pitch = minf(_camera_pitch, deg_to_rad(4.0))
-		_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0)
-		_camera_collision_probe.force_raycast_update()
-	if _camera_collision_probe.is_colliding():
-		var hit_distance := _camera_pivot.global_position.distance_to(
-			_camera_collision_probe.get_collision_point()
+	var pivot_height := SITTING_PIVOT_HEIGHT if _is_sitting else STANDING_PIVOT_HEIGHT
+	var shoulder_world := Vector3(-SHOULDER_RIGHT_OFFSET, 0.0, 0.0).rotated(Vector3.UP, _camera_yaw)
+	if is_inside_tree() and get_world_3d() != null:
+		# Prevent the right-shoulder pivot itself from entering a side wall
+		var space_state := get_world_3d().direct_space_state
+		var head_origin := global_position + Vector3(0.0, pivot_height, 0.0)
+		var shoulder_query := PhysicsRayQueryParameters3D.create(
+			head_origin,
+			head_origin + shoulder_world * 1.35,
+			CAMERA_COLLISION_MASK
 		)
-		_camera_collision_distance = minf(_camera_collision_distance, maxf(0.45, hit_distance - 0.28))
+		var shoulder_hit := space_state.intersect_ray(shoulder_query)
+		if not shoulder_hit.is_empty():
+			var safe_len := maxf(0.0, head_origin.distance_to(shoulder_hit["position"]) - CAMERA_SPHERE_RADIUS)
+			shoulder_world = shoulder_world.normalized() * minf(SHOULDER_RIGHT_OFFSET, safe_len)
+		_camera_pivot.global_position = head_origin + shoulder_world
 	else:
-		_camera_collision_distance = move_toward(
-			_camera_collision_distance,
-			_camera_distance,
-			maxf(delta, 0.0) * 5.5
-		)
-	_camera.position = Vector3(0, 0, -_camera_collision_distance)
-	_camera.look_at(_camera_pivot.global_position, Vector3.UP)
+		_camera_pivot.position = Vector3(shoulder_world.x, pivot_height, shoulder_world.z)
+
+	_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0.0)
+
+	# 1. Anti-clipping zoom-in using SpringArm3D + ShapeCast3D (SphereShape radius 0.25m)
+	var desired_distance := _camera_distance
+	if is_instance_valid(_spring_arm):
+		_spring_arm.spring_length = desired_distance
+	var safe_distance := desired_distance
+	if is_inside_tree() and is_instance_valid(_camera_shapecast) and get_world_3d() != null:
+		_camera_shapecast.target_position = Vector3(0.0, 0.0, -desired_distance)
+		_camera_shapecast.force_shapecast_update()
+		if _camera_shapecast.is_colliding():
+			var safe_fraction := _camera_shapecast.get_closest_collision_safe_fraction()
+			safe_distance = maxf(0.36, desired_distance * safe_fraction - 0.05)
+	_effective_camera_distance = safe_distance
+
+	var desired_cam_local := Vector3(0.0, 0.0, -safe_distance)
+	_camera.position = desired_cam_local
+
+	# 2. Ceiling/roof proximity detection (RayCast3D upward + auto tilt-down)
+	_auto_tilt_down = 0.0
+	if is_inside_tree() and is_instance_valid(_ceiling_raycast) and get_world_3d() != null:
+		_ceiling_raycast.global_position = _camera.global_position
+		_ceiling_raycast.global_rotation = Vector3.ZERO
+		_ceiling_raycast.target_position = Vector3(0.0, CEILING_CHECK_HEIGHT, 0.0)
+		_ceiling_raycast.force_raycast_update()
+		if _ceiling_raycast.is_colliding():
+			var hit_point := _ceiling_raycast.get_collision_point()
+			var clearance := hit_point.y - _camera.global_position.y
+			if clearance < CEILING_CHECK_HEIGHT:
+				var proximity_ratio := clampf((CEILING_CHECK_HEIGHT - clearance) / CEILING_CHECK_HEIGHT, 0.0, 1.0)
+				_auto_tilt_down = proximity_ratio * deg_to_rad(26.0)
+				if clearance < 0.30:
+					_camera.global_position.y = hit_point.y - 0.30
+
+	_effective_camera_pitch = clampf(_camera_pitch + _auto_tilt_down, min_camera_pitch, deg_to_rad(44.0))
+	var forward_dir := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
+	var look_drop := -0.32 - tan(_auto_tilt_down) * 1.45
+	var look_target := _camera_pivot.global_position + Vector3(0.0, look_drop, 0.0) + forward_dir * 2.2
+	if is_inside_tree():
+		_camera.look_at(look_target, Vector3.UP)
