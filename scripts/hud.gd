@@ -57,7 +57,7 @@ class PatienceGradientBar extends Control:
 			var seg_w := minf(x1, 2.0 + fill_w) - x0
 			var scaled := t0 * float(stops.size() - 1)
 			var idx := mini(int(floor(scaled)), stops.size() - 2)
-			var col := stops[idx].lerp(stops[idx + 1], scaled - float(idx))
+			var col: Color = stops[idx].lerp(stops[idx + 1], scaled - float(idx))
 			draw_rect(Rect2(Vector2(x0, 2.0), Vector2(seg_w, r.size.y - 4.0)), col, true)
 		draw_rect(r, Color(0.831, 0.686, 0.216, 0.55), false, 1.0)
 

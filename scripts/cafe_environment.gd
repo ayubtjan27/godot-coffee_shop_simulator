@@ -356,7 +356,7 @@ func _build_second_floor() -> void:
 		_box_layered("Balcony laptop %d" % b_idx, Vector3(0.36, 0.03, 0.26), Vector3(bx + 0.05, MEZZANINE_FLOOR_Y + 0.82, bz), STEEL, 0.35, false, 0)
 		var btbl_col := get_node_or_null("Balcony edge table %d collision" % b_idx) as StaticBody3D
 		for side in [-1.0, 1.0]:
-			var cz := bz + side * 0.68
+			var cz: float = bz + side * 0.68
 			var cyaw := 0.0 if side < 0 else PI
 			_box_layered("Balcony chair seat %d_%s" % [b_idx, "N" if side < 0 else "S"], Vector3(0.56, 0.08, 0.54), Vector3(bx, MEZZANINE_FLOOR_Y + 0.44, cz), WOOD_OAK, 0.62, true, LAYER_FURNITURE)
 			_box_layered("Balcony chair back %d_%s" % [b_idx, "N" if side < 0 else "S"], Vector3(0.56, 0.44, 0.08), Vector3(bx, MEZZANINE_FLOOR_Y + 0.74, cz + side * 0.24), WOOD, 0.66, true, LAYER_FURNITURE)
@@ -564,7 +564,7 @@ func _build_decor() -> void:
 				0
 			)
 			for item_index in range(3):
-				var item_x := shelf_x - 0.44 + item_index * 0.44
+				var item_x: float = shelf_x - 0.44 + item_index * 0.44
 				var item_color: Color = [Color(0.58, 0.38, 0.20), FOREST, Color(0.84, 0.80, 0.72)][item_index]
 				_box_layered(
 					"Backbar coffee jar",

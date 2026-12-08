@@ -97,7 +97,7 @@ static func build_phase2_academy_and_self_service(env: Node3D) -> void:
 	_textured_board(env, "Academy Brew Ratio Guide", Vector3(1.85, 1.38, 0.06), Vector3(-11.9, 2.35, -6.72), "res://assets/textures/brew_guide.png", 0.45)
 
 	for side_s in [-1.0, 1.0]:
-		var sx := -13.0 + side_s * 3.85
+		var sx: float = -13.0 + side_s * 3.85
 		for lvl in range(2):
 			var sy := 1.95 + lvl * 0.62
 			env.call("_box_layered", "Academy bean shelf", Vector3(1.65, 0.08, 0.36), Vector3(sx, sy, -6.66), WOOD_OAK, 0.66, false, 0)
@@ -240,7 +240,7 @@ static func build_phase3_patio_and_garden(env: Node3D) -> void:
 		umbrella.material_override = umat
 		env.add_child(umbrella)
 		for side in [-1.0, 1.0]:
-			var cz := tpos.z + side * 0.76
+			var cz: float = tpos.z + side * 0.76
 			var yaw := 0.0 if side < 0.0 else PI
 			var cbodies := _add_chair(env, "Patio black chair %d_%s" % [t_idx, "N" if side < 0 else "S"], Vector3(tpos.x, 0.0, cz), yaw)
 			cbodies.append(tbl_body)
@@ -292,7 +292,7 @@ static func build_phase3_patio_and_garden(env: Node3D) -> void:
 		var forward := Vector3(0, 0, 1).rotated(Vector3.UP, byaw)
 		var right_vec := Vector3(1, 0, 0).rotated(Vector3.UP, byaw)
 		for slot in [-0.42, 0.42]:
-			var seat_pos := bpos + right_vec * slot
+			var seat_pos: Vector3 = bpos + right_vec * slot
 			env.call("_register_seat_marker", seat_pos, byaw, forward * 0.82, Vector3(0.0, 0.06, 0.08), bench_bodies, "garden")
 
 	# Bollard Garden Lights & Shade Trees (preserving "Garden tree trunk collision" for test_hud_layout!)

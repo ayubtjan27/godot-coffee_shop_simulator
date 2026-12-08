@@ -522,6 +522,10 @@ if (-not $SkipBuild) {
         $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
         [System.IO.File]::WriteAllText($presetPath, $updatedPreset, $utf8WithoutBom)
         [System.IO.File]::WriteAllText($projectSettingsPath, $updatedProjectSettings, $utf8WithoutBom)
+        $exportedScriptCache = Join-Path $projectDir ".godot\exported"
+        if (Test-Path -LiteralPath $exportedScriptCache -PathType Container) {
+            Remove-Item -LiteralPath $exportedScriptCache -Recurse -Force
+        }
         Write-Host "Mengimpor resource Godot..." -ForegroundColor Cyan
         Invoke-Godot -Arguments @("--headless", "--editor", "--path", $projectDir, "--import", "--quit")
         Write-Host "Mengekspor APK Android..." -ForegroundColor Cyan
