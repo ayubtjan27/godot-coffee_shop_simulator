@@ -1,5 +1,8 @@
 extends Node
 
+const POS_2026_SCRIPT = preload("res://scripts/pos_2026_system.gd")
+const PG_BRIDGE_SCRIPT = preload("res://scripts/postgres_data_bridge.gd")
+
 signal state_changed
 signal order_changed
 signal feedback_changed(message: String)
@@ -7,30 +10,51 @@ signal customer_served(customer: Node3D)
 signal customer_at_pickup(customer: Node3D)
 signal customer_at_counter(customer: Node3D)
 signal profile_changed
+signal camera_settings_changed
+signal missions_changed
+signal pickup_called(customer_names: PackedStringArray, drink_name: String)
+signal pos_updated
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
 const STATION_POSITIONS := {
 	"cashier": Vector3(-2.2, 0, -2.65),
 	"espresso": Vector3(-0.65, 0, -2.65),
 	"milk": Vector3(0.65, 0, -2.65),
-	"syrup": Vector3(2.25, 0, -2.65),
-	"mixing": Vector3(3.65, 0, -2.65),
+	"syrup": Vector3(1.95, 0, -2.65),
+	"sugar": Vector3(2.70, 0, -2.65),
+	"mixing": Vector3(3.45, 0, -2.65),
+	"cup_rack": Vector3(4.15, 0, -2.65),
 	"pickup": Vector3(5.15, 0, -2.65),
 	"academy": Vector3(-13.0, 0, -2.35),
 	"self_service": Vector3(-13.2, 0, 0.25),
 }
 const STATION_LABELS := {
-	"cashier": "Kasir",
+	"cashier": "Kasir POS 2026",
 	"espresso": "Mesin espresso",
 	"milk": "Steamer susu",
-	"syrup": "Sirup & bahan",
+	"syrup": "Dispenser sirup",
+	"sugar": "Stasiun gula",
 	"mixing": "Mixing & finishing",
+	"cup_rack": "Rak gelas dine-in",
 	"pickup": "Meja pickup",
-	"academy": "Akademi Kopi",
-	"self_service": "Bar Mandiri",
+	"academy": "Akademi Kopi (Pelanggan)",
+	"self_service": "Bar Mandiri (Pelanggan)",
+}
+const STATION_ROLES := {
+	"cashier": "bartender",
+	"espresso": "bartender",
+	"milk": "bartender",
+	"syrup": "bartender",
+	"sugar": "bartender",
+	"mixing": "bartender",
+	"cup_rack": "bartender",
+	"pickup": "bartender",
+	"academy": "customer",
+	"self_service": "customer",
 }
 const ZONE_DESTINATIONS := {
 	"main_hall": Vector3(0.0, 0.0, 2.8),
+	"store_manager": Vector3(-4.85, 0.0, -0.55),
 	"mezzanine": Vector3(-0.5, 3.2, -3.4),
 	"academy": Vector3(-13.0, 0.0, -2.35),
 	"self_service": Vector3(-13.2, 0.0, 0.25),
@@ -42,6 +66,7 @@ const ZONE_DESTINATIONS := {
 }
 const ZONE_LABELS := {
 	"main_hall": "Main Hall",
+	"store_manager": "Kepala Toko",
 	"mezzanine": "Lantai 2 Mezzanine",
 	"academy": "Coffee Academy",
 	"self_service": "Bar Mandiri",
@@ -51,34 +76,17 @@ const ZONE_LABELS := {
 	"main_road": "Jalan Utama",
 	"parking": "Parkiran",
 }
-const DRINKS := [
-	{
-		"name": "Kopi Gula Aren",
-		"price": 28000,
-		"syrup": true,
-		"milk": true,
-		"iced": true,
-	},
-	{
-		"name": "Cappuccino",
-		"price": 30000,
-		"syrup": false,
-		"milk": true,
-		"iced": false,
-	},
-	{
-		"name": "Americano",
-		"price": 24000,
-		"syrup": false,
-		"milk": false,
-		"iced": true,
-	},
-]
+const DRINKS := PG_BRIDGE_SCRIPT.SEED_DRINK_RECIPES
 const LOCAL_SAVE_PATH := "user://coffee_shop_save.cfg"
+const MAX_BATCH_ORDERS := 4
 
 var cash := 150000
 var reputation := 60
 var cups_sold := 0
+var player_exp := 0
+var business_exp := 0
+var gross_revenue := 0
+var total_buyers := 0
 var stamina := 100
 var max_stamina := 100
 var business_level := 1
@@ -98,18 +106,33 @@ var current_step := 0
 var mistakes := 0
 var order_patience := 1.0
 var _order_elapsed := 0.0
-const ORDER_PATIENCE_DURATION := 150.0
+const ORDER_PATIENCE_DURATION := 220.0
 var active_customer: Node3D
 var queued_customers: Array[Node3D] = []
+var batch_orders: Array[Dictionary] = []
+var active_batch_indices: Array[int] = []
 var pickup_orders: Array[Dictionary] = []
 var cashier_position := Vector3(-2.2, 0, 0.45)
 var seat_position := Vector3(3.2, 0, 2.4)
 var exit_position := Vector3(0, 0, 4.2)
 var pickup_position := Vector3(5.15, 0, 0.45)
+var store_manager_position := Vector3(-5.25, 0.0, -0.95)
+
+var pos_system: RefCounted = POS_2026_SCRIPT.new()
+var coffee_stations: Array = PG_BRIDGE_SCRIPT.SEED_COFFEE_STATIONS.duplicate(true)
+var store_manager: Dictionary = PG_BRIDGE_SCRIPT.DEFAULT_STORE_MANAGER.duplicate(true)
+var daily_missions: Array[Dictionary] = []
+var current_mission := "Selesaikan 5 gelas kopi sesuai pesanan dari Kepala Toko"
+var active_mission_code := "MSN_STORE_001"
+var mission_progress := 0
+var mission_target := 5
+var camera_settings: Dictionary = PG_BRIDGE_SCRIPT.DEFAULT_CAMERA_SETTINGS.duplicate(true)
+
 var api_player_id := 0
+var business_listing_id := 0
 var player_code := ""
-var display_name := "Barista"
-var business_name := "Coffee Shop"
+var display_name := "Raka Pratama"
+var business_name := "Kopi Senja Corner"
 var player_bio := ""
 var business_tagline := ""
 var district_zone := "taman_kota"
@@ -130,9 +153,14 @@ func _ready() -> void:
 	_http = HTTPRequest.new()
 	_http.timeout = 15.0
 	add_child(_http)
+	daily_missions = PG_BRIDGE_SCRIPT.build_daily_missions_for_day(day_count)
+	_sync_primary_mission_summary()
 	customer_at_pickup.connect(_on_customer_at_pickup)
 	customer_at_counter.connect(_on_customer_at_counter)
 	_load_local_progress()
+	if daily_missions.is_empty():
+		daily_missions = PG_BRIDGE_SCRIPT.build_daily_missions_for_day(day_count)
+		_sync_primary_mission_summary()
 	api_player_id = _read_player_id()
 	if api_player_id > 0:
 		_load_profile()
@@ -141,7 +169,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not current_order.is_empty():
 		_order_elapsed += delta
-		order_patience = clampf(1.0 - (_order_elapsed / ORDER_PATIENCE_DURATION) * 0.85, 0.15, 1.0)
+		var timeout_sec := maxf(90.0, float(current_order.get("order_timeout_sec", ORDER_PATIENCE_DURATION)))
+		order_patience = clampf(1.0 - (_order_elapsed / timeout_sec) * 0.85, 0.15, 1.0)
 	else:
 		_order_elapsed = 0.0
 		order_patience = 1.0
@@ -155,10 +184,135 @@ func _process(delta: float) -> void:
 			_complete_pickup(index)
 
 
+func can_bartender_use_station(station_id: String) -> bool:
+	return str(STATION_ROLES.get(station_id, "bartender")) == "bartender"
+
+
+func can_bartender_enter_zone(zone_id: String) -> bool:
+	return not ["academy", "self_service", "academy_zone"].has(zone_id)
+
+
+func set_camera_view_mode(view_mode: String) -> void:
+	if not ["first_person_hands", "third_person_back", "five_person_wide"].has(view_mode):
+		return
+	camera_settings["view_mode"] = view_mode
+	camera_settings_changed.emit()
+	record_mission_progress("zoom_view_check", 1)
+	_save_local_progress()
+
+
+func update_camera_zoom_settings(fields: Dictionary) -> void:
+	for key in ["view_mode", "zoom_distance", "min_zoom", "max_zoom", "pinch_sensitivity", "wheel_sensitivity"]:
+		if fields.has(key):
+			camera_settings[key] = fields[key]
+	camera_settings["min_zoom"] = clampf(float(camera_settings.get("min_zoom", 0.60)), 0.45, 2.0)
+	camera_settings["max_zoom"] = clampf(float(camera_settings.get("max_zoom", 8.50)), 2.4, 12.0)
+	camera_settings["zoom_distance"] = clampf(
+		float(camera_settings.get("zoom_distance", 1.50)),
+		float(camera_settings["min_zoom"]),
+		float(camera_settings["max_zoom"])
+	)
+	camera_settings_changed.emit()
+	_save_local_progress()
+
+
+func record_mission_progress(target_type: String, delta_amount: int = 1) -> void:
+	if delta_amount <= 0:
+		return
+	var changed := false
+	for mission in daily_missions:
+		if str(mission.get("target_type", "")) != target_type:
+			continue
+		if bool(mission.get("is_completed", false)):
+			continue
+		var target_cnt := maxi(1, int(mission.get("target_count", 1)))
+		var next_cnt := mini(target_cnt, int(mission.get("current_count", 0)) + delta_amount)
+		if next_cnt != int(mission.get("current_count", 0)):
+			mission["current_count"] = next_cnt
+			changed = true
+			if next_cnt >= target_cnt:
+				mission["is_completed"] = true
+				_report("Misi Kepala Toko selesai: %s! Klaim hadiah pada %s." % [
+					mission.get("title", "Misi Harian"),
+					store_manager.get("manager_name", "Kepala Toko"),
+				])
+	if changed:
+		_sync_primary_mission_summary()
+		missions_changed.emit()
+		state_changed.emit()
+		_save_local_progress()
+
+
+func claim_daily_mission(mission_code: String) -> Dictionary:
+	for mission in daily_missions:
+		if str(mission.get("mission_code", "")) != mission_code:
+			continue
+		if not bool(mission.get("is_completed", false)):
+			return {"ok": false, "error": "Misi belum selesai."}
+		if not str(mission.get("claimed_at", "")).is_empty():
+			return {"ok": false, "error": "Hadiah misi ini sudah diklaim."}
+		var reward_cash := int(mission.get("reward_cash", 0))
+		var reward_exp := int(mission.get("reward_exp", 0))
+		var reward_rep := int(mission.get("reward_reputation", 0))
+		cash += reward_cash
+		_grant_player_exp(reward_exp)
+		reputation = clampi(reputation + reward_rep, 0, 100)
+		mission["claimed_at"] = Time.get_datetime_string_from_system(true)
+		_sync_primary_mission_summary()
+		missions_changed.emit()
+		state_changed.emit()
+		_report("%s menyerahkan bonus misi %s: +Rp %d, +%d EXP, +%d Reputasi!" % [
+			store_manager.get("manager_name", "Kepala Toko"),
+			mission.get("title", "Harian"),
+			reward_cash,
+			reward_exp,
+			reward_rep,
+		])
+		save_progress()
+		return {"ok": true, "mission": mission.duplicate(true)}
+	return {"ok": false, "error": "Kode misi tidak ditemukan."}
+
+
+func has_unclaimed_completed_mission() -> bool:
+	for mission in daily_missions:
+		if bool(mission.get("is_completed", false)) and str(mission.get("claimed_at", "")).is_empty():
+			return true
+	return false
+
+
+func _grant_player_exp(amount: int) -> void:
+	if amount <= 0:
+		return
+	player_exp += amount
+	business_exp += int(ceil(float(amount) * 0.8))
+	while player_exp >= player_level * 100:
+		player_exp -= player_level * 100
+		player_level += 1
+	while business_exp >= business_level * 140:
+		business_exp -= business_level * 140
+		business_level += 1
+
+
+func _sync_primary_mission_summary() -> void:
+	for mission in daily_missions:
+		if str(mission.get("claimed_at", "")).is_empty():
+			current_mission = str(mission.get("title", current_mission))
+			active_mission_code = str(mission.get("mission_code", active_mission_code))
+			mission_progress = int(mission.get("current_count", 0))
+			mission_target = maxi(1, int(mission.get("target_count", 1)))
+			return
+	if not daily_missions.is_empty():
+		var last: Dictionary = daily_missions[-1]
+		current_mission = "Semua misi Hari %d tuntas!" % day_count
+		active_mission_code = str(last.get("mission_code", "MSN_STORE_001"))
+		mission_progress = int(last.get("target_count", 1))
+		mission_target = maxi(1, int(last.get("target_count", 1)))
+
+
 func advance_game_minute() -> void:
 	world_time_minutes += 1
 	var expired_customers: Array[Node3D] = []
-	if is_instance_valid(active_customer) and active_customer.has_method("advance_wait_minute"):
+	if stage == "waiting" and is_instance_valid(active_customer) and active_customer.has_method("advance_wait_minute"):
 		if active_customer.call("advance_wait_minute"):
 			expired_customers.append(active_customer)
 	for customer in queued_customers.duplicate():
@@ -166,7 +320,9 @@ func advance_game_minute() -> void:
 			if customer.call("advance_wait_minute"):
 				expired_customers.append(customer)
 	for customer in expired_customers:
-		if customer == active_customer:
+		if customer == active_customer and stage == "waiting":
+			if not current_order.is_empty() and current_order.has("order_code"):
+				pos_system.call("expire_transaction", str(current_order["order_code"]))
 			active_customer = null
 			current_order = {}
 			current_step = 0
@@ -176,15 +332,19 @@ func advance_game_minute() -> void:
 			stage = "waiting"
 		else:
 			queued_customers.erase(customer)
-		_report("Pelanggan pergi karena menunggu lebih dari batas waktunya.")
+		_report("Pelanggan pergi karena batas waktu tunggu antrean habis.")
 	if not expired_customers.is_empty():
 		_reposition_queue()
-		_promote_customer()
+		if stage == "waiting" and active_customer == null and batch_orders.is_empty():
+			_promote_customer()
 		order_changed.emit()
 		state_changed.emit()
 	if world_time_minutes >= 24 * 60:
 		world_time_minutes = 0
 		day_count += 1
+		daily_missions = PG_BRIDGE_SCRIPT.build_daily_missions_for_day(day_count)
+		_sync_primary_mission_summary()
+		missions_changed.emit()
 		state_changed.emit()
 
 
@@ -221,6 +381,7 @@ func _apply_profile(profile: Dictionary) -> void:
 	player_code = str(profile.get("player_code", player_code))
 	display_name = str(profile.get("display_name", display_name))
 	business_name = str(profile.get("business_name", business_name))
+	business_listing_id = int(profile.get("business_listing_id", business_listing_id))
 	player_bio = str(profile.get("bio", player_bio))
 	business_tagline = str(profile.get("tagline", business_tagline))
 	district_zone = str(profile.get("district_zone", district_zone))
@@ -231,12 +392,16 @@ func _apply_profile(profile: Dictionary) -> void:
 	cash = _to_int(profile.get("cash", profile.get("balance", cash)), cash)
 	reputation = int(profile.get("reputation", reputation))
 	cups_sold = int(profile.get("cups_sold", cups_sold))
+	player_exp = int(profile.get("player_exp", profile.get("exp", player_exp)))
+	business_exp = int(profile.get("business_exp", business_exp))
 	stamina = int(profile.get("stamina", stamina))
 	max_stamina = int(profile.get("max_stamina", max_stamina))
 	business_level = int(profile.get("business_level", business_level))
 	player_level = int(profile.get("player_level", profile.get("level", player_level)))
 	day_count = int(profile.get("day_count", day_count))
 	shop_is_open = bool(profile.get("is_open", shop_is_open))
+	if profile.get("camera_settings") is Dictionary:
+		update_camera_zoom_settings(profile["camera_settings"])
 	_profile_loaded = true
 	var cache_error := _save_local_progress()
 	if cache_error != OK:
@@ -445,25 +610,58 @@ func _request_json(url: String, method: int, payload: Variant = null) -> Diction
 	return {"ok": true, "data": decoded}
 
 
+func get_queue_slot_position(queue_index: int) -> Vector3:
+	if queue_index < 3:
+		return cashier_position + Vector3(0.95 + float(queue_index) * 0.92, 0.0, 0.20)
+	var aisle_step := queue_index - 3
+	return Vector3(1.45, 0.0, -0.15 + float(aisle_step) * 0.90)
+
+
 func register_customer(customer: Node3D) -> void:
 	if not shop_is_open:
 		customer.queue_free()
 		return
-	customer.call("set_guest_name", _random_customer_name())
-	if randf() < 0.14:
-		customer.call("start_self_service", Vector3(-12.2, 0.02, 4.7))
-		order_changed.emit()
-		return
-	customer.call("begin_waiting", randi_range(12, 30))
-	if active_customer == null:
+	var guest_name := _random_customer_name()
+	customer.call("set_guest_name", guest_name)
+
+	# Route a share of real customers exclusively to Self-Service & Coffee Academy
+	if customer.has_method("start_self_service") and (active_customer != null or queued_customers.size() >= 1):
+		var roll := randf()
+		if roll < 0.14:
+			customer.call("start_self_service", Vector3(-13.2, 0.02, 0.35))
+			order_changed.emit()
+			return
+		elif roll < 0.24 and customer.has_method("start_academy_workshop"):
+			customer.call("start_academy_workshop", Vector3(-13.1, 0.02, -2.35))
+			order_changed.emit()
+			return
+
+	var preview_order := _create_order(guest_name)
+	customer.set_meta("preview_order", preview_order)
+	customer.call("begin_waiting", int(preview_order.get("order_timeout_sec", 200)))
+
+	# While barista is brewing, holding accepted orders, or serving, new customers wait in FIFO queue
+	if stage == "waiting" and active_customer == null and current_order.is_empty() and batch_orders.is_empty():
 		_activate_customer(customer)
 	else:
 		queued_customers.append(customer)
 		var queue_index := queued_customers.size() - 1
-		var queue_position := cashier_position + Vector3(0.95, 0, 0.85 + queue_index * 0.9)
-		customer.call("move_to", queue_position, "queue")
+		customer.call("move_to", get_queue_slot_position(queue_index), "queue")
 		_reposition_queue()
 	order_changed.emit()
+
+
+func get_customer_preview_order(customer: Node3D) -> Dictionary:
+	if not is_instance_valid(customer):
+		return {}
+	var assigned: Variant = customer.get("order")
+	if assigned is Dictionary and not (assigned as Dictionary).is_empty():
+		return assigned
+	if customer.has_meta("preview_order"):
+		var preview: Variant = customer.get_meta("preview_order")
+		if preview is Dictionary:
+			return preview
+	return {}
 
 
 func _activate_customer(customer: Node3D) -> void:
@@ -471,18 +669,25 @@ func _activate_customer(customer: Node3D) -> void:
 	current_order = {}
 	current_step = 0
 	mistakes = 0
+	_order_elapsed = 0.0
 	stage = "waiting"
 	customer.call("move_to", cashier_position, "counter")
 	order_changed.emit()
 	state_changed.emit()
-	_report("Pelanggan berjalan menuju kasir.")
+	_report("Pelanggan berjalan menuju kasir POS 2026.")
 
 
 func _on_customer_at_counter(customer: Node3D) -> void:
-	if customer != active_customer or not current_order.is_empty():
+	if customer != active_customer or not current_order.is_empty() or stage != "waiting" or not batch_orders.is_empty():
 		return
-	current_order = _create_order()
+	if customer.has_meta("preview_order") and customer.get_meta("preview_order") is Dictionary:
+		current_order = (customer.get_meta("preview_order") as Dictionary).duplicate(true)
+	else:
+		var cname := str(customer.get("customer_name")) if not str(customer.get("customer_name")).is_empty() else _random_customer_name()
+		current_order = _create_order(cname)
 	customer.call("assign_order", current_order, customer.global_position, "waiting")
+	if customer.has_method("begin_waiting"):
+		customer.call("begin_waiting", int(current_order.get("order_timeout_sec", 200)))
 	order_changed.emit()
 	state_changed.emit()
 	_report("%s tiba di kasir dan memesan %s." % [
@@ -500,73 +705,80 @@ func complete_customer_self_service(customer: Node3D) -> void:
 		return
 	coffee_stock -= 1
 	cash += SELF_SERVICE_PRICE
+	gross_revenue += SELF_SERVICE_PRICE
+	total_buyers += 1
 	cups_sold += 1
 	state_changed.emit()
 	order_changed.emit()
-	_report("%s menyelesaikan self-service. Saldo bertambah Rp 22.000." % customer.get("customer_name"))
+	_report("%s menyelesaikan Bar Mandiri (Self-Service). +Rp 22.000." % customer.get("customer_name"))
 	save_progress()
 
 
-func complete_five_step_craft(mode_label: String = "Akademi Kopi") -> void:
-	if not current_order.is_empty() and is_instance_valid(active_customer):
-		if stage == "waiting":
-			stage = "accepted"
-		_consume_stock("coffee", 1)
-		var steps: Array = current_order.get("steps", [])
-		current_step = steps.size()
-		stage = "ready"
-		order_changed.emit()
-		state_changed.emit()
-		_report("%s: 5 tahap peracikan %s selesai! Pilih sajian di meja pickup." % [
-			mode_label,
-			current_order.get("drink", "Kopi"),
-		])
+func complete_customer_academy_workshop(customer: Node3D) -> void:
+	if not is_instance_valid(customer):
 		return
-	cash += 12000
-	reputation = clampi(reputation + 2, 0, 100)
-	cups_sold += 1
+	const ACADEMY_WORKSHOP_FEE := 35000
+	if coffee_stock <= 0:
+		return
+	coffee_stock -= 1
+	cash += ACADEMY_WORKSHOP_FEE
+	gross_revenue += ACADEMY_WORKSHOP_FEE
+	total_buyers += 1
+	reputation = clampi(reputation + 1, 0, 100)
 	state_changed.emit()
 	order_changed.emit()
-	_report("%s: Sesi racik 5 tahap selesai! +Rp 12.000 & Reputasi +2." % mode_label)
+	_report("%s merampungkan sesi Coffee Academy Pelanggan. +Rp 35.000 & Reputasi +1." % customer.get("customer_name"))
 	save_progress()
 
 
-func _create_order() -> Dictionary:
-	var drink: Dictionary = DRINKS[randi_range(0, DRINKS.size() - 1)].duplicate()
-	var steps: Array[Dictionary] = [
-		{"kind": "beans", "label": "Choose the coffee beans.", "choice": "coffee_bean", "stock": ""},
-		{"kind": "espresso", "label": "Grind and pull the espresso shot.", "choice": "shots", "stock": "coffee"},
-	]
-	if drink["milk"]:
-		steps.append({"kind": "milk_type", "label": "Choose the requested milk.", "choice": "milk_type", "stock": ""})
-		steps.append({"kind": "milk", "label": "Steam milk to the requested temperature.", "choice": "milk_temp", "stock": "milk"})
-	if drink["syrup"]:
-		steps.append({"kind": "syrup", "label": "Pump the requested syrup.", "choice": "syrup_pumps", "stock": "syrup"})
-	steps.append({"kind": "sugar", "label": "Add the requested sugar.", "choice": "sugar_level", "stock": "sugar"})
-	if drink["iced"]:
-		steps.append({"kind": "ice", "label": "Add the requested ice.", "choice": "ice_level", "stock": "ice"})
-	steps.append({"kind": "mix", "label": "Mix and finish the drink.", "choice": "", "stock": ""})
+func complete_five_step_craft(_mode_label: String = "Akademi Kopi") -> void:
+	_report("Zona Coffee Academy & Self-Service dikhususkan bagi pelanggan.")
 
+
+func _create_order(preferred_customer_name: String = "") -> Dictionary:
+	var drink: Dictionary = DRINKS[randi_range(0, DRINKS.size() - 1)].duplicate(true)
+	var serving_mode: String = ["dine_in", "takeaway"][randi_range(0, 1)]
+	var steps: Array[Dictionary] = [
+		{"kind": "beans", "label": "Pilih biji kopi sesuai pesanan.", "choice": "coffee_bean", "stock": ""},
+		{"kind": "espresso", "label": "Giling & ekstraksi espresso shot.", "choice": "shots", "stock": "coffee"},
+	]
+	if bool(drink.get("milk", false)):
+		steps.append({"kind": "milk_type", "label": "Pilih varian susu pelanggan.", "choice": "milk_type", "stock": ""})
+		steps.append({"kind": "milk", "label": "Steam susu ke suhu yang diminta.", "choice": "milk_temp", "stock": "milk"})
+	if bool(drink.get("syrup", false)):
+		steps.append({"kind": "syrup", "label": "Takar pompa sirup di Syrup Station.", "choice": "syrup_pumps", "stock": "syrup"})
+	steps.append({"kind": "sugar", "label": "Takar gula/pemanis di Sugar Station.", "choice": "sugar_level", "stock": "sugar"})
+	if bool(drink.get("iced", false)):
+		steps.append({"kind": "ice", "label": "Tambahkan level es batu.", "choice": "ice_level", "stock": "ice"})
+	if serving_mode == "dine_in":
+		steps.append({"kind": "cup_dine_in", "label": "Ambil cangkir/gelas dine-in dari rak.", "choice": "", "stock": ""})
+	steps.append({"kind": "mix", "label": "Aduk & selesaikan di Mixing & Finishing Bar.", "choice": "", "stock": ""})
+
+	var cname := preferred_customer_name if not preferred_customer_name.is_empty() else _random_customer_name()
+	var timeout_sec := maxi(160, int(drink.get("order_timeout_sec", 210)))
 	var order := {
-		"customer_name": _random_customer_name(),
-		"drink": drink["name"],
-		"price": drink["price"],
+		"customer_name": cname,
+		"drink": str(drink["name"]),
+		"recipe_code": str(drink.get("code", "GULA_AREN")),
+		"price": int(drink["price"]),
+		"prep_time_sec": int(drink.get("prep_time_sec", 20)),
+		"order_timeout_sec": timeout_sec,
 		"steps": steps,
 		"coffee_bean": ["House Blend", "Single Origin"][randi_range(0, 1)],
 		"shots": randi_range(1, 2),
-		"syrup_pumps": randi_range(1, 3) if drink["syrup"] else 0,
-		"milk_type": ["Full cream", "Oat", "Soy"][randi_range(0, 2)] if drink["milk"] else "",
-		"milk_temp": [55, 60, 65][randi_range(0, 2)] if drink["milk"] else 0,
-		"sugar_level": randi_range(0, 2),
-		"ice_level": randi_range(0, 2) if drink["iced"] else 0,
-		"serving": ["dine_in", "takeaway"][randi_range(0, 1)],
+		"syrup_pumps": randi_range(1, 3) if bool(drink.get("syrup", false)) else 0,
+		"milk_type": ["Full cream", "Oat", "Soy"][randi_range(0, 2)] if bool(drink.get("milk", false)) else "",
+		"milk_temp": [55, 60, 65][randi_range(0, 2)] if bool(drink.get("milk", false)) else 0,
+		"sugar_level": randi_range(1, 2) if bool(drink.get("sugar", false)) else randi_range(0, 2),
+		"ice_level": randi_range(1, 2) if bool(drink.get("iced", false)) else 0,
+		"serving": serving_mode,
 	}
 	order["notes"] = _format_order_notes(order)
 	return order
 
 
 func _random_customer_name() -> String:
-	var names := ["Alya", "Bima", "Citra", "Dimas", "Nadia", "Raka", "Sinta"]
+	var names := ["Alya", "Bima", "Citra", "Dimas", "Nadia", "Raka", "Sinta", "Fajar", "Laras", "Reza"]
 	return names[randi_range(0, names.size() - 1)]
 
 
@@ -576,40 +788,167 @@ func _format_order_notes(order: Dictionary) -> String:
 		order["coffee_bean"],
 		order["shots"],
 	]
-	if order["syrup_pumps"] > 0:
-		notes += ", %d pump syrup" % order["syrup_pumps"]
-	if order["milk_temp"] > 0:
-		notes += ", %s %d°C" % [order["milk_type"], order["milk_temp"]]
+	if int(order.get("syrup_pumps", 0)) > 0:
+		notes += ", %d pump syrup" % int(order["syrup_pumps"])
+	if int(order.get("milk_temp", 0)) > 0:
+		notes += ", %s %d°C" % [order["milk_type"], int(order["milk_temp"])]
 	notes += ", sugar %d, ice %d, %s" % [
-		order["sugar_level"],
-		order["ice_level"],
-		"Dine-in" if order["serving"] == "dine_in" else "Take-away",
+		int(order.get("sugar_level", 0)),
+		int(order.get("ice_level", 0)),
+		"Dine-in" if order.get("serving", "dine_in") == "dine_in" else "Take-away",
 	]
 	return notes
 
 
 func accept_customer() -> void:
 	if stage != "waiting" or active_customer == null or current_order.is_empty():
-		_report("There is no customer ready to order.")
+		_report("Belum ada pelanggan siap pesan di kasir.")
 		return
+	var tx: Dictionary = pos_system.call(
+		"create_transaction",
+		current_order,
+		business_name,
+		display_name,
+		world_time_minutes
+	)
+	current_order["order_code"] = tx.get("order_code", "")
+	current_order["payment_method"] = tx.get("payment_method", "QRIS 2026 Instant")
+	current_order["payment_status"] = tx.get("payment_status", "AUTHORIZED_HOLD")
+	batch_orders = [{
+		"customer": active_customer,
+		"order": current_order.duplicate(true),
+	}]
+	active_batch_indices = [0]
+	_order_elapsed = 0.0
 	stage = "accepted"
+	pos_updated.emit()
 	order_changed.emit()
-	_report("Order accepted. Follow the notes, then start brewing.")
+	state_changed.emit()
+	_report("POS 2026 (%s • %s): Pesanan diterima. Ambil order lagi atau mulai meracik." % [
+		current_order["order_code"],
+		current_order["payment_method"],
+	])
+
+
+func can_take_another_order() -> bool:
+	return stage == "accepted" and not queued_customers.is_empty() and batch_orders.size() < MAX_BATCH_ORDERS
+
+
+func take_another_order() -> void:
+	if stage != "accepted":
+		_report("Terima pesanan aktif di kasir terlebih dahulu.")
+		return
+	if batch_orders.size() >= MAX_BATCH_ORDERS:
+		_report("Kapasitas tiket batch kasir penuh (%d pesanan)." % MAX_BATCH_ORDERS)
+		return
+	if queued_customers.is_empty():
+		_report("Tidak ada pelanggan lain di antrean saat ini.")
+		return
+	var next_customer: Node3D = queued_customers.pop_front()
+	_reposition_queue()
+	if not is_instance_valid(next_customer):
+		order_changed.emit()
+		return
+	var next_order := get_customer_preview_order(next_customer).duplicate(true)
+	if next_order.is_empty():
+		var cname := str(next_customer.get("customer_name")) if not str(next_customer.get("customer_name")).is_empty() else _random_customer_name()
+		next_order = _create_order(cname)
+	var tx: Dictionary = pos_system.call(
+		"create_transaction",
+		next_order,
+		business_name,
+		display_name,
+		world_time_minutes
+	)
+	next_order["order_code"] = tx.get("order_code", "")
+	next_order["payment_method"] = tx.get("payment_method", "QRIS 2026 Instant")
+	next_order["payment_status"] = tx.get("payment_status", "AUTHORIZED_HOLD")
+
+	var wait_slot := batch_orders.size()
+	var wait_pos := Vector3(1.85 + float(wait_slot % 3) * 0.68, 0.0, -0.50)
+	next_customer.call("assign_order", next_order, wait_pos, "waiting")
+	if next_customer.has_method("begin_waiting"):
+		next_customer.call("begin_waiting", int(next_order.get("order_timeout_sec", 220)))
+	batch_orders.append({
+		"customer": next_customer,
+		"order": next_order.duplicate(true),
+	})
+	_refresh_matching_batch_indices()
+	pos_updated.emit()
+	order_changed.emit()
+	state_changed.emit()
+	var same_count := get_same_drink_batch_count()
+	if same_count >= 2:
+		_report("Order %s (%s) masuk POS 2026! %dx %s siap di-Batch Brew sekaligus!" % [
+			next_order.get("customer_name", "Pelanggan"),
+			next_order.get("drink", "Kopi"),
+			same_count,
+			current_order.get("drink", "Kopi"),
+		])
+	else:
+		_report("Order tambahan diterima (%s • %s). Total tiket diambil: %d." % [
+			next_order.get("customer_name", "Pelanggan"),
+			next_order.get("drink", "Kopi"),
+			batch_orders.size(),
+		])
+
+
+func _refresh_matching_batch_indices() -> void:
+	active_batch_indices.clear()
+	if batch_orders.is_empty():
+		return
+	var target_drink := str(current_order.get("drink", batch_orders[0]["order"].get("drink", "")))
+	for idx in range(batch_orders.size()):
+		var entry_drink := str(batch_orders[idx]["order"].get("drink", ""))
+		if entry_drink == target_drink:
+			active_batch_indices.append(idx)
+
+
+func get_same_drink_batch_count() -> int:
+	if batch_orders.is_empty():
+		return 1 if not current_order.is_empty() else 0
+	var target_drink := str(current_order.get("drink", batch_orders[0]["order"].get("drink", "")))
+	var count := 0
+	for entry in batch_orders:
+		if str(entry["order"].get("drink", "")) == target_drink:
+			count += 1
+	return maxi(1, count)
+
+
+func can_batch_brew_same_drink() -> bool:
+	return get_same_drink_batch_count() >= 2
 
 
 func start_brewing() -> void:
 	if stage != "accepted":
-		_report("Accept the customer order before brewing.")
+		_report("Terima pesanan di kasir sebelum meracik.")
 		return
+	_refresh_matching_batch_indices()
+	var batch_key := ""
+	if active_batch_indices.size() >= 2:
+		batch_key = "BATCH_%s_%d" % [str(current_order.get("recipe_code", "COFFEE")), world_time_minutes]
+	for idx in active_batch_indices:
+		if idx >= 0 and idx < batch_orders.size():
+			var code := str(batch_orders[idx]["order"].get("order_code", ""))
+			if not code.is_empty():
+				pos_system.call("mark_brewing", code, batch_key)
+				batch_orders[idx]["order"]["payment_status"] = "BREWING_IN_PROGRESS"
 	stage = "brewing"
 	current_step = 0
+	pos_updated.emit()
 	order_changed.emit()
-	_report("Brewing started. Complete each recipe step in order.")
+	if active_batch_indices.size() >= 2:
+		_report("Batch Brewing aktif (%dx %s sekaligus)! Ikuti langkah resep secara berurutan." % [
+			active_batch_indices.size(),
+			current_order.get("drink", "Kopi"),
+		])
+	else:
+		_report("Peracikan dimulai. Selesaikan tiap stasiun bar sesuai resep.")
 
 
 func perform_next_step(choices: Dictionary) -> void:
 	if stage != "brewing":
-		_report("No active drink is being prepared.")
+		_report("Belum ada minuman yang sedang diracik.")
 		return
 	var steps: Array = current_order.get("steps", [])
 	if current_step >= steps.size():
@@ -617,29 +956,32 @@ func perform_next_step(choices: Dictionary) -> void:
 		order_changed.emit()
 		return
 	var step: Dictionary = steps[current_step]
-	var choice_key: String = step["choice"]
+	var choice_key: String = str(step.get("choice", ""))
 	if not choice_key.is_empty() and (
 		not choices.has(choice_key)
-		or str(choices[choice_key]) != str(current_order[choice_key])
+		or str(choices[choice_key]) != str(current_order.get(choice_key, ""))
 	):
 		mistakes += 1
-		_report("That choice does not match the order. Correct it and retry this step.")
+		_report("Pilihan belum sesuai catatan resep pelanggan. Periksa kembali dan ulangi.")
 		return
-	var stock_key: String = step["stock"]
+	var stock_key: String = str(step.get("stock", ""))
 	var quantity := 1
 	if step["kind"] == "espresso":
-		quantity = int(current_order["shots"])
+		quantity = int(current_order.get("shots", 1))
 	elif step["kind"] == "syrup":
-		quantity = int(current_order["syrup_pumps"])
+		quantity = int(current_order.get("syrup_pumps", 1))
 	elif step["kind"] in ["sugar", "ice"]:
-		quantity = maxi(1, int(current_order["%s_level" % step["kind"]]))
-	if not stock_key.is_empty() and not _consume_stock(stock_key, quantity):
-		_report("Out of %s. Buy supplies before continuing." % stock_key)
-		return
+		quantity = maxi(1, int(current_order.get("%s_level" % step["kind"], 1)))
+	var batch_mult := maxi(1, active_batch_indices.size())
+	if not stock_key.is_empty():
+		var total_qty := quantity * batch_mult
+		if not _consume_stock(stock_key, total_qty) and not _consume_stock(stock_key, quantity):
+			_report("Stok %s habis. Restock bahan terlebih dahulu." % stock_key)
+			return
 	current_step += 1
 	if current_step >= steps.size():
 		stage = "ready"
-		_report("Drink complete. Check the serving style, then serve at pickup.")
+		_report("Racikan selesai! Konfirmasi penyajian lalu letakkan di Meja Pick-Up.")
 	else:
 		_report(str(steps[current_step]["label"]))
 	order_changed.emit()
@@ -648,33 +990,87 @@ func perform_next_step(choices: Dictionary) -> void:
 
 func serve_order(serving: String) -> void:
 	if stage != "ready":
-		_report("Finish every recipe step before serving.")
+		_report("Selesaikan seluruh tahapan resep sebelum menyajikan.")
 		return
 	if serving != current_order.get("serving", ""):
 		mistakes += 1
-		_report("Serving style is incorrect. Check the customer note and try again.")
+		_report("Mode penyajian belum sesuai pesanan (Dine-in / Take-away). Cek catatan dan coba lagi.")
 		return
-	var customer := active_customer
-	pickup_orders.append({
-		"customer": customer,
-		"order": current_order.duplicate(true),
-		"mistakes": mistakes,
-		"remaining": 0.0,
-		"elapsed": 0.0,
-		"started": false,
-		"recall_used": false,
-	})
-	if is_instance_valid(customer) and customer.has_method("call_to_pickup"):
-		var pickup_slot := pickup_orders.size() - 1
-		var horizontal_offset := float(pickup_slot % 3 - 1) * 0.55
-		customer.call("call_to_pickup", pickup_position + Vector3(horizontal_offset, 0, 0))
-	active_customer = null
-	current_order = {}
-	stage = "waiting"
+
+	var entries_to_serve: Array[Dictionary] = []
+	var remaining_batch: Array[Dictionary] = []
+	if not batch_orders.is_empty():
+		_refresh_matching_batch_indices()
+		for idx in range(batch_orders.size()):
+			if active_batch_indices.has(idx):
+				entries_to_serve.append(batch_orders[idx])
+			else:
+				remaining_batch.append(batch_orders[idx])
+	else:
+		entries_to_serve.append({
+			"customer": active_customer,
+			"order": current_order.duplicate(true),
+		})
+
+	var called_names := PackedStringArray()
+	var served_drink := str(current_order.get("drink", "Kopi"))
+	for entry in entries_to_serve:
+		var customer: Node3D = entry.get("customer")
+		var entry_order: Dictionary = (entry.get("order", {}) as Dictionary).duplicate(true)
+		var pickup_slot := pickup_orders.size()
+		var order_code := str(entry_order.get("order_code", ""))
+		if not order_code.is_empty():
+			pos_system.call("sync_to_pickup", order_code, pickup_slot)
+			entry_order["payment_status"] = "READY_AT_PICKUP"
+		pickup_orders.append({
+			"customer": customer,
+			"order": entry_order,
+			"mistakes": mistakes,
+			"remaining": 0.0,
+			"elapsed": 0.0,
+			"started": false,
+			"recall_used": false,
+			"slot_index": pickup_slot,
+		})
+		var cname := str(entry_order.get("customer_name", "Pelanggan"))
+		called_names.append(cname)
+		if is_instance_valid(customer) and customer.has_method("call_to_pickup"):
+			var horizontal_offset := float(pickup_slot % 5 - 2) * 0.34
+			customer.call("call_to_pickup", pickup_position + Vector3(horizontal_offset, 0, 0))
+			if customer.has_method("set_order_bubble"):
+				customer.call("set_order_bubble", "%s\nMENUJU PICK-UP" % cname)
+
+	record_mission_progress("brew_cups", entries_to_serve.size())
+	if entries_to_serve.size() >= 2:
+		record_mission_progress("batch_brew_same_drink", 1)
+
+	batch_orders = remaining_batch
+	active_batch_indices.clear()
+	mistakes = 0
+	current_step = 0
+	_order_elapsed = 0.0
+
+	if not batch_orders.is_empty():
+		var next_entry: Dictionary = batch_orders[0]
+		active_customer = next_entry.get("customer")
+		current_order = (next_entry.get("order", {}) as Dictionary).duplicate(true)
+		_refresh_matching_batch_indices()
+		stage = "accepted"
+	else:
+		active_customer = null
+		current_order = {}
+		stage = "waiting"
+
+	pos_updated.emit()
+	pickup_called.emit(called_names, served_drink)
 	order_changed.emit()
 	state_changed.emit()
-	_report("Minuman dipanggil untuk %s. Menunggu di meja pickup." % pickup_orders[-1]["order"].get("customer_name", "Pelanggan"))
-	_promote_customer()
+	_report("Panggilan Pick-Up: \"Atas nama %s, %s siap diambil di Meja Pick-Up!\"" % [
+		", ".join(called_names),
+		served_drink,
+	])
+	if stage == "waiting":
+		_promote_customer()
 
 
 func _on_customer_at_pickup(customer: Node3D) -> void:
@@ -704,8 +1100,11 @@ func recall_pickup(index: int) -> void:
 		return
 	pickup["recall_used"] = true
 	pickup["remaining"] = minf(float(pickup.get("remaining", 0.0)), 1.5)
+	var order: Dictionary = pickup.get("order", {})
+	var cname := str(order.get("customer_name", "Pelanggan"))
+	pickup_called.emit(PackedStringArray([cname]), str(order.get("drink", "Kopi")))
 	order_changed.emit()
-	_report("Panggilan ulang: %s, pesanan siap di pickup." % pickup.get("order", {}).get("customer_name", "Pelanggan"))
+	_report("Panggilan ulang: %s, pesanan siap di Meja Pick-Up." % cname)
 
 
 func _complete_pickup(index: int) -> void:
@@ -713,16 +1112,28 @@ func _complete_pickup(index: int) -> void:
 	pickup_orders.remove_at(index)
 	var order: Dictionary = pickup.get("order", {})
 	var customer: Node3D = pickup.get("customer")
-	cash += int(order.get("price", 0))
+	var price := int(order.get("price", 0))
+	cash += price
+	gross_revenue += price
+	total_buyers += 1
 	cups_sold += 1
 	stamina = maxi(0, stamina - 2)
 	var stars := clampi(3 - int(pickup.get("mistakes", 0)), 1, 3)
 	reputation = clampi(int(round((reputation * max(cups_sold - 1, 0) + stars * 20.0) / cups_sold)), 0, 100)
+	_grant_player_exp(12)
+	var order_code := str(order.get("order_code", ""))
+	if not order_code.is_empty():
+		pos_system.call("settle_transaction", order_code, world_time_minutes, stars)
+		pos_updated.emit()
+	record_mission_progress("pickup_served", 1)
 	if is_instance_valid(customer):
 		customer_served.emit(customer)
 	order_changed.emit()
 	state_changed.emit()
-	_report("%s mengambil pesanan. Rating %d/3 bintang." % [order.get("customer_name", "Pelanggan"), stars])
+	_report("%s mengambil pesanan di Meja Pick-Up (POS Lunas • Rating %d/3 bintang)." % [
+		order.get("customer_name", "Pelanggan"),
+		stars,
+	])
 	save_progress()
 
 
@@ -730,17 +1141,17 @@ func set_shop_open(is_open: bool) -> void:
 	shop_is_open = is_open
 	state_changed.emit()
 	if is_open:
-		_report("Coffee shop is open.")
+		_report("Coffee shop dibuka untuk pelanggan.")
 		_promote_customer()
 	else:
-		_report("Coffee shop is closed to new customers.")
+		_report("Coffee shop ditutup untuk pelanggan baru.")
 	save_progress()
 
 
 func buy_supplies() -> void:
 	const COST := 8000
 	if cash < COST:
-		_report("Not enough cash to restock the coffee bar.")
+		_report("Saldo belum cukup untuk restock bahan bar kopi.")
 		return
 	cash -= COST
 	coffee_stock += 10
@@ -749,7 +1160,7 @@ func buy_supplies() -> void:
 	sugar_stock += 12
 	ice_stock += 12
 	state_changed.emit()
-	_report("Restocked core ingredients for Rp 8.000.")
+	_report("Persediaan bahan bar ditambah seharga Rp 8.000.")
 	save_progress()
 
 
@@ -765,7 +1176,7 @@ func _consume_stock(stock_key: String, quantity: int) -> bool:
 
 
 func _promote_customer() -> void:
-	if not shop_is_open or active_customer != null or queued_customers.is_empty():
+	if not shop_is_open or active_customer != null or stage != "waiting" or not batch_orders.is_empty() or queued_customers.is_empty():
 		return
 	var next_customer: Node3D = queued_customers.pop_front()
 	_activate_customer(next_customer)
@@ -776,8 +1187,7 @@ func _reposition_queue() -> void:
 	for index in range(queued_customers.size()):
 		var customer := queued_customers[index]
 		if is_instance_valid(customer):
-			var queue_position := cashier_position + Vector3(0.95, 0, 0.85 + index * 0.9)
-			customer.call("move_to", queue_position, "queue")
+			customer.call("move_to", get_queue_slot_position(index), "queue")
 
 
 func _report(message: String) -> void:
@@ -803,12 +1213,20 @@ func save_progress() -> void:
 			"cash": cash,
 			"reputation": reputation,
 			"cups_sold": cups_sold,
+			"exp": player_exp,
+			"player_exp": player_exp,
+			"business_exp": business_exp,
 			"stamina": stamina,
 			"max_stamina": max_stamina,
 			"business_level": business_level,
 			"player_level": player_level,
 			"day_count": day_count,
 			"is_open": shop_is_open,
+			"current_mission": current_mission,
+			"active_mission_code": active_mission_code,
+			"mission_progress": mission_progress,
+			"mission_target": mission_target,
+			"camera_settings": camera_settings.duplicate(true),
 		}
 		var response := await _request_json(
 			"%s/biodata/%d" % [API_BASE_URL, api_player_id],
@@ -835,6 +1253,8 @@ func _load_local_progress() -> void:
 	cash = int(config.get_value("profile", "cash", cash))
 	reputation = int(config.get_value("profile", "reputation", reputation))
 	cups_sold = int(config.get_value("profile", "cups_sold", cups_sold))
+	player_exp = int(config.get_value("profile", "player_exp", player_exp))
+	business_exp = int(config.get_value("profile", "business_exp", business_exp))
 	stamina = int(config.get_value("profile", "stamina", stamina))
 	max_stamina = int(config.get_value("profile", "max_stamina", max_stamina))
 	business_level = int(config.get_value("profile", "business_level", business_level))
@@ -842,7 +1262,18 @@ func _load_local_progress() -> void:
 	day_count = int(config.get_value("profile", "day_count", day_count))
 	world_time_minutes = clampi(int(config.get_value("profile", "world_time_minutes", world_time_minutes)), 0, 1439)
 	shop_is_open = bool(config.get_value("profile", "shop_is_open", shop_is_open))
+	for cam_key in PG_BRIDGE_SCRIPT.DEFAULT_CAMERA_SETTINGS:
+		camera_settings[cam_key] = config.get_value("camera_settings", cam_key, camera_settings[cam_key])
+	var saved_missions: Variant = config.get_value("missions", "daily_missions", [])
+	var saved_mission_day := int(config.get_value("missions", "day_count", 0))
+	if saved_mission_day == day_count and saved_missions is Array and not (saved_missions as Array).is_empty():
+		daily_missions.clear()
+		for item in saved_missions:
+			if item is Dictionary:
+				daily_missions.append((item as Dictionary).duplicate(true))
+		_sync_primary_mission_summary()
 	api_player_id = int(config.get_value("cloud", "player_id", api_player_id))
+	business_listing_id = int(config.get_value("cloud", "business_listing_id", business_listing_id))
 	player_code = str(config.get_value("cloud", "player_code", player_code))
 	display_name = str(config.get_value("cloud", "display_name", display_name))
 	business_name = str(config.get_value("cloud", "business_name", business_name))
@@ -856,6 +1287,7 @@ func _load_local_progress() -> void:
 	if api_player_id > 0:
 		active_profile = {
 			"id": api_player_id,
+			"business_listing_id": business_listing_id,
 			"player_code": player_code,
 			"display_name": display_name,
 			"business_name": business_name,
@@ -874,6 +1306,8 @@ func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
 	config.set_value("profile", "cash", cash)
 	config.set_value("profile", "reputation", reputation)
 	config.set_value("profile", "cups_sold", cups_sold)
+	config.set_value("profile", "player_exp", player_exp)
+	config.set_value("profile", "business_exp", business_exp)
 	config.set_value("profile", "stamina", stamina)
 	config.set_value("profile", "max_stamina", max_stamina)
 	config.set_value("profile", "business_level", business_level)
@@ -881,7 +1315,12 @@ func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
 	config.set_value("profile", "day_count", day_count)
 	config.set_value("profile", "world_time_minutes", world_time_minutes)
 	config.set_value("profile", "shop_is_open", shop_is_open)
+	for cam_key in camera_settings:
+		config.set_value("camera_settings", cam_key, camera_settings[cam_key])
+	config.set_value("missions", "day_count", day_count)
+	config.set_value("missions", "daily_missions", daily_missions)
 	config.set_value("cloud", "player_id", api_player_id)
+	config.set_value("cloud", "business_listing_id", business_listing_id)
 	config.set_value("cloud", "player_code", player_code)
 	config.set_value("cloud", "display_name", display_name)
 	config.set_value("cloud", "business_name", business_name)

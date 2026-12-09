@@ -15,6 +15,52 @@ const CUSTOMER_SCENES: Array[String] = [
 const CHARACTER_SCALE := 0.36
 const UNIFORM_GREEN := Color(0.035, 0.25, 0.16)
 const UNIFORM_TROUSERS := Color(0.12, 0.14, 0.15)
+const MANAGER_BLAZER := Color(0.11, 0.23, 0.29)
+const MANAGER_SCENE := "res://assets/models/characters/Female_Casual.fbx"
+
+
+static func build_manager(root: Node3D) -> AnimationPlayer:
+	var scene_path := MANAGER_SCENE if ResourceLoader.exists(MANAGER_SCENE) else BARISTA_SCENE
+	var character_scene := load(scene_path) as PackedScene
+	if character_scene == null:
+		return null
+	var character := character_scene.instantiate() as Node3D
+	if character == null:
+		return null
+	character.name = "HumanModel"
+	character.scale = Vector3.ONE * CHARACTER_SCALE
+	root.add_child(character)
+	for node in character.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in range(mesh_instance.mesh.get_surface_count()):
+			var source_material := mesh_instance.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source_material == null:
+				continue
+			var mat := source_material.duplicate() as StandardMaterial3D
+			var mat_name := source_material.resource_name.to_lower()
+			if mat_name.contains("shirt") or mat_name.contains("top") or mat_name.contains("jacket"):
+				mat.albedo_color = MANAGER_BLAZER
+			elif mat_name.contains("pants") or mat_name.contains("bottom"):
+				mat.albedo_color = UNIFORM_TROUSERS
+			mesh_instance.set_surface_override_material(surface, mat)
+	var badge := MeshInstance3D.new()
+	badge.name = "ManagerPin"
+	var pin_mesh := BoxMesh.new()
+	pin_mesh.size = Vector3(0.08, 0.04, 0.02)
+	badge.mesh = pin_mesh
+	var pin_mat := StandardMaterial3D.new()
+	pin_mat.albedo_color = Color(0.86, 0.70, 0.24)
+	pin_mat.metallic = 0.75
+	pin_mat.roughness = 0.24
+	badge.material_override = pin_mat
+	badge.position = Vector3(0.10, 1.18, 0.16)
+	root.add_child(badge)
+	var animation_player := character.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if animation_player != null:
+		_play_action(animation_player, "Idle", true)
+	return animation_player
 
 
 static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPlayer:

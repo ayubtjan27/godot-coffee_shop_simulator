@@ -8,7 +8,19 @@ const ROOFTOP_STAIR_BOTTOM := Vector3(8.5, 3.2, -4.5)
 const ROOFTOP_STAIR_LANDING := Vector3(8.5, 4.2, -1.2)
 const ROOFTOP_STAIR_TOP := Vector3(4.5, 7.19, -1.2)
 
-@export var walk_speed := 2.0
+const MAIN_ENTRANCE_OUTSIDE := Vector3(0.0, 0.02, 5.45)
+const MAIN_ENTRANCE_INSIDE := Vector3(0.0, 0.02, 4.00)
+const MAIN_AISLE_SOUTH := Vector3(1.45, 0.02, 3.95)
+const MAIN_AISLE_NORTH := Vector3(1.45, 0.02, -0.48)
+const WEST_PORTAL_EAST := Vector3(-6.10, 0.02, 2.00)
+const WEST_PORTAL_WEST := Vector3(-7.85, 0.02, 2.00)
+const EAST_WALKWAY_SOUTH := Vector3(8.30, 0.02, 5.60)
+const EAST_WALKWAY_NORTH := Vector3(8.30, 0.02, -6.80)
+
+const OBSTACLE_AVOID_MASK := 4 | 16
+const CLEARANCE_RAY_LENGTH := 0.85
+
+@export var walk_speed := 2.05
 @onready var navigation_agent: NavigationAgent3D = $NavigationAgent3D
 
 var customer_name := "Guest"
@@ -23,19 +35,27 @@ var _idle_time := 0.0
 var _seat_wait_time := 16.0
 var _random := RandomNumberGenerator.new()
 var _visual_root: Node3D
+var _held_cup: Node3D
 var _animation_player: AnimationPlayer
 var _is_walking := false
 var _walk_clock := 0.0
 var _collision_shape: CollisionShape3D
 var _order_bubble: Label3D
+var _final_destination := Vector3.ZERO
 var _move_target := Vector3.ZERO
 var _route_waypoints: Array[Vector3] = []
 var _route_waypoint_index := 0
 var _direct_stair_route := false
-var _remaining_wait_minutes := 30
+var _remaining_wait_minutes := 200
 var _self_service_duration := 0.0
 var _self_service_visits := 0
 var _self_service_repeat := false
+var _is_academy_visitor := false
+var _active_chair_bodies: Array = []
+
+var _stuck_check_timer := 0.0
+var _last_progress_pos := Vector3.ZERO
+var _reroute_attempts := 0
 
 
 func _ready() -> void:
@@ -44,8 +64,33 @@ func _ready() -> void:
 	_visual_root.name = "CharacterVisual"
 	add_child(_visual_root)
 	_collision_shape = $CollisionShape3D
+	if is_instance_valid(navigation_agent):
+		navigation_agent.path_desired_distance = 0.34
+		navigation_agent.target_desired_distance = 0.44
+		navigation_agent.radius = 0.40
 	_animation_player = CHARACTER_VISUAL.build(_visual_root, false, _random.randi())
+	_build_customer_held_cup()
+	_last_progress_pos = global_position
 	GameManager.customer_served.connect(_on_customer_served)
+
+
+func _build_customer_held_cup() -> void:
+	_held_cup = Node3D.new()
+	_held_cup.name = "CustomerHeldCup"
+	_held_cup.position = Vector3(0.18, 0.96, 0.26)
+	_held_cup.visible = false
+	var cup := MeshInstance3D.new()
+	var cmesh := CylinderMesh.new()
+	cmesh.top_radius = 0.044
+	cmesh.bottom_radius = 0.034
+	cmesh.height = 0.12
+	cup.mesh = cmesh
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color(0.95, 0.93, 0.88)
+	cmat.roughness = 0.30
+	cup.material_override = cmat
+	_held_cup.add_child(cup)
+	_visual_root.add_child(_held_cup)
 
 
 func _exit_tree() -> void:
@@ -72,7 +117,10 @@ func assign_order(next_order: Dictionary, target: Vector3, next_state: String = 
 	customer_name = str(order.get("customer_name", "Guest"))
 	set_guest_name(customer_name)
 	set_order_bubble("%s\n%s" % [customer_name, order.get("drink", "Coffee")])
-	move_to(target, next_state)
+	if target.distance_to(global_position) > 0.25:
+		move_to(target, next_state)
+	else:
+		_state = next_state
 
 
 func set_guest_name(next_name: String) -> void:
@@ -92,10 +140,14 @@ func set_order_bubble(text: String) -> void:
 		_order_bubble.no_depth_test = false
 		add_child(_order_bubble)
 	_order_bubble.text = text
+	if text.contains("PICK-UP") or text.contains("PICKUP"):
+		_order_bubble.modulate = Color(1.0, 0.92, 0.50)
+	else:
+		_order_bubble.modulate = Color(0.97, 0.97, 0.94)
 
 
 func begin_waiting(maximum_minutes: int) -> void:
-	_remaining_wait_minutes = clampi(maximum_minutes, 1, 30)
+	_remaining_wait_minutes = clampi(maximum_minutes, 20, 600)
 
 
 func advance_wait_minute() -> bool:
@@ -113,6 +165,7 @@ func start_self_service(target: Vector3) -> void:
 	if _self_service_visits >= 2:
 		move_to(_exit_position, "leaving")
 		return
+	_is_academy_visitor = false
 	order = {
 		"customer_name": customer_name,
 		"drink": "Self-service",
@@ -124,29 +177,52 @@ func start_self_service(target: Vector3) -> void:
 	move_to(target, "self_service_travel")
 
 
+func start_academy_workshop(target: Vector3) -> void:
+	_is_academy_visitor = true
+	order = {
+		"customer_name": customer_name,
+		"drink": "Coffee Academy",
+		"price": 35000,
+		"serving": "dine_in",
+	}
+	set_order_bubble("%s\nCOFFEE ACADEMY" % customer_name)
+	move_to(target, "self_service_travel")
+
+
 func _finish_self_service() -> void:
 	_self_service_visits += 1
-	GameManager.complete_customer_self_service(self)
-	set_order_bubble("%s\nKOPI SIAP" % customer_name)
-	if _self_service_visits < 2 and _random.randf() < 0.08:
+	if _is_academy_visitor:
+		GameManager.complete_customer_academy_workshop(self)
+		set_order_bubble("%s\nLULUS CUPPING" % customer_name)
+	else:
+		GameManager.complete_customer_self_service(self)
+		set_order_bubble("%s\nKOPI SIAP" % customer_name)
+	if is_instance_valid(_held_cup):
+		_held_cup.visible = true
+	if not _is_academy_visitor and _self_service_visits < 2 and _random.randf() < 0.08:
 		_state = "self_service_pause"
 		_idle_time = 0.0
-		_self_service_duration = _random.randf_range(8.0, 20.0)
+		_self_service_duration = _random.randf_range(8.0, 18.0)
 		return
 	if _random.randf() < 0.7 and is_instance_valid(_cafe):
 		_seat_record = _cafe.claim_customer_seat(self)
 		if not _seat_record.is_empty():
 			_seat_position = _seat_record.get("position", _seat_position)
-			_seat_wait_time = _random.randf_range(12.0, 24.0)
-			move_to(_seat_position, "seat")
+			_seat_wait_time = _random.randf_range(14.0, 26.0)
+			move_to(_seat_record.get("stand_position", _seat_position), "seat")
 			return
 	move_to(_exit_position, "leaving")
 
 
 func move_to(target: Vector3, next_state: String) -> void:
 	_state = next_state
+	_final_destination = target
 	_route_waypoints.clear()
 	_route_waypoint_index = 0
+	_stuck_check_timer = 0.0
+	_reroute_attempts = 0
+	_last_progress_pos = global_position
+
 	if target.y > 6.5:
 		if global_position.y < 1.0:
 			if global_position.z > 4.5:
@@ -205,7 +281,10 @@ func move_to(target: Vector3, next_state: String) -> void:
 		_route_waypoints.append(Vector3(STAIR_BOTTOM.x, 0.02, 5.4))
 		_route_waypoints.append(Vector3(2.4, 0.02, 5.4))
 		_route_waypoints.append(Vector3(2.4, 0.02, 4.2))
-		_route_waypoints.append(target)
+		_route_waypoints.append_array(_build_ground_safe_route(Vector3(2.4, 0.02, 4.2), target))
+	elif target.y < 1.0 and global_position.y < 1.0:
+		_route_waypoints.append_array(_build_ground_safe_route(global_position, target))
+
 	if target.y > 6.5:
 		if global_position.y < 6.5:
 			var rooftop_seat_approach_z := -5.5 if target.z < -4.0 else -2.0
@@ -213,10 +292,213 @@ func move_to(target: Vector3, next_state: String) -> void:
 			_route_waypoints.append(Vector3(2.0, ROOFTOP_STAIR_TOP.y, rooftop_seat_approach_z))
 			_route_waypoints.append(Vector3(target.x, ROOFTOP_STAIR_TOP.y, rooftop_seat_approach_z))
 		_route_waypoints.append(target)
+
 	_direct_stair_route = false
 	_move_target = _route_waypoints[0] if not _route_waypoints.is_empty() else target
 	if is_instance_valid(navigation_agent):
 		navigation_agent.target_position = _move_target
+
+
+func _build_ground_safe_route(origin: Vector3, target: Vector3) -> Array[Vector3]:
+	var pts: Array[Vector3] = []
+	var cur := Vector3(origin.x, 0.02, origin.z)
+	var dst := Vector3(target.x, 0.02, target.z)
+
+	# 1. Exit Rear Parking Lot via East Covered Walkway
+	if cur.z < -7.0 and dst.z >= -7.0:
+		pts.append(EAST_WALKWAY_NORTH)
+		pts.append(EAST_WALKWAY_SOUTH)
+		cur = EAST_WALKWAY_SOUTH
+
+	# 2. Exit East Plaza / Walkway to Front Plaza if entering indoor spaces
+	var dst_is_indoor := dst.x <= 6.8 and dst.z < 4.85 and dst.z >= -6.8
+	if cur.x > 6.8 and dst_is_indoor:
+		if cur.z < 5.0:
+			pts.append(EAST_WALKWAY_SOUTH)
+		pts.append(MAIN_ENTRANCE_OUTSIDE)
+		cur = MAIN_ENTRANCE_OUTSIDE
+
+	# 3. Enter Indoor Wing from Outdoor Patio / Front Plaza
+	if cur.z >= 4.85 and dst_is_indoor:
+		if dst.x < -7.0:
+			var acad_door_out := Vector3(-13.0, 0.02, 5.45)
+			var acad_door_in := Vector3(-13.0, 0.02, 4.10)
+			pts.append(acad_door_out)
+			pts.append(acad_door_in)
+			cur = acad_door_in
+		else:
+			if absf(cur.x) > 1.25:
+				pts.append(MAIN_ENTRANCE_OUTSIDE)
+			pts.append(MAIN_ENTRANCE_INSIDE)
+			cur = MAIN_ENTRANCE_INSIDE
+
+	# 4. Cross between Academy Wing (X < -7.0) and Main Hall (X >= -6.8) inside building
+	if cur.x >= -6.8 and cur.z < 4.85 and dst.x < -7.0 and dst.z < 4.85:
+		if cur.z < 1.10:
+			pts.append(MAIN_AISLE_NORTH)
+			pts.append(MAIN_AISLE_SOUTH)
+			cur = MAIN_AISLE_SOUTH
+		pts.append(Vector3(-5.80, 0.02, 3.95))
+		pts.append(WEST_PORTAL_EAST)
+		pts.append(WEST_PORTAL_WEST)
+		cur = WEST_PORTAL_WEST
+	elif cur.x < -7.0 and cur.z < 4.85 and dst.x >= -6.8:
+		pts.append(Vector3(-8.40, 0.02, 2.00))
+		pts.append(WEST_PORTAL_WEST)
+		pts.append(WEST_PORTAL_EAST)
+		pts.append(Vector3(-5.80, 0.02, 3.95))
+		cur = Vector3(-5.80, 0.02, 3.95)
+
+	# 5. Navigate inside Main Hall avoiding Lounge Tables & Chairs (X in [-5.35, 0.48], Z in [1.15, 3.55])
+	var cur_in_main_hall := cur.x >= -6.8 and cur.x <= 6.8 and cur.z < 4.85 and cur.z >= -6.8
+	var dst_in_main_hall := dst.x >= -6.8 and dst.x <= 6.8 and dst.z < 4.85 and dst.z >= -6.8
+	if cur_in_main_hall and not dst_in_main_hall:
+		if cur.z < 1.15:
+			pts.append(Vector3(1.45, 0.02, clampf(cur.z, -0.80, 0.45)))
+			pts.append(MAIN_AISLE_SOUTH)
+		elif cur.z < 3.60 and cur.x < 1.0:
+			pts.append(Vector3(cur.x, 0.02, 3.95 if cur.z >= 2.35 else -0.48))
+			if pts[-1].z < 0.0:
+				pts.append(MAIN_AISLE_NORTH)
+			pts.append(MAIN_AISLE_SOUTH)
+		pts.append(MAIN_ENTRANCE_INSIDE)
+		pts.append(MAIN_ENTRANCE_OUTSIDE)
+		cur = MAIN_ENTRANCE_OUTSIDE
+		if dst.x > 6.8 and dst.z < 5.0:
+			pts.append(EAST_WALKWAY_SOUTH)
+	elif cur_in_main_hall and dst_in_main_hall:
+		var crosses_lounge := (
+			(cur.z >= 1.15 and dst.z < 1.15)
+			or (cur.z < 1.15 and dst.z >= 1.15)
+			or (_segment_hits_lounge_furniture(cur, dst))
+		)
+		if crosses_lounge:
+			if cur.z >= 3.55:
+				pts.append(MAIN_AISLE_SOUTH)
+				if dst.z < 2.35:
+					pts.append(MAIN_AISLE_NORTH)
+					if dst.z >= 0.80:
+						pts.append(Vector3(dst.x, 0.02, 0.65))
+				else:
+					pts.append(Vector3(dst.x, 0.02, 3.95))
+			elif cur.z < 1.15:
+				pts.append(Vector3(1.45, 0.02, clampf(cur.z, -0.78, 0.45)))
+				if dst.z >= 2.35:
+					pts.append(MAIN_AISLE_SOUTH)
+					pts.append(Vector3(dst.x, 0.02, 3.95))
+				elif dst.z >= 0.80:
+					pts.append(Vector3(dst.x, 0.02, 0.65))
+
+	# 6. Deduplicate very close consecutive points
+	pts.append(target)
+	var filtered: Array[Vector3] = []
+	var prev := origin
+	for pt in pts:
+		if filtered.is_empty() and pt.distance_to(prev) < 0.18 and pts.size() > 1:
+			continue
+		if not filtered.is_empty() and filtered[-1].distance_to(pt) < 0.18:
+			continue
+		filtered.append(pt)
+	if filtered.is_empty():
+		filtered.append(target)
+	return filtered
+
+
+func _segment_hits_lounge_furniture(a: Vector3, b: Vector3) -> bool:
+	for i in range(1, 8):
+		var t := float(i) / 8.0
+		var p := a.lerp(b, t)
+		if p.x >= -5.35 and p.x <= 0.55 and p.z >= 1.12 and p.z <= 3.58:
+			return true
+		if p.x >= 4.65 and p.x <= 6.20 and p.z >= 2.80 and p.z <= 4.65:
+			return true
+	return false
+
+
+func _steer_around_obstacles(desired_dir: Vector3) -> Vector3:
+	if not is_inside_tree() or get_world_3d() == null or _direct_stair_route:
+		return desired_dir
+	var space_state := get_world_3d().direct_space_state
+	var ray_origin := global_position + Vector3(0.0, 0.52, 0.0)
+	var center_query := PhysicsRayQueryParameters3D.create(
+		ray_origin,
+		ray_origin + desired_dir * CLEARANCE_RAY_LENGTH,
+		OBSTACLE_AVOID_MASK,
+		[get_rid()]
+	)
+	var center_hit := space_state.intersect_ray(center_query)
+	if center_hit.is_empty():
+		return desired_dir
+
+	var best_dir := desired_dir
+	var best_clearance := ray_origin.distance_to(center_hit["position"])
+	for angle_deg in [-36.0, 36.0, -68.0, 68.0]:
+		var candidate := desired_dir.rotated(Vector3.UP, deg_to_rad(angle_deg)).normalized()
+		var q := PhysicsRayQueryParameters3D.create(
+			ray_origin,
+			ray_origin + candidate * (CLEARANCE_RAY_LENGTH + 0.22),
+			OBSTACLE_AVOID_MASK,
+			[get_rid()]
+		)
+		var hit := space_state.intersect_ray(q)
+		var dist := CLEARANCE_RAY_LENGTH + 0.22 if hit.is_empty() else ray_origin.distance_to(hit["position"])
+		if dist > best_clearance + 0.08:
+			best_clearance = dist
+			best_dir = candidate
+			if hit.is_empty():
+				break
+	return best_dir
+
+
+func _check_stuck_and_reroute(delta: float) -> void:
+	if _direct_stair_route:
+		_last_progress_pos = global_position
+		_stuck_check_timer = 0.0
+		return
+	_stuck_check_timer += delta
+	if _stuck_check_timer < 0.50:
+		return
+	var moved := Vector2(
+		global_position.x - _last_progress_pos.x,
+		global_position.z - _last_progress_pos.z
+	).length()
+	_stuck_check_timer = 0.0
+	_last_progress_pos = global_position
+	if moved >= 0.14:
+		_reroute_attempts = 0
+		return
+
+	_reroute_attempts += 1
+	var to_goal := _final_destination - global_position
+	to_goal.y = 0.0
+	if to_goal.length() <= 0.48:
+		return
+
+	if _reroute_attempts == 1 and global_position.y < 1.0:
+		var side_sign := 1.0 if global_position.x < 1.45 else -1.0
+		var perp := Vector3(-to_goal.z, 0.0, to_goal.x).normalized() * 0.85 * side_sign
+		var detour := Vector3(
+			clampf(global_position.x + perp.x, -6.1, 4.2),
+			0.02,
+			clampf(global_position.z + perp.z, -0.82, 4.15)
+		)
+		_route_waypoints = _build_ground_safe_route(detour, _final_destination)
+		_route_waypoints.push_front(detour)
+		_route_waypoint_index = 0
+		_move_target = _route_waypoints[0]
+		if is_instance_valid(navigation_agent):
+			navigation_agent.target_position = _move_target
+	elif global_position.y < 1.0:
+		var safe_hub := MAIN_AISLE_NORTH if absf(global_position.z - MAIN_AISLE_NORTH.z) < absf(global_position.z - MAIN_AISLE_SOUTH.z) else MAIN_AISLE_SOUTH
+		if global_position.z > 4.6:
+			safe_hub = MAIN_ENTRANCE_OUTSIDE
+		_route_waypoints = _build_ground_safe_route(safe_hub, _final_destination)
+		_route_waypoints.push_front(safe_hub)
+		_route_waypoint_index = 0
+		_move_target = _route_waypoints[0]
+		if is_instance_valid(navigation_agent):
+			navigation_agent.target_position = _move_target
+		_reroute_attempts = 0
 
 
 func _physics_process(delta: float) -> void:
@@ -226,13 +508,24 @@ func _physics_process(delta: float) -> void:
 		or _state == "pickup_wait"
 		or _state == "self_service_wait"
 		or _state == "self_service_pause"
+		or _state == "waiting"
 	):
 		_process_idle_state(delta)
 		return
-	if (
-		(_direct_stair_route or navigation_agent.is_navigation_finished())
-		and global_position.distance_to(_move_target) <= navigation_agent.target_desired_distance
-	):
+
+	_check_stuck_and_reroute(delta)
+
+	var flat_dist := Vector2(global_position.x - _move_target.x, global_position.z - _move_target.z).length()
+	var vert_dist := absf(global_position.y - _move_target.y)
+	var desired_tol := navigation_agent.target_desired_distance if is_instance_valid(navigation_agent) else 0.45
+	var reached_waypoint := (
+		(flat_dist <= desired_tol and vert_dist <= 0.65)
+		or (
+			(_direct_stair_route or (is_instance_valid(navigation_agent) and navigation_agent.is_navigation_finished()))
+			and global_position.distance_to(_move_target) <= desired_tol + 0.08
+		)
+	)
+	if reached_waypoint:
 		if _route_waypoint_index < _route_waypoints.size() - 1:
 			_route_waypoint_index += 1
 			_move_target = _route_waypoints[_route_waypoint_index]
@@ -276,17 +569,21 @@ func _physics_process(delta: float) -> void:
 					and current_waypoint.distance_to(Vector3(8.5, 3.2, -5.3)) < 0.1
 				)
 			)
-			navigation_agent.target_position = _move_target
+			if is_instance_valid(navigation_agent):
+				navigation_agent.target_position = _move_target
 			_set_walking(false)
 			velocity = Vector3.ZERO
 			return
 		_route_waypoints.clear()
 		_complete_move()
-		if not is_inside_tree() or _state == "seated" or _state == "pickup_wait" or _state == "leaving":
+		if not is_inside_tree() or _state in ["seated", "pickup_wait", "leaving", "waiting"]:
 			return
+
 	var next_position := _move_target
-	if not _direct_stair_route and not navigation_agent.is_navigation_finished():
-		next_position = navigation_agent.get_next_path_position()
+	if not _direct_stair_route and is_instance_valid(navigation_agent) and not navigation_agent.is_navigation_finished():
+		var nav_next := navigation_agent.get_next_path_position()
+		if nav_next.distance_to(global_position) > 0.05 and nav_next.distance_to(_move_target) <= global_position.distance_to(_move_target) + 2.2:
+			next_position = nav_next
 	var direction := next_position - global_position
 	direction.y = 0
 	if direction.length_squared() < 0.0025:
@@ -296,14 +593,14 @@ func _physics_process(delta: float) -> void:
 		_set_walking(false)
 		velocity = Vector3.ZERO
 		return
-	direction = direction.normalized()
+	direction = _steer_around_obstacles(direction.normalized())
 	if is_on_floor():
 		var floor_normal := get_floor_normal()
 		if floor_normal.y > 0.01:
 			direction = direction.slide(floor_normal).normalized()
 	_set_walking(true)
 	_walk_clock += delta * 8.0
-	_visual_root.position.y = absf(sin(_walk_clock)) * 0.035
+	_visual_root.position.y = absf(sin(_walk_clock)) * 0.018
 	velocity.x = direction.x * walk_speed
 	velocity.z = direction.z * walk_speed
 	if not is_on_floor():
@@ -315,13 +612,17 @@ func _physics_process(delta: float) -> void:
 			if floor_normal.y > 0.01
 			else 0.0
 		)
-	rotation.y = lerp_angle(rotation.y, atan2(-direction.x, -direction.z), 0.12)
+	rotation.y = lerp_angle(rotation.y, atan2(direction.x, direction.z), 0.18)
 	move_and_slide()
 
 
 func _process_idle_state(delta: float) -> void:
 	_set_walking(false)
 	velocity = Vector3.ZERO
+	if _state == "waiting" or _state == "pickup_wait":
+		var look_z := -1.75
+		var face_counter_yaw := PI if global_position.z > look_z else 0.0
+		rotation.y = lerp_angle(rotation.y, face_counter_yaw, 1.0 - exp(-6.0 * delta))
 	if _state == "self_service_wait":
 		_idle_time += delta
 		if _idle_time >= _self_service_duration:
@@ -330,7 +631,7 @@ func _process_idle_state(delta: float) -> void:
 	if _state == "self_service_pause":
 		_idle_time += delta
 		if _idle_time >= _self_service_duration:
-			start_self_service(Vector3(-12.2, 0.02, 4.7))
+			start_self_service(Vector3(-13.2, 0.02, 0.35))
 		return
 	if _state == "seated":
 		_idle_time += delta
@@ -339,19 +640,34 @@ func _process_idle_state(delta: float) -> void:
 			move_to(_seat_record.get("stand_position", _exit_position), "seat_exit")
 
 
+func _set_chair_exceptions(enabled: bool) -> void:
+	if enabled:
+		_active_chair_bodies = _seat_record.get("chair_bodies", [])
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				add_collision_exception_with(body)
+	else:
+		for body in _active_chair_bodies:
+			if is_instance_valid(body) and body is PhysicsBody3D:
+				remove_collision_exception_with(body)
+		_active_chair_bodies.clear()
+
+
 func _complete_move() -> void:
 	_set_walking(false)
 	velocity = Vector3.ZERO
+	_visual_root.position = Vector3.ZERO
 	if _state == "seat":
-		global_position = _seat_position
+		global_position = _seat_record.get("position", _seat_position)
+		_set_chair_exceptions(true)
 		_collision_shape.set_deferred("disabled", true)
 		rotation.y = float(_seat_record.get("facing_yaw", rotation.y))
-		var visual_offset: Vector3 = _seat_record.get("visual_offset", Vector3.ZERO)
+		var visual_offset: Vector3 = _seat_record.get("visual_offset", Vector3(0.0, 0.04, 0.05))
 		var marker := _seat_record.get("marker", null) as Marker3D
 		if is_instance_valid(marker) and marker.has_meta("visual_offset"):
 			visual_offset = marker.get_meta("visual_offset")
 		_visual_root.position = visual_offset
-		CHARACTER_VISUAL.set_sitting(_animation_player, true)
+		CHARACTER_VISUAL.set_sitting(_animation_player, true, _visual_root)
 		if is_instance_valid(_order_bubble):
 			_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
 		_state = "seated"
@@ -359,9 +675,10 @@ func _complete_move() -> void:
 	elif _state == "seat_exit":
 		global_position = _seat_record.get("stand_position", _exit_position)
 		rotation.y = float(_seat_record.get("facing_yaw", rotation.y))
+		_visual_root.position = Vector3.ZERO
+		CHARACTER_VISUAL.set_sitting(_animation_player, false, _visual_root)
 		_collision_shape.set_deferred("disabled", false)
-		_visual_root.position.y = 0.0
-		CHARACTER_VISUAL.set_sitting(_animation_player, false)
+		_set_chair_exceptions(false)
 		if is_instance_valid(_cafe):
 			_cafe.release_customer_seat(self)
 		_seat_record.clear()
@@ -369,13 +686,16 @@ func _complete_move() -> void:
 	elif _state == "counter":
 		_state = "waiting"
 		GameManager.customer_at_counter.emit(self)
+	elif _state == "queue":
+		_state = "queue_idle"
+		rotation.y = PI
 	elif _state == "pickup_travel":
 		_state = "pickup_wait"
 		GameManager.customer_at_pickup.emit(self)
 	elif _state == "self_service_travel":
 		_state = "self_service_wait"
 		_idle_time = 0.0
-		_self_service_duration = _random.randf_range(3.0, 7.0)
+		_self_service_duration = _random.randf_range(4.0, 8.0)
 	elif _state == "leaving":
 		queue_free()
 
@@ -385,7 +705,7 @@ func _set_walking(walking: bool) -> void:
 		return
 	_is_walking = walking
 	if _state == "seated":
-		CHARACTER_VISUAL.set_sitting(_animation_player, not walking)
+		CHARACTER_VISUAL.set_sitting(_animation_player, not walking, _visual_root)
 	else:
 		CHARACTER_VISUAL.set_walking(_animation_player, walking)
 
@@ -393,6 +713,8 @@ func _set_walking(walking: bool) -> void:
 func _on_customer_served(customer: Node3D) -> void:
 	if customer != self:
 		return
+	if is_instance_valid(_held_cup):
+		_held_cup.visible = true
 	if order.get("serving") == "dine_in":
 		if is_instance_valid(_cafe):
 			_seat_record = _cafe.claim_customer_seat(self)
@@ -400,9 +722,11 @@ func _on_customer_served(customer: Node3D) -> void:
 			move_to(_exit_position, "leaving")
 			return
 		_seat_position = _seat_record.get("position", _seat_position)
-		_seat_wait_time = _random.randf_range(12.0, 24.0)
-		move_to(_seat_position, "seat")
+		_seat_wait_time = _random.randf_range(14.0, 26.0)
+		var approach_target: Vector3 = _seat_record.get("stand_position", _seat_position) if _seat_position.y < 1.0 else _seat_position
+		move_to(approach_target, "seat")
 	else:
+		set_order_bubble("%s\nTERIMA KASIH!" % customer_name)
 		move_to(_exit_position, "leaving")
 
 

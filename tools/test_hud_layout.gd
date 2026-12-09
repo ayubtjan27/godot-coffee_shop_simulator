@@ -751,17 +751,11 @@ func _test_hud_layout() -> void:
 		push_error("Camera ShapeCast3D must automatically zoom in when backing into a wall.")
 		quit(1)
 		return
-	# Verify 5-step Coffee Academy / Self-Service modal flow
+	# Verify Coffee Academy & Self-Service are customer-only (blocked for bartender)
 	hud.call("_open_academy_modal")
 	var academy_modal: Control = hud.get("_academy_modal")
-	if not academy_modal.visible:
-		push_error("Coffee Academy / Self-Service 5-step modal must open.")
-		quit(1)
-		return
-	for _step_i in range(5):
-		hud.call("_advance_academy_brew")
 	if academy_modal.visible:
-		push_error("Completing all 5 brewing steps should finish and close the Academy modal.")
+		push_error("Coffee Academy / Self-Service modal must remain closed for the bartender role.")
 		quit(1)
 		return
 	hud.call("_toggle_phone")

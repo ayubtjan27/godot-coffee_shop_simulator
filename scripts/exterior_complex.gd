@@ -168,7 +168,7 @@ static func build_phase2_academy_and_self_service(env: Node3D) -> void:
 		var chair_z := tz - 0.68
 		var chair_bodies := _add_chair(env, "Academy tasting chair %d" % t_idx, Vector3(tx, 0.0, chair_z), 0.0)
 		chair_bodies.append(tbl_body)
-		env.call("_register_seat_marker", Vector3(tx, 0.0, chair_z), 0.0, Vector3(0.78, 0.0, 0.0), Vector3(0.0, 0.06, 0.08), chair_bodies, "academy")
+		env.call("_register_seat_marker", Vector3(tx, 0.0, chair_z), 0.0, Vector3(0.78, 0.0, 0.0), Vector3(0.0, 0.045, 0.055), chair_bodies, "academy", "dining_chair")
 
 
 static func build_phase3_patio_and_garden(env: Node3D) -> void:
@@ -244,7 +244,7 @@ static func build_phase3_patio_and_garden(env: Node3D) -> void:
 			var yaw := 0.0 if side < 0.0 else PI
 			var cbodies := _add_chair(env, "Patio black chair %d_%s" % [t_idx, "N" if side < 0 else "S"], Vector3(tpos.x, 0.0, cz), yaw)
 			cbodies.append(tbl_body)
-			env.call("_register_seat_marker", Vector3(tpos.x, 0.0, cz), yaw, Vector3(0.0, 0.0, side * 0.80), Vector3(0.0, 0.06, 0.08), cbodies, "patio")
+			env.call("_register_seat_marker", Vector3(tpos.x, 0.0, cz), yaw, Vector3(0.0, 0.0, side * 0.80), Vector3(0.0, 0.045, 0.055), cbodies, "patio", "dining_chair")
 
 	# Low Wooden Patio Divider Planters between Patio & Garden (with wide open walkways at X = -13.0, -2.0, +3.0)
 	for planter_x in [-16.6, -7.5, 0.8, 5.6]:
@@ -293,7 +293,7 @@ static func build_phase3_patio_and_garden(env: Node3D) -> void:
 		var right_vec := Vector3(1, 0, 0).rotated(Vector3.UP, byaw)
 		for slot in [-0.42, 0.42]:
 			var seat_pos: Vector3 = bpos + right_vec * slot
-			env.call("_register_seat_marker", seat_pos, byaw, forward * 0.82, Vector3(0.0, 0.06, 0.08), bench_bodies, "garden")
+			env.call("_register_seat_marker", seat_pos, byaw, forward * 0.82, Vector3(0.0, 0.045, 0.055), bench_bodies, "garden", "garden_bench")
 
 	# Bollard Garden Lights & Shade Trees (preserving "Garden tree trunk collision" for test_hud_layout!)
 	var bollards := [

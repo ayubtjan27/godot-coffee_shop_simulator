@@ -3,9 +3,11 @@ extends Node3D
 const BARISTA_SCENE := preload("res://scenes/characters/barista.tscn")
 const CUSTOMER_SCENE := preload("res://scenes/characters/customer.tscn")
 const CAFE_SCRIPT := preload("res://scripts/cafe_environment.gd")
+const STORE_MANAGER_SCRIPT := preload("res://scripts/store_manager_npc.gd")
 const HUD_SCENE := preload("res://ui/hud.tscn")
 
 var _barista: CharacterBody3D
+var _store_manager_npc: Node3D
 var _spawn_timer: Timer
 var _hud: CanvasLayer
 var _world_environment: Environment
@@ -46,6 +48,7 @@ func _ready() -> void:
 	_set_weather(_weather_state)
 	_build_navigation()
 	_spawn_barista()
+	_spawn_store_manager()
 	_spawn_hud()
 	_start_customer_flow()
 	await get_tree().physics_frame
@@ -93,55 +96,88 @@ func _build_navigation() -> void:
 	var region := NavigationRegion3D.new()
 	region.name = "CustomerNavigation"
 	var navigation_mesh := NavigationMesh.new()
-	navigation_mesh.agent_radius = 0.30
+	navigation_mesh.agent_radius = 0.40
 	navigation_mesh.agent_height = 1.75
 	_navigation_vertices = PackedVector3Array()
 	_navigation_polygons.clear()
 	_navigation_vertex_lookup.clear()
 
-	# 1. Main Hall Lantai 1 (barista service lane, customer counter zone, lounge aisles, main entrance, stair approach)
-	_add_navigation_rectangle(navigation_mesh, -6.35, -5.65, 5.20, -2.45, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -6.35, -2.45, -5.05, 4.45, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -5.05, -0.95, 5.20, 1.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -5.05, 1.35, 4.45, 4.45, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 5.20, 1.06, 6.55, 2.25, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -1.55, 4.45, 1.55, 5.25, 0.02)
+	# 1. Shared-vertex Ground Floor Main Hall grid (0.45m clearance around counter, lounge tables/chairs, window sofa, and walls)
+	var hall_xs := [-6.35, -5.45, -1.25, 0.75, 1.35, 4.45, 5.20, 6.55]
+	var hall_zs := [-5.65, -2.50, -0.95, 1.06, 3.62, 4.42, 5.25]
+	for xi in range(hall_xs.size() - 1):
+		for zi in range(hall_zs.size() - 1):
+			var x0: float = hall_xs[xi]
+			var x1: float = hall_xs[xi + 1]
+			var z0: float = hall_zs[zi]
+			var z1: float = hall_zs[zi + 1]
+			var cx := (x0 + x1) * 0.5
+			var cz := (z0 + z1) * 0.5
+			# Exclude Service & Pickup Counter band
+			if cz > -2.50 and cz < -0.95 and cx > -5.45:
+				continue
+			# Exclude Lounge Tables & Chairs block
+			if cz > 1.06 and cz < 3.62 and cx > -5.45 and cx < 0.75:
+				continue
+			# Exclude East Window Sofa nook
+			if cz > 2.30 and cz < 4.45 and cx > 4.45:
+				continue
+			# Exclude East Stair footprint except lower stair approach
+			if cx > 5.20 and (cz < 1.06 or cz > 2.30):
+				continue
+			# South doorway band (Z in 4.42..5.25): only open through central main entrance
+			if cz > 4.42 and (cx < -1.30 or cx > 1.40):
+				continue
+			_add_navigation_rectangle(navigation_mesh, x0, z0, x1, z1, 0.02)
 
 	# 2. Symmetric L-Shape Staircase -> Lantai 2 Mezzanine (Y = 0.02 -> 1.60 -> 3.20)
 	_add_navigation_polygon(navigation_mesh, [
-		Vector3(5.46, 0.02, 1.06),
-		Vector3(6.65, 0.02, 1.06),
-		Vector3(6.65, CafeEnvironment.STAIR_LANDING_Y, -1.46),
+		Vector3(5.20, 0.02, 1.06),
+		Vector3(6.55, 0.02, 1.06),
+		Vector3(6.55, CafeEnvironment.STAIR_LANDING_Y, -1.46),
 		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -1.46),
 	])
-	_add_navigation_rectangle(navigation_mesh, 5.46, -2.76, 6.65, -1.46, CafeEnvironment.STAIR_LANDING_Y)
+	_add_navigation_rectangle(navigation_mesh, 5.46, -2.76, 6.55, -1.46, CafeEnvironment.STAIR_LANDING_Y)
 	_add_navigation_polygon(navigation_mesh, [
 		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -2.76),
 		Vector3(5.46, CafeEnvironment.STAIR_LANDING_Y, -1.46),
 		Vector3(2.94, CafeEnvironment.MEZZANINE_FLOOR_Y, -1.46),
 		Vector3(2.94, CafeEnvironment.MEZZANINE_FLOOR_Y, -2.76),
 	])
-	_add_navigation_rectangle(navigation_mesh, -6.45, -6.45, 6.45, -2.76, CafeEnvironment.MEZZANINE_FLOOR_Y)
-	_add_navigation_rectangle(navigation_mesh, -6.45, -2.76, 2.94, -1.55, CafeEnvironment.MEZZANINE_FLOOR_Y)
-	_add_navigation_rectangle(navigation_mesh, -6.45, -1.55, -2.35, 3.35, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -6.45, -3.55, 2.94, -2.76, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, 2.94, -3.55, 6.45, -2.76, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -6.45, -2.76, -2.35, -1.46, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -2.35, -2.76, 2.94, -1.46, CafeEnvironment.MEZZANINE_FLOOR_Y)
+	_add_navigation_rectangle(navigation_mesh, -6.45, -1.46, -3.75, 3.35, CafeEnvironment.MEZZANINE_FLOOR_Y)
 
-	# 3. Phase 2: Sliding Glass Door Portal + Coffee Academy & Self-Service Room (X in [-18.5, -7.0])
-	_add_navigation_rectangle(navigation_mesh, -7.45, 0.65, -6.35, 3.35, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -18.45, -5.20, -7.45, 4.45, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -14.25, 4.45, -11.75, 5.25, 0.02)
+	# 3. Sliding Glass Door Portal + Coffee Academy & Self-Service Room (Customer-only wing)
+	_add_navigation_rectangle(navigation_mesh, -7.45, 1.06, -6.35, 3.62, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -16.80, -2.85, -7.45, 0.55, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -9.80, 0.55, -7.45, 3.62, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -16.80, 2.45, -9.80, 4.42, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -9.80, 3.62, -7.45, 4.42, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -14.15, 4.42, -11.85, 5.25, 0.02)
 
-	# 4. Phase 3: Outdoor Patio & Taman Hijau (X in [-18.5, +7.0], Z in [5.25, 19.2])
-	_add_navigation_rectangle(navigation_mesh, -18.45, 5.25, 7.0, 11.95, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -14.2, 11.95, -11.8, 12.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -3.6, 11.95, -0.6, 12.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 2.2, 11.95, 4.4, 12.65, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -18.45, 12.65, 7.0, 19.1, 0.02)
+	# 4. Outdoor Patio & Taman Hijau (shared edges at Z = 5.25)
+	var out_xs := [-18.45, -14.15, -11.85, -1.25, 0.75, 1.35, 7.00, 9.25, 11.60]
+	for oxi in range(out_xs.size() - 1):
+		var ox0: float = out_xs[oxi]
+		var ox1: float = out_xs[oxi + 1]
+		if ox1 <= 7.00:
+			_add_navigation_rectangle(navigation_mesh, ox0, 5.25, ox1, 11.85, 0.02)
+			_add_navigation_rectangle(navigation_mesh, ox0, 12.65, ox1, 19.00, 0.02)
+		else:
+			_add_navigation_rectangle(navigation_mesh, ox0, 5.25, ox1, 11.85, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -14.15, 11.85, -11.85, 12.65, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -1.25, 11.85, 0.75, 12.65, 0.02)
 
-	# 5. Phase 4: Gerbang Utama -> Covered Pedestrian Walkway -> Rear Parking Lot -> Jalan Utama Sidewalk
-	_add_navigation_rectangle(navigation_mesh, 7.0, 4.8, 11.6, 11.8, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 7.35, -7.4, 9.25, 4.8, 0.02)
-	_add_navigation_rectangle(navigation_mesh, -18.4, -20.4, 11.2, -7.4, 0.02)
-	_add_navigation_rectangle(navigation_mesh, 11.6, -21.0, 13.0, 22.0, 0.02)
+	# 5. East Walkway, Rear Parking Lot, and Jalan Utama Sidewalk
+	_add_navigation_rectangle(navigation_mesh, 7.00, -7.40, 9.25, 5.25, 0.02)
+	_add_navigation_rectangle(navigation_mesh, -18.40, -16.20, 7.00, -11.80, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 7.00, -16.20, 9.25, -7.40, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 11.60, -21.00, 13.00, 5.25, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 11.60, 5.25, 13.00, 11.85, 0.02)
+	_add_navigation_rectangle(navigation_mesh, 11.60, 11.85, 13.00, 22.00, 0.02)
 
 	navigation_mesh.vertices = _navigation_vertices
 	for polygon in _navigation_polygons:
@@ -160,6 +196,19 @@ func _spawn_barista() -> void:
 	_barista.name = "PlayerBarista"
 	_barista.position = Vector3(-2.2, 0, -2.65)
 	add_child(_barista)
+	if _barista.has_method("apply_camera_settings"):
+		_barista.call("apply_camera_settings", GameManager.camera_settings)
+
+
+func _spawn_store_manager() -> void:
+	_store_manager_npc = Node3D.new()
+	_store_manager_npc.name = "StoreManagerNPC"
+	_store_manager_npc.set_script(STORE_MANAGER_SCRIPT)
+	_store_manager_npc.position = GameManager.store_manager_position
+	_store_manager_npc.rotation.y = 0.35
+	add_child(_store_manager_npc)
+	if is_instance_valid(_barista) and _store_manager_npc.has_method("set_barista_reference"):
+		_store_manager_npc.call("set_barista_reference", _barista)
 
 
 func _spawn_hud() -> void:
@@ -173,7 +222,7 @@ func _spawn_hud() -> void:
 func _start_customer_flow() -> void:
 	_spawn_timer = Timer.new()
 	_spawn_timer.name = "CustomerArrivalTimer"
-	_spawn_timer.wait_time = _weather_random.randf_range(3.0, 7.0)
+	_spawn_timer.wait_time = _weather_random.randf_range(3.0, 6.5)
 	_spawn_timer.one_shot = true
 	_spawn_timer.timeout.connect(_spawn_customer)
 	add_child(_spawn_timer)
@@ -181,15 +230,14 @@ func _start_customer_flow() -> void:
 
 
 func _spawn_customer() -> void:
-	if GameManager.shop_is_open and GameManager.queued_customers.size() + int(
-		is_instance_valid(GameManager.active_customer)
-	) < 5:
+	var active_count := GameManager.queued_customers.size() + int(is_instance_valid(GameManager.active_customer))
+	if GameManager.shop_is_open and active_count < 6:
 		var customer: CharacterBody3D = CUSTOMER_SCENE.instantiate()
 		customer.name = "Customer"
 		var entry_points := [
-			Vector3(randf_range(-0.6, 0.6), 0.0, 5.2),
-			Vector3(8.6, 0.0, 6.2),
-			Vector3(8.2, 0.0, -6.5),
+			Vector3(_weather_random.randf_range(-0.55, 0.55), 0.0, 5.45),
+			Vector3(8.4, 0.0, 5.8),
+			Vector3(8.3, 0.0, -6.5),
 		]
 		customer.position = entry_points[_weather_random.randi_range(0, entry_points.size() - 1)]
 		customer.call(
@@ -201,7 +249,7 @@ func _spawn_customer() -> void:
 		)
 		add_child(customer)
 		GameManager.register_customer(customer)
-	_spawn_timer.wait_time = _weather_random.randf_range(4.0, 10.0)
+	_spawn_timer.wait_time = _weather_random.randf_range(4.0, 9.0)
 	_spawn_timer.start()
 
 

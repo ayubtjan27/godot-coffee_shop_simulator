@@ -11,7 +11,10 @@ param(
     [switch]$SetupOnly,
     [switch]$SkipBuild,
     [switch]$NoInstall,
-    [switch]$OpenEditor
+    [switch]$OpenEditor,
+    [string]$BlenderPath = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
+    [switch]$SkipBlender,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -490,7 +493,29 @@ foreach ($sPath in $settingsCandidates) {
     Set-GodotEditorSetting -SettingsPath $sPath -Key "export/android/debug_keystore_pass" -Value "android"
 }
 
+if (-not $SkipBuild -and -not $SkipBlender) {
+    $blenderExport = Join-Path $projectDir "tools\export_blender53_assets.ps1"
+    if (Test-Path -LiteralPath $BlenderPath -PathType Leaf) {
+        Write-Host "[1/4] Mengekspor aset 3D Blender 5.3 (POS 2026, bar kopi, kursi + SeatAnchor)..." -ForegroundColor Cyan
+        & $blenderExport -BlenderPath $BlenderPath
+        if (-not $?) {
+            throw "Ekspor aset Blender 5.3 gagal. Gunakan -SkipBlender untuk memakai GLB terakhir."
+        }
+    } else {
+        Write-Host "[1/4] Blender tidak ditemukan di $BlenderPath; memakai GLB yang sudah ada." -ForegroundColor Yellow
+    }
+}
+
+if (-not $SkipBuild -and -not $SkipTests) {
+    Write-Host "[2/4] Menjalankan seluruh tes verifikasi Godot..." -ForegroundColor Cyan
+    & (Join-Path $projectDir "tools\run_all_tests.ps1") -GodotPath $godotExe
+    if (-not $?) {
+        throw "Tes verifikasi Godot gagal; APK tidak dibuat. Gunakan -SkipTests untuk melewati tes."
+    }
+}
+
 if (-not $NoInstall) {
+    Write-Host "[3/4] Menyiapkan Android Emulator..." -ForegroundColor Cyan
     $deviceId = Start-AndroidEmulator
 }
 
@@ -520,7 +545,7 @@ if (-not $SkipBuild) {
         [System.IO.File]::WriteAllText($projectSettingsPath, $updatedProjectSettings, $utf8WithoutBom)
         Write-Host "Mengimpor resource Godot..." -ForegroundColor Cyan
         Invoke-Godot -Arguments @("--headless", "--editor", "--path", $projectDir, "--import", "--quit")
-        Write-Host "Mengekspor APK Android..." -ForegroundColor Cyan
+        Write-Host "[4/4] Mengekspor APK Android ke $apkPath ..." -ForegroundColor Cyan
         Invoke-Godot -Arguments @("--headless", "--path", $projectDir, "--export-debug", "Android", $apkPath)
     } finally {
         [System.IO.File]::WriteAllText($presetPath, $originalPreset, $utf8WithoutBom)

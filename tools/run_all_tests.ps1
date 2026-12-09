@@ -46,7 +46,8 @@ $tests = @(
     "res://tools/test_pickup_flow.gd",
     "res://tools/test_customer_queue.gd",
     "res://tools/test_barista_navigation.gd",
-    "res://tools/test_hud_layout.gd"
+    "res://tools/test_hud_layout.gd",
+    "res://tools/test_comprehensive_upgrade.gd"
 )
 
 foreach ($test in $tests) {

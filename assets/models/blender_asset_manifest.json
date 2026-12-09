@@ -1,0 +1,85 @@
+{
+  "blender_version": "5.3.0",
+  "assets": [
+    {
+      "asset_key": "blender_pos_2026",
+      "category": "pos_machine",
+      "exported_scene_path": "res://assets/models/pos_2026.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_coffee_maker",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/coffee_maker.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_syrup_rack",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/syrup_station.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_sugar_dispenser",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/sugar_station.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_milk_steamer",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/milk_steamer.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_mixer_finishing",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/mixer_finishing.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_dinein_cups",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/dinein_cups.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_pickup_table",
+      "category": "pickup_desk",
+      "exported_scene_path": "res://assets/models/pickup_table.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "trimesh_safe"
+    },
+    {
+      "asset_key": "blender_chair_lounge",
+      "category": "chair",
+      "exported_scene_path": "res://assets/models/chair_lounge.glb",
+      "seat_anchor_offset": {
+        "x": 0.0,
+        "y": 0.45,
+        "z": 0.05,
+        "pitch_deg": 0.0
+      },
+      "collision_profile": "convex_safe"
+    },
+    {
+      "asset_key": "blender_chair_stool",
+      "category": "chair",
+      "exported_scene_path": "res://assets/models/chair_stool.glb",
+      "seat_anchor_offset": {
+        "x": 0.0,
+        "y": 0.62,
+        "z": 0.02,
+        "pitch_deg": 0.0
+      },
+      "collision_profile": "convex_safe"
+    }
+  ]
+}

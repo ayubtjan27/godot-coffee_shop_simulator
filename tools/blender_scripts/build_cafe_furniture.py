@@ -9,7 +9,8 @@ import bpy
 def material(name, color, roughness, metallic=0.0, texture_maps=None):
     value = bpy.data.materials.new(name)
     value.diffuse_color = (*color, 1.0)
-    value.use_nodes = True
+    if value.node_tree is None:
+        value.use_nodes = True
     nodes = value.node_tree.nodes
     links = value.node_tree.links
     nodes.clear()

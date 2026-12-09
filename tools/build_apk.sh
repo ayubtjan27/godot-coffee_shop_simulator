@@ -119,6 +119,7 @@ if (( RELEASE_SIGNING_CONFIGURED )); then
 fi
 
 if command -v blender >/dev/null && [[ "${BUILD_BLENDER_ASSETS:-1}" == "1" ]]; then
+  blender --background --python "${PROJECT_DIR}/tools/blender_scripts/build_blender53_suite.py"
   blender --background --python "${PROJECT_DIR}/tools/blender_scripts/build_cafe_furniture.py"
   blender --background --python "${PROJECT_DIR}/tools/blender_scripts/build_furniture.py"
 fi

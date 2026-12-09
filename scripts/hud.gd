@@ -65,20 +65,51 @@ class PatienceGradientBar extends Control:
 
 class CameraTouchArea extends Control:
 	signal orbit_requested(relative: Vector2)
+	signal pinch_zoom_requested(pinch_delta: float)
 
 	var _pointer_index := -1
+	var _touches: Dictionary = {}
+	var _last_pinch_distance := 0.0
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch:
-			if event.pressed and _pointer_index == -1:
-				_pointer_index = event.index
+			if event.pressed:
+				_touches[event.index] = event.position
+				if _pointer_index == -1:
+					_pointer_index = event.index
+				if _touches.size() >= 2:
+					_last_pinch_distance = _current_pinch_distance()
 				accept_event()
-			elif not event.pressed and event.index == _pointer_index:
-				_pointer_index = -1
+			else:
+				_touches.erase(event.index)
+				if event.index == _pointer_index:
+					_pointer_index = -1
+					for remaining_idx in _touches.keys():
+						_pointer_index = int(remaining_idx)
+						break
+				if _touches.size() < 2:
+					_last_pinch_distance = 0.0
 				accept_event()
-		elif event is InputEventScreenDrag and event.index == _pointer_index:
-			orbit_requested.emit(event.relative)
-			accept_event()
+		elif event is InputEventScreenDrag:
+			if _touches.has(event.index):
+				_touches[event.index] = event.position
+			if _touches.size() >= 2:
+				var next_dist := _current_pinch_distance()
+				if _last_pinch_distance > 0.01 and next_dist > 0.01:
+					pinch_zoom_requested.emit(next_dist - _last_pinch_distance)
+				_last_pinch_distance = next_dist
+				accept_event()
+			elif event.index == _pointer_index:
+				orbit_requested.emit(event.relative)
+				accept_event()
+
+	func _current_pinch_distance() -> float:
+		var keys := _touches.keys()
+		if keys.size() < 2:
+			return 0.0
+		var p0: Vector2 = _touches[keys[0]]
+		var p1: Vector2 = _touches[keys[1]]
+		return p0.distance_to(p1)
 
 
 class CafeMap extends Control:
@@ -313,7 +344,7 @@ var _quick_zone_override := ""
 var _utility_button: Button
 var _auto_direction_button: Button
 
-# Phase 1 Step 1.3: Large Center-Right Recipe Pop-up Modal with 64x64px Icons
+# Large Center-Right Recipe Pop-up Modal with 64x64px Icons
 var _recipe_modal_panel: PanelContainer
 var _recipe_modal_title: Label
 var _recipe_modal_icons: GridContainer
@@ -370,6 +401,12 @@ var _phone_time_label: Label
 var _settings_overlay: Control
 var _settings_frame: PanelContainer
 var _settings_content: VBoxContainer
+var _take_another_button: Button
+var _mission_quick_button: Button
+var _manager_talk_button: Button
+var _pickup_callout_banner: PanelContainer
+var _pickup_callout_label: Label
+var _pickup_callout_timer := 0.0
 
 
 func _ready() -> void:
@@ -378,6 +415,10 @@ func _ready() -> void:
 	GameManager.state_changed.connect(_refresh)
 	GameManager.order_changed.connect(_refresh)
 	GameManager.feedback_changed.connect(_set_feedback)
+	if GameManager.has_signal("missions_changed"):
+		GameManager.missions_changed.connect(_refresh)
+	if GameManager.has_signal("pickup_called"):
+		GameManager.pickup_called.connect(_on_hud_pickup_called)
 	_refresh()
 	_layout_ui()
 
@@ -386,6 +427,10 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_patience_bar):
 		_patience_bar.ratio = GameManager.order_patience if not GameManager.current_order.is_empty() else 1.0
 		_patience_bar.queue_redraw()
+	if _pickup_callout_timer > 0.0:
+		_pickup_callout_timer = maxf(0.0, _pickup_callout_timer - delta)
+		if _pickup_callout_timer <= 0.0 and is_instance_valid(_pickup_callout_banner):
+			_pickup_callout_banner.visible = false
 	_layout_clock += delta
 	if _layout_clock < 0.15:
 		return
@@ -397,6 +442,7 @@ func _process(delta: float) -> void:
 	_update_action_state()
 	_update_auto_direction()
 	_update_seat_button()
+	_update_manager_button()
 	_update_academy_proximity()
 	_update_recipe_modal_visibility()
 	_update_pickup_list()
@@ -448,6 +494,7 @@ func _build_ui() -> void:
 	_camera_touch_area.anchor_bottom = 0.78
 	_camera_touch_area.mouse_filter = Control.MOUSE_FILTER_STOP
 	_camera_touch_area.orbit_requested.connect(_on_camera_orbit_requested)
+	_camera_touch_area.pinch_zoom_requested.connect(_on_camera_pinch_zoom_requested)
 	_safe_area.add_child(_camera_touch_area)
 
 	# 1. Top Bar with Separate Pill Badges for Lv.1, Hari 1, and Rp 150.000
@@ -490,6 +537,13 @@ func _build_ui() -> void:
 	_level_pill_label = _make_pill_badge(header_row, "Lv.1", "")
 	_day_pill_label = _make_pill_badge(header_row, "Hari 1", "")
 	_cash_pill_label = _make_pill_badge(header_row, "Rp 150.000", ICON_PATHS["coin"])
+
+	_mission_quick_button = _button("★ MISI 0/5", _open_missions_from_hud, false)
+	_mission_quick_button.custom_minimum_size = Vector2(132, 42)
+	_mission_quick_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_mission_quick_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_mission_quick_button.add_theme_font_size_override("font_size", 11)
+	header_row.add_child(_mission_quick_button)
 
 	_settings_button = _button("⚙", _toggle_settings, false)
 	_settings_button.custom_minimum_size = Vector2(46, 42)
@@ -557,6 +611,27 @@ func _build_ui() -> void:
 	_sit_button.visible = false
 	_safe_area.add_child(_sit_button)
 
+	_manager_talk_button = _button("KEPALA TOKO", _open_missions_from_hud, true)
+	_manager_talk_button.anchor_left = 0.680
+	_manager_talk_button.anchor_top = 0.805
+	_manager_talk_button.anchor_right = 0.828
+	_manager_talk_button.anchor_bottom = 0.885
+	_manager_talk_button.custom_minimum_size = Vector2(190, 64)
+	_manager_talk_button.add_theme_font_size_override("font_size", 13)
+	_manager_talk_button.visible = false
+	_safe_area.add_child(_manager_talk_button)
+
+	_pickup_callout_banner = _panel(_safe_area, 0.295, 0.132, 0.705, 0.215)
+	_pickup_callout_banner.name = "PickupCalloutBannerHUD"
+	_pickup_callout_banner.add_theme_stylebox_override("panel", _panel_style(Color(0.08, 0.20, 0.14, 0.96), ACCENT, 14, 2))
+	_pickup_callout_banner.visible = false
+	var callout_margin := _margin(_pickup_callout_banner, 14, 6, 14, 6)
+	_pickup_callout_label = _label("", 13, ACCENT)
+	_pickup_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pickup_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pickup_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	callout_margin.add_child(_pickup_callout_label)
+
 	_pickup_toggle = _button("PICKUP · 0  ▾", _toggle_pickup, false)
 	_pickup_toggle.anchor_left = 0.835
 	_pickup_toggle.anchor_top = 0.898
@@ -598,7 +673,7 @@ func _build_ui() -> void:
 	_phone_button.add_theme_font_size_override("font_size", 14)
 	_safe_area.add_child(_phone_button)
 
-	# 5. Phase 1 Step 1.3: Large Center-Right Recipe Pop-up Modal (with 64x64px Visual Ingredient Icons!)
+	# 5. Large Center-Right Recipe Pop-up Modal (with 64x64px Visual Ingredient Icons)
 	_build_large_recipe_modal()
 
 	# 6. Station Action Card with 72px Gold-Bordered Primary Button & Quick Zone Selector
@@ -633,13 +708,13 @@ func _build_ui() -> void:
 	_station_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_station_body.add_child(_station_detail)
 
-	# Quick Zone Navigation Strip (Patio, Taman, Bar Mandiri, Gerbang, Parkir)
+	# Quick Zone Navigation Strip (Bartender zones & Kepala Toko)
 	_quick_zone_row = HBoxContainer.new()
 	_quick_zone_row.add_theme_constant_override("separation", 4)
 	_station_body.add_child(_quick_zone_row)
 	for qz in [
 		["", "STASIUN"],
-		["self_service", "BAR MANDIRI"],
+		["store_manager", "KEPALA TOKO"],
 		["patio", "PATIO"],
 		["garden", "TAMAN"],
 		["main_gate", "GERBANG"],
@@ -655,6 +730,12 @@ func _build_ui() -> void:
 	_primary_button.custom_minimum_size.y = 72
 	_primary_button.add_theme_font_size_override("font_size", 18)
 	_station_body.add_child(_primary_button)
+
+	_take_another_button = _button("+ AMBIL ORDER LAGI", _on_take_another_order_pressed, false)
+	_take_another_button.custom_minimum_size.y = 42
+	_take_another_button.add_theme_font_size_override("font_size", 12)
+	_take_another_button.visible = false
+	_station_body.add_child(_take_another_button)
 
 	_academy_hud_button = _button("RACIK 5 TAHAP • AKADEMI / MANDIRI", _open_academy_modal, true)
 	_academy_hud_button.custom_minimum_size.y = 46
@@ -846,19 +927,9 @@ func _build_academy_five_step_modal() -> void:
 
 
 func _open_academy_modal() -> void:
-	_academy_step_index = 0
-	var near_self := _is_near_station("self_service", 2.8)
-	_academy_mode_title = "SELF-SERVICE BAR" if near_self else "AKADEMI KOPI"
-	_academy_title_label.text = _academy_mode_title
-	if not GameManager.current_order.is_empty():
-		_academy_drink_label.text = "%s • %s" % [
-			GameManager.current_order.get("customer_name", "Pelanggan"),
-			GameManager.current_order.get("drink", "Kopi Gula Aren"),
-		]
-	else:
-		_academy_drink_label.text = "Latihan Barista • Kopi Gula Aren"
-	_refresh_academy_modal_steps()
-	_academy_modal.visible = true
+	if is_instance_valid(_academy_modal):
+		_academy_modal.visible = false
+	_set_feedback("Zona Coffee Academy & Bar Mandiri khusus untuk pelanggan.")
 
 
 func _close_academy_modal() -> void:
@@ -890,15 +961,8 @@ func _refresh_academy_modal_steps() -> void:
 
 
 func _update_academy_proximity() -> void:
-	if not is_instance_valid(_barista) or not is_instance_valid(_academy_hud_button):
-		return
-	var in_academy_wing := _barista.global_position.x < -6.8 and _barista.global_position.z < 5.2
-	var near_station := _is_near_station("academy", 2.8) or _is_near_station("self_service", 2.8)
-	_academy_hud_button.visible = (in_academy_wing or near_station) and not _academy_modal.visible
-	if _is_near_station("self_service", 2.8):
-		_academy_hud_button.text = "RACIK MANDIRI (5 TAHAP)"
-	else:
-		_academy_hud_button.text = "AKADEMI KOPI (5 TAHAP)"
+	if is_instance_valid(_academy_hud_button):
+		_academy_hud_button.visible = false
 
 
 func _update_recipe_modal_visibility() -> void:
@@ -912,7 +976,9 @@ func _update_recipe_modal_visibility() -> void:
 		or _is_near_station("espresso", 2.6)
 		or _is_near_station("milk", 2.6)
 		or _is_near_station("syrup", 2.6)
+		or _is_near_station("sugar", 2.6)
 		or _is_near_station("mixing", 2.6)
+		or _is_near_station("cup_rack", 2.6)
 		or GameManager.stage in ["accepted", "brewing"]
 	)
 	_recipe_modal_panel.visible = near_any_bar
@@ -1177,8 +1243,9 @@ func _show_settings_menu() -> void:
 	_settings_content.add_child(header)
 	_settings_content.add_child(_label("Menu kedai", 11, TEXT_MUTED))
 	_settings_content.add_child(_button("Simpan progres", _save_game, false))
-	_settings_content.add_child(_button("Bantuan", _show_help_page, false))
+	_settings_content.add_child(_button("Kamera & tampilan", _show_camera_settings, false))
 	_settings_content.add_child(_button("Pengaturan kontrol", _show_control_settings, false))
+	_settings_content.add_child(_button("Bantuan", _show_help_page, false))
 	_settings_content.add_child(_button("Dukung pengembangan", _show_support_page, false))
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1208,12 +1275,100 @@ func _show_settings_page(title: String, description: String) -> void:
 func _show_help_page() -> void:
 	_show_settings_page(
 		"BANTUAN",
-		"Terima pesanan di kasir, pilih setiap opsi racikan atau gunakan Akademi Kopi & Self-Service Bar (5 tahap). AUTO ARAH atau tombol zona cepat akan memandu barista ke seluruh 4 zona kompleks."
+		"Terima pesanan di Kasir POS 2026 (bisa Ambil Order Lagi & Batch Brewing untuk kopi sejenis). Gunakan Coffee Maker, Milk Steamer, Syrup, Sugar, Cup Dine-In, dan Mixing Bar, lalu panggil pelanggan di Meja Pick-Up. Zona Coffee Academy & Self-Service khusus pelanggan. Selesaikan Misi Harian Kepala Toko untuk bonus!"
 	)
 
 
+func _show_camera_settings() -> void:
+	_show_settings_page(
+		"KAMERA & ZOOM",
+		"Pilih sudut pandang kamera dan atur zoom (cubit 2 jari / pinch-to-zoom di Android atau scroll wheel mouse di PC/Laptop)."
+	)
+	_append_camera_mode_controls(_settings_content)
+
+
+func _append_camera_mode_controls(container: VBoxContainer) -> void:
+	var active_mode := "first_person_hands"
+	if is_instance_valid(_barista) and _barista.has_method("get_camera_view_mode"):
+		active_mode = str(_barista.call("get_camera_view_mode"))
+	elif GameManager.get("camera_settings") is Dictionary:
+		active_mode = str(GameManager.camera_settings.get("view_mode", active_mode))
+
+	var modes := [
+		["first_person_hands", "First Person (Hands / Eyes)"],
+		["third_person_back", "Third Person (Back)"],
+		["five_person_wide", "Five Person / Wide Overview"],
+	]
+	for item in modes:
+		var mode_code: String = item[0]
+		var mode_title: String = item[1]
+		var selected := mode_code == active_mode
+		var btn := _button(
+			("● " if selected else "○ ") + mode_title,
+			Callable(self, "_select_camera_view_mode").bind(mode_code),
+			selected
+		)
+		btn.custom_minimum_size.y = 40
+		container.add_child(btn)
+
+	var cs: Dictionary = GameManager.camera_settings if GameManager.get("camera_settings") is Dictionary else {}
+	var min_z := float(cs.get("min_zoom", 0.60))
+	var max_z := float(cs.get("max_zoom", 8.50))
+	var cur_z := float(_barista.get("_camera_distance")) if is_instance_valid(_barista) else float(cs.get("zoom_distance", 1.50))
+
+	var zoom_lbl := _label("Jarak Zoom: %.2f m" % cur_z, 11, TEXT_MUTED)
+	container.add_child(zoom_lbl)
+	var zoom_slider := HSlider.new()
+	zoom_slider.min_value = min_z
+	zoom_slider.max_value = max_z
+	zoom_slider.step = 0.10
+	zoom_slider.value = clampf(cur_z, min_z, max_z)
+	zoom_slider.value_changed.connect(
+		func(val: float) -> void:
+			zoom_lbl.text = "Jarak Zoom: %.2f m" % val
+			if GameManager.has_method("update_camera_zoom_settings"):
+				GameManager.call("update_camera_zoom_settings", {"zoom_distance": val})
+			if is_instance_valid(_barista) and _barista.has_method("apply_camera_settings"):
+				_barista.call("apply_camera_settings", GameManager.camera_settings)
+	)
+	container.add_child(zoom_slider)
+
+	var pinch_val := float(cs.get("pinch_sensitivity", 1.0))
+	var pinch_lbl := _label("Sensitivitas Pinch / Scroll: %.1fx" % pinch_val, 11, TEXT_MUTED)
+	container.add_child(pinch_lbl)
+	var pinch_slider := HSlider.new()
+	pinch_slider.min_value = 0.4
+	pinch_slider.max_value = 2.5
+	pinch_slider.step = 0.1
+	pinch_slider.value = pinch_val
+	pinch_slider.value_changed.connect(
+		func(val: float) -> void:
+			pinch_lbl.text = "Sensitivitas Pinch / Scroll: %.1fx" % val
+			if GameManager.has_method("update_camera_zoom_settings"):
+				GameManager.call("update_camera_zoom_settings", {"pinch_sensitivity": val, "wheel_sensitivity": val})
+			if is_instance_valid(_barista) and _barista.has_method("apply_camera_settings"):
+				_barista.call("apply_camera_settings", GameManager.camera_settings)
+	)
+	container.add_child(pinch_slider)
+
+
+func _select_camera_view_mode(mode_code: String) -> void:
+	if GameManager.has_method("set_camera_view_mode"):
+		GameManager.call("set_camera_view_mode", mode_code)
+	if is_instance_valid(_barista) and _barista.has_method("set_camera_view_mode"):
+		_barista.call("set_camera_view_mode", mode_code)
+	var labels := {
+		"first_person_hands": "First Person (Hands / Eyes)",
+		"third_person_back": "Third Person (Back)",
+		"five_person_wide": "Five Person / Wide Overview",
+	}
+	_set_feedback("Mode kamera diubah ke %s." % labels.get(mode_code, mode_code))
+	if _settings_overlay.visible:
+		_show_camera_settings()
+
+
 func _show_control_settings() -> void:
-	_show_settings_page("KONTROL", "Atur sensitivitas geser kamera over-the-shoulder.")
+	_show_settings_page("KONTROL & KAMERA", "Atur sensitivitas geser, mode kamera (FPP/TPP/Wide), dan zoom.")
 	if is_instance_valid(_barista):
 		var current_value := float(_barista.get("look_sensitivity"))
 		var sensitivity := HSlider.new()
@@ -1227,6 +1382,7 @@ func _show_control_settings() -> void:
 					_barista.set("look_sensitivity", value)
 		)
 		_settings_content.add_child(sensitivity)
+	_append_camera_mode_controls(_settings_content)
 
 
 func _show_support_page() -> void:
@@ -1359,11 +1515,13 @@ func _show_phone_apps() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	_phone_body.add_child(grid)
 	_add_phone_app(grid, "Peta", "⌖", EMERALD, _show_full_map)
+	_add_phone_app(grid, "POS 2026", "🧾", Color(0.16, 0.38, 0.34), _open_pos_2026_app)
+	_add_phone_app(grid, "Misi Toko", "★", Color(0.52, 0.38, 0.14), _open_missions_app)
 	_add_phone_app(grid, "Persediaan", "▦", Color(0.42, 0.33, 0.2), _open_stock_app)
 	_add_phone_app(grid, "Kedai", "☕", Color(0.35, 0.25, 0.18), _open_shop_app)
 	_add_phone_app(grid, "Antrean", "≡", Color(0.24, 0.34, 0.45), _open_queue_app)
-	_add_phone_app(grid, "Ulasan", "★", Color(0.48, 0.34, 0.18), _open_reviews_app)
-	_add_phone_app(grid, "Akademi", "🎓", Color(0.18, 0.38, 0.28), func(): _close_phone(); _open_academy_modal())
+	_add_phone_app(grid, "Ulasan", "✦", Color(0.48, 0.34, 0.18), _open_reviews_app)
+	_add_phone_app(grid, "Kamera", "📷", Color(0.20, 0.32, 0.42), func(): _close_phone(); _settings_overlay.visible = true; _show_camera_settings())
 	_add_phone_app(grid, "Laporan", "▤", Color(0.25, 0.34, 0.32), _open_phone_report)
 	var hint := _label("Pilih aplikasi untuk mengelola 4 zona kedai.", 10, TEXT_MUTED)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1392,7 +1550,168 @@ func _open_phone_report() -> void:
 	_clear_phone_body()
 	_phone_body.add_child(_label("CUP TERJUAL", 11, TEXT_MUTED))
 	_phone_body.add_child(_label(str(GameManager.cups_sold), 24, ACCENT))
-	_phone_body.add_child(_label("Level kedai  %d" % GameManager.business_level, 13, TEXT_PRIMARY))
+	_phone_body.add_child(_label("Level kedai  %d  •  Level barista  %d (%d EXP)" % [
+		GameManager.business_level,
+		GameManager.player_level,
+		int(GameManager.get("player_exp")),
+	], 12, TEXT_PRIMARY))
+
+
+func _open_pos_2026_app() -> void:
+	_phone_page = "pos"
+	_layout_overlays()
+	_phone_title.text = "Mesin Kasir POS 2026"
+	_phone_back_button.visible = true
+	_clear_phone_body()
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_phone_body.add_child(scroll)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	scroll.add_child(col)
+
+	var pos_sys: Variant = GameManager.get("pos_system")
+	col.add_child(_label("TIKET & STRUK AKTIF", 11, ACCENT))
+	var active_code := str(GameManager.current_order.get("order_code", ""))
+	if not active_code.is_empty() and pos_sys != null:
+		var tx: Dictionary = pos_sys.call("get_transaction", active_code)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.09, 0.96), PANEL_BORDER, 10, 1))
+		var cm := _margin(card, 10, 8, 10, 8)
+		var receipt_lbl := _label(str(pos_sys.call("format_receipt", tx)), 10, TEXT_PRIMARY)
+		receipt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cm.add_child(receipt_lbl)
+		col.add_child(card)
+	else:
+		col.add_child(_label("Belum ada transaksi aktif di layar kasir.", 11, TEXT_MUTED))
+
+	if GameManager.batch_orders.size() > 1:
+		col.add_child(_label("DAFTAR BATCH AKTIF (%d TIKET)" % GameManager.batch_orders.size(), 11, ACCENT))
+		for entry in GameManager.batch_orders:
+			var eo: Dictionary = entry.get("order", {})
+			col.add_child(_label("• %s — %s (%s • %s)" % [
+				eo.get("order_code", "POS"),
+				eo.get("customer_name", "Tamu"),
+				eo.get("drink", "Kopi"),
+				eo.get("payment_status", "AUTHORIZED"),
+			], 10, TEXT_PRIMARY))
+
+	col.add_child(_label("SINKRONISASI MEJA PICK-UP (%d SLOT)" % GameManager.pickup_orders.size(), 11, ACCENT))
+	if GameManager.pickup_orders.is_empty():
+		col.add_child(_label("Meja Pick-Up kosong.", 10, TEXT_MUTED))
+	else:
+		for idx in range(GameManager.pickup_orders.size()):
+			var po: Dictionary = GameManager.pickup_orders[idx].get("order", {})
+			col.add_child(_label("Slot #%d • %s — %s [%s]" % [
+				idx + 1,
+				po.get("customer_name", "Pelanggan"),
+				po.get("drink", "Kopi"),
+				po.get("payment_status", "READY_AT_PICKUP"),
+			], 10, TEXT_PRIMARY))
+
+	if pos_sys != null and not (pos_sys.get("recent_receipts") as Array).is_empty():
+		col.add_child(_label("RIWAYAT STRUK LUNAS", 11, ACCENT))
+		for r_tx in pos_sys.get("recent_receipts"):
+			col.add_child(_label("✓ %s • %s — %s (Rp %s • %s)" % [
+				r_tx.get("order_code", ""),
+				r_tx.get("customer_name", ""),
+				r_tx.get("drink", ""),
+				_format_money(int(r_tx.get("total_amount", 0))),
+				r_tx.get("payment_status", "SETTLED_PAID"),
+			], 10, TEXT_MUTED))
+
+
+func _open_missions_from_hud() -> void:
+	if _settings_overlay.visible:
+		_close_settings()
+	_phone_overlay.visible = true
+	_open_missions_app()
+
+
+func _open_missions_app() -> void:
+	_phone_page = "missions"
+	_layout_overlays()
+	_phone_title.text = "Kepala Toko & Misi Harian"
+	_phone_back_button.visible = true
+	_clear_phone_body()
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_phone_body.add_child(scroll)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 8)
+	scroll.add_child(col)
+
+	var mgr: Dictionary = GameManager.get("store_manager") if GameManager.get("store_manager") is Dictionary else {}
+	var mgr_card := PanelContainer.new()
+	mgr_card.add_theme_stylebox_override("panel", _panel_style(Color(0.09, 0.18, 0.14, 0.96), ACCENT, 12, 1))
+	var mgr_m := _margin(mgr_card, 10, 8, 10, 8)
+	var mgr_v := VBoxContainer.new()
+	mgr_v.add_theme_constant_override("separation", 3)
+	mgr_v.add_child(_label("%s  •  %s" % [
+		mgr.get("manager_name", "Bu Ratna Wijaya"),
+		mgr.get("title", "Kepala Toko"),
+	], 13, ACCENT))
+	var quote_lbl := _label("\"%s\"" % mgr.get("greeting_quote", "Pastikan layanan kasir, bar, dan pick-up rapi!"), 10, TEXT_PRIMARY)
+	quote_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mgr_v.add_child(quote_lbl)
+	mgr_m.add_child(mgr_v)
+	col.add_child(mgr_card)
+
+	col.add_child(_label("MISI HARIAN HARI KE-%d" % GameManager.day_count, 11, ACCENT))
+	var missions: Array = GameManager.get("daily_missions") if GameManager.get("daily_missions") is Array else []
+	for mission in missions:
+		if not (mission is Dictionary):
+			continue
+		var m_card := PanelContainer.new()
+		var done := bool(mission.get("is_completed", false))
+		var claimed := not str(mission.get("claimed_at", "")).is_empty()
+		m_card.add_theme_stylebox_override(
+			"panel",
+			_panel_style(
+				Color(0.07, 0.15, 0.11, 0.96),
+				ACCENT if (done and not claimed) else PANEL_BORDER,
+				10,
+				2 if (done and not claimed) else 1
+			)
+		)
+		var mm := _margin(m_card, 10, 8, 10, 8)
+		var mv := VBoxContainer.new()
+		mv.add_theme_constant_override("separation", 4)
+		mv.add_child(_label("%s  (%d/%d)" % [
+			mission.get("title", "Misi"),
+			int(mission.get("current_count", 0)),
+			int(mission.get("target_count", 1)),
+		], 12, TEXT_PRIMARY))
+		var desc_l := _label(str(mission.get("description", "")), 10, TEXT_MUTED)
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mv.add_child(desc_l)
+		mv.add_child(_label("Hadiah: Rp %s  •  +%d EXP  •  +%d Reputasi" % [
+			_format_money(int(mission.get("reward_cash", 0))),
+			int(mission.get("reward_exp", 0)),
+			int(mission.get("reward_reputation", 0)),
+		], 10, ACCENT))
+		var m_code := str(mission.get("mission_code", ""))
+		if claimed:
+			mv.add_child(_label("✓ HADIAH SUDAH DIKLAIM", 10, EMERALD.lightened(0.35)))
+		elif done:
+			var claim_btn := _button("KLAIM HADIAH SEKARANG", Callable(self, "_on_claim_mission_pressed").bind(m_code), true)
+			claim_btn.custom_minimum_size.y = 38
+			mv.add_child(claim_btn)
+		mm.add_child(mv)
+		col.add_child(m_card)
+
+
+func _on_claim_mission_pressed(mission_code: String) -> void:
+	if GameManager.has_method("claim_daily_mission"):
+		GameManager.call("claim_daily_mission", mission_code)
+	_open_missions_app()
+	_refresh()
 
 
 func _show_full_map() -> void:
@@ -1502,6 +1821,10 @@ func _set_map_floor(floor_id: String) -> void:
 func _teleport_to_station(station_id: String) -> void:
 	if not is_instance_valid(_barista):
 		return
+	if GameManager.has_method("can_bartender_use_station") and not bool(GameManager.call("can_bartender_use_station", station_id)):
+		_close_phone()
+		_set_feedback("Zona Coffee Academy & Self-Service khusus diakses oleh pelanggan.")
+		return
 	var target: Vector3 = GameManager.STATION_POSITIONS.get(station_id, Vector3.ZERO)
 	_barista.call("teleport_to", target)
 	_close_phone()
@@ -1510,6 +1833,10 @@ func _teleport_to_station(station_id: String) -> void:
 
 func _teleport_to_area(area_id: String) -> void:
 	if not is_instance_valid(_barista) or not CafeMap.AREA_POSITIONS.has(area_id):
+		return
+	if GameManager.has_method("can_bartender_enter_zone") and not bool(GameManager.call("can_bartender_enter_zone", area_id)):
+		_close_phone()
+		_set_feedback("Area Coffee Academy & Self-Service khusus untuk pelanggan.")
 		return
 	var target: Vector3 = CafeMap.AREA_POSITIONS[area_id]
 	_barista.call("teleport_to", target)
@@ -1565,10 +1892,36 @@ func _on_camera_orbit_requested(relative: Vector2) -> void:
 		_barista.call("orbit_camera", relative)
 
 
+func _on_camera_pinch_zoom_requested(pinch_delta: float) -> void:
+	if is_instance_valid(_barista) and _barista.has_method("apply_pinch_zoom"):
+		_barista.call("apply_pinch_zoom", pinch_delta)
+
+
+func _on_hud_pickup_called(customer_names: PackedStringArray, drink_name: String) -> void:
+	if is_instance_valid(_pickup_callout_banner) and is_instance_valid(_pickup_callout_label):
+		_pickup_callout_label.text = "🔔 PANGGILAN PICK-UP: Atas nama %s — %s siap di Meja Pick-Up!" % [
+			", ".join(customer_names),
+			drink_name,
+		]
+		_pickup_callout_banner.visible = true
+		_pickup_callout_timer = 5.5
+
+
+func _update_manager_button() -> void:
+	if not is_instance_valid(_manager_talk_button) or not is_instance_valid(_barista):
+		return
+	var mgr_pos: Vector3 = GameManager.get("store_manager_position") if GameManager.get("store_manager_position") is Vector3 else Vector3(-5.25, 0.0, -0.95)
+	var dist := Vector2(_barista.global_position.x - mgr_pos.x, _barista.global_position.z - mgr_pos.z).length()
+	var near_mgr := absf(_barista.global_position.y - mgr_pos.y) < 1.0 and dist <= 2.35
+	var claimable := GameManager.has_method("has_unclaimed_completed_mission") and bool(GameManager.call("has_unclaimed_completed_mission"))
+	_manager_talk_button.visible = near_mgr or claimable
+	_manager_talk_button.text = "★ KLAIM MISI!" if claimable else "KEPALA TOKO"
+
+
 func _show_queued_task(customer: Node3D) -> void:
 	if not is_instance_valid(customer):
 		return
-	var order: Dictionary = customer.get("order")
+	var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
 	var customer_name := str(customer.get("customer_name"))
 	if customer_name.is_empty():
 		customer_name = "Pelanggan"
@@ -1666,6 +2019,10 @@ func _required_station() -> String:
 					return "milk"
 				"syrup":
 					return "syrup"
+				"sugar":
+					return "sugar"
+				"cup_dine_in":
+					return "cup_rack"
 				_:
 					return "mixing"
 		"ready":
@@ -1712,6 +2069,17 @@ func _update_action_state() -> void:
 		_station_label.text = "TUJUAN - %s" % station_name.to_upper()
 		_station_detail.text = "Berjalan ke stasiun yang ditandai di peta - %.1f m" % distance
 
+	if is_instance_valid(_take_another_button):
+		var show_take_more := GameManager.stage == "accepted" and not GameManager.queued_customers.is_empty() and GameManager.batch_orders.size() < 4
+		_take_another_button.visible = show_take_more
+		if show_take_more:
+			var next_cust: Node3D = GameManager.queued_customers[0]
+			var next_preview: Dictionary = GameManager.call("get_customer_preview_order", next_cust) if GameManager.has_method("get_customer_preview_order") else {}
+			var next_drink := str(next_preview.get("drink", "Order"))
+			var same_tag := " [BATCH SAMA!]" if next_drink == str(GameManager.current_order.get("drink", "")) else ""
+			_take_another_button.text = "+ AMBIL ORDER LAGI (%s%s)" % [next_drink, same_tag]
+
+	var batch_cnt := int(GameManager.call("get_same_drink_batch_count")) if GameManager.has_method("get_same_drink_batch_count") else 1
 	match GameManager.stage:
 		"waiting":
 			if not GameManager.shop_is_open:
@@ -1721,7 +2089,10 @@ func _update_action_state() -> void:
 			else:
 				_primary_button.text = "AMBIL PESANAN" if near else "JALAN KE KASIR"
 		"accepted":
-			_primary_button.text = "MULAI RACIKAN" if near else "JALAN KE MESIN ESPRESSO"
+			if batch_cnt >= 2:
+				_primary_button.text = ("RACIK SEKALIGUS (BATCH x%d)" % batch_cnt) if near else ("JALAN KE MESIN ESPRESSO (BATCH x%d)" % batch_cnt)
+			else:
+				_primary_button.text = "MULAI RACIKAN" if near else "JALAN KE MESIN ESPRESSO"
 		"brewing":
 			var steps: Array = GameManager.current_order.get("steps", [])
 			var step_label := "LANGKAH RACIKAN"
@@ -1729,13 +2100,15 @@ func _update_action_state() -> void:
 				step_label = str(steps[GameManager.current_step].get("label", step_label))
 			_primary_button.text = "LANJUTKAN LANGKAH" if near else "JALAN KE %s" % station_name.to_upper()
 			if near:
-				_station_detail.text = "LANGKAH %d/%d • %s" % [
+				var batch_prefix := "[BATCH x%d] " % batch_cnt if batch_cnt >= 2 else ""
+				_station_detail.text = "%sLANGKAH %d/%d • %s" % [
+					batch_prefix,
 					GameManager.current_step + 1,
 					steps.size(),
 					step_label,
 				]
 		"ready":
-			_primary_button.text = "PANGGIL PESANAN" if near else "JALAN KE MEJA PICKUP"
+			_primary_button.text = ("PANGGIL %d PESANAN PICK-UP" % batch_cnt if batch_cnt >= 2 else "PANGGIL PESANAN") if near else "JALAN KE MEJA PICKUP"
 	if not near and _has_action():
 		_primary_button.text = "JALAN KE %s" % station_name.to_upper()
 	var needs_choice := near and not _selector_key.is_empty()
@@ -1789,6 +2162,17 @@ func _on_primary_action() -> void:
 		"ready":
 			if not _selector_key.is_empty() and not _selector_values.is_empty():
 				GameManager.serve_order(str(_selector_values[_selected_choice_index]))
+
+
+func _on_take_another_order_pressed() -> void:
+	if not _is_near_station("cashier", INTERACT_DISTANCE + 0.35):
+		if is_instance_valid(_barista):
+			var cashier_pos: Vector3 = GameManager.STATION_POSITIONS.get("cashier", Vector3.ZERO)
+			_barista.call("set_move_target", cashier_pos, AUTO_DIRECTION_STOP_DISTANCE)
+			_set_feedback("Kembali ke Kasir POS 2026 untuk mengambil pesanan berikutnya.")
+		return
+	if GameManager.has_method("take_another_order"):
+		GameManager.call("take_another_order")
 
 
 func _toggle_auto_direction() -> void:
@@ -1880,6 +2264,15 @@ func _refresh() -> void:
 		_day_pill_label.text = "Hari %d" % GameManager.day_count
 	if is_instance_valid(_cash_pill_label):
 		_cash_pill_label.text = "Rp %s" % _format_money(GameManager.cash)
+	if is_instance_valid(_mission_quick_button):
+		var claim_ready := GameManager.has_method("has_unclaimed_completed_mission") and bool(GameManager.call("has_unclaimed_completed_mission"))
+		if claim_ready:
+			_mission_quick_button.text = "★ KLAIM MISI!"
+		else:
+			_mission_quick_button.text = "★ MISI %d/%d" % [
+				int(GameManager.get("mission_progress")),
+				maxi(1, int(GameManager.get("mission_target"))),
+			]
 
 	_queue_toggle.text = "ANTREAN (%d) %s" % [
 		GameManager.queued_customers.size(),
@@ -1984,7 +2377,7 @@ func _update_queue_list() -> void:
 	var signature_parts: PackedStringArray = []
 	for customer in GameManager.queued_customers:
 		if is_instance_valid(customer):
-			var order: Dictionary = customer.get("order")
+			var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
 			var customer_name := str(customer.get("customer_name"))
 			if customer_name.is_empty():
 				customer_name = "Pelanggan"
@@ -2005,7 +2398,7 @@ func _update_queue_list() -> void:
 	for customer in GameManager.queued_customers:
 		if not is_instance_valid(customer):
 			continue
-		var order: Dictionary = customer.get("order")
+		var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
 		var customer_name := str(customer.get("customer_name"))
 		if customer_name.is_empty():
 			customer_name = "Pelanggan"
