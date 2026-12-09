@@ -5,11 +5,12 @@ const SQL_SCHEMA_PATH := "res://database/init_base_coffee_shop_db.sql"
 
 const DEFAULT_CAMERA_SETTINGS := {
 	"view_mode": "first_person_hands",
-	"zoom_distance": 1.50,
+	"zoom_distance": 1.75,
 	"min_zoom": 0.60,
 	"max_zoom": 8.50,
 	"pinch_sensitivity": 1.00,
 	"wheel_sensitivity": 1.00,
+	"look_sensitivity": 0.008,
 }
 
 const DEFAULT_STORE_MANAGER := {
@@ -145,6 +146,15 @@ const SEED_COFFEE_STATIONS := [
 		"role_owner": "bartender",
 		"pos_library_ref": "",
 		"blender_asset_key": "blender_sugar_dispenser",
+	},
+	{
+		"station_id": "ice",
+		"station_code": "ST_ICE_BIN",
+		"station_name": "Stasiun Es Batu (Ice Cube)",
+		"station_type": "ice_station",
+		"role_owner": "bartender",
+		"pos_library_ref": "",
+		"blender_asset_key": "blender_ice_station",
 	},
 	{
 		"station_id": "mixing",

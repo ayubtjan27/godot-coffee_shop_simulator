@@ -51,10 +51,19 @@ var _barista_display: Label3D
 var _pickup_call_banner: Label3D
 var _pickup_banner_timer := 0.0
 var _pickup_chime_player: AudioStreamPlayer
+var _espresso_ting_player: AudioStreamPlayer
 var _seat_spots: Array[Dictionary] = []
 var _seat_markers: Array[Marker3D] = []
 var _pickup_cups_root: Node3D
 var _traffic_cars: Array[Dictionary] = []
+var _auto_sliding_doors: Array[Dictionary] = []
+var _counter_work_cup: Node3D
+var _espresso_shot_glass: MeshInstance3D
+var _steamer_vapor_particles: GPUParticles3D
+var _steamer_milk_bottle: MeshInstance3D
+var _steamer_pitcher_active: MeshInstance3D
+var _station_fx_timer := 0.0
+var _station_fx_kind := ""
 
 
 func _ready() -> void:
@@ -69,11 +78,15 @@ func _ready() -> void:
 	EXTERIOR_BUILDER.build_phase2_academy_and_self_service(self)
 	EXTERIOR_BUILDER.build_phase3_patio_and_garden(self)
 	_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self)
+	_build_automatic_mall_sliding_doors()
+	_build_bar_station_live_props()
 	_disable_shadows_since(first_ext_child)
 	GameManager.order_changed.connect(_refresh_customer_display)
 	GameManager.state_changed.connect(_refresh_customer_display)
 	if GameManager.has_signal("pickup_called"):
 		GameManager.pickup_called.connect(_on_pickup_called)
+	if GameManager.has_signal("station_mechanic_triggered"):
+		GameManager.station_mechanic_triggered.connect(_on_station_mechanic_triggered)
 	_refresh_customer_display()
 
 
@@ -86,6 +99,8 @@ func _process(delta: float) -> void:
 		_pickup_banner_timer = maxf(0.0, _pickup_banner_timer - delta)
 		if is_instance_valid(_pickup_call_banner) and _pickup_banner_timer <= 0.0:
 			_pickup_call_banner.visible = false
+	_update_automatic_sliding_doors(delta)
+	_update_bar_station_live_props(delta)
 
 
 func _build_pickup_chime_audio() -> void:
@@ -115,6 +130,28 @@ func _build_pickup_chime_audio() -> void:
 	_pickup_chime_player.stream = wav
 	add_child(_pickup_chime_player)
 
+	_espresso_ting_player = AudioStreamPlayer.new()
+	_espresso_ting_player.name = "EspressoTingBell"
+	_espresso_ting_player.volume_db = -6.0
+	var ting_samples := int(float(sample_rate) * 0.42)
+	var ting_pcm := PackedByteArray()
+	ting_pcm.resize(ting_samples * 2)
+	for i in range(ting_samples):
+		var t := float(i) / float(sample_rate)
+		var env := exp(-t * 11.5)
+		var wave := (sin(TAU * 2093.0 * t) * 0.68 + sin(TAU * 3135.96 * t) * 0.32) * env
+		var sample_i := clampi(int(wave * 19000.0), -32767, 32767)
+		var uval := sample_i & 0xFFFF
+		ting_pcm[i * 2] = uval & 0xFF
+		ting_pcm[i * 2 + 1] = (uval >> 8) & 0xFF
+	var ting_wav := AudioStreamWAV.new()
+	ting_wav.format = AudioStreamWAV.FORMAT_16_BITS
+	ting_wav.mix_rate = sample_rate
+	ting_wav.stereo = false
+	ting_wav.data = ting_pcm
+	_espresso_ting_player.stream = ting_wav
+	add_child(_espresso_ting_player)
+
 
 func _on_pickup_called(customer_names: PackedStringArray, drink_name: String) -> void:
 	if is_instance_valid(_pickup_call_banner):
@@ -126,41 +163,338 @@ func _on_pickup_called(customer_names: PackedStringArray, drink_name: String) ->
 
 
 func _build_customer_only_academy_gates() -> void:
-	# Physics barrier on LAYER_BARTENDER_BLOCK_ONLY (bit 32): blocks bartender, transparent to customers
-	var indoor_gate := StaticBody3D.new()
-	indoor_gate.name = "AcademyCustomerOnlyBarrierIndoor"
-	indoor_gate.collision_layer = LAYER_BARTENDER_BLOCK_ONLY
-	indoor_gate.position = Vector3(-6.88, 1.45, 2.0)
-	var indoor_shape := CollisionShape3D.new()
-	var indoor_box := BoxShape3D.new()
-	indoor_box.size = Vector3(0.28, 2.9, 3.8)
-	indoor_shape.shape = indoor_box
-	indoor_gate.add_child(indoor_shape)
-	add_child(indoor_gate)
-
-	var patio_gate := StaticBody3D.new()
-	patio_gate.name = "AcademyCustomerOnlyBarrierPatio"
-	patio_gate.collision_layer = LAYER_BARTENDER_BLOCK_ONLY
-	patio_gate.position = Vector3(-13.0, 1.55, 4.88)
-	var patio_shape := CollisionShape3D.new()
-	var patio_box := BoxShape3D.new()
-	patio_box.size = Vector3(3.1, 3.1, 0.28)
-	patio_shape.shape = patio_box
-	patio_gate.add_child(patio_shape)
-	add_child(patio_gate)
-
-	# Architectural Customer-Only Plaque above shared sliding portal
+	# Architectural Plaque above shared sliding portal: walkable sightseeing for player, customer-only workstations
 	_box_layered("Academy customer badge plaque", Vector3(0.08, 0.34, 2.25), Vector3(-6.70, 3.16, 2.0), FOREST, 0.45, false, 0)
 	var plaque_lbl := Label3D.new()
 	plaque_lbl.name = "AcademyCustomerOnlySign"
-	plaque_lbl.text = "KHUSUS PELANGGAN\nCOFFEE ACADEMY & SELF-SERVICE"
+	plaque_lbl.text = "COFFEE ACADEMY & SELF-SERVICE\n(GALERI TERBUKA • INTERAKSI PELANGGAN)"
 	plaque_lbl.position = Vector3(-6.64, 3.16, 2.0)
 	plaque_lbl.rotation.y = PI * 0.5
-	plaque_lbl.font_size = 20
+	plaque_lbl.font_size = 18
 	plaque_lbl.pixel_size = 0.0022
 	plaque_lbl.modulate = Color(0.98, 0.92, 0.72)
 	plaque_lbl.outline_size = 5
 	add_child(plaque_lbl)
+
+
+func _build_automatic_mall_sliding_doors() -> void:
+	_auto_sliding_doors.clear()
+	_create_mall_sliding_door(
+		"MainEntranceAutoDoor",
+		Vector3(0.0, 0.0, 4.88),
+		true,
+		1.58,
+		2.96,
+		1.52,
+		2.45
+	)
+	_create_mall_sliding_door(
+		"AcademyPortalAutoDoor",
+		Vector3(-6.88, 0.0, 2.0),
+		false,
+		1.72,
+		2.84,
+		1.55,
+		2.35
+	)
+	_create_mall_sliding_door(
+		"AcademyPatioAutoDoor",
+		Vector3(-13.0, 0.0, 4.88),
+		true,
+		1.38,
+		3.02,
+		1.32,
+		2.35
+	)
+
+
+func _create_mall_sliding_door(
+	door_name: String,
+	center_floor: Vector3,
+	slide_along_x: bool,
+	half_opening: float,
+	door_height: float,
+	slide_travel: float,
+	sensor_radius: float
+) -> void:
+	var root := Node3D.new()
+	root.name = door_name
+	root.position = center_floor
+	add_child(root)
+
+	var sensor_mat := _material(Color(0.08, 0.10, 0.11), 0.25)
+	var sensor_led_mat := StandardMaterial3D.new()
+	sensor_led_mat.albedo_color = Color(0.18, 0.86, 0.54)
+	sensor_led_mat.emission_enabled = true
+	sensor_led_mat.emission = Color(0.18, 0.92, 0.56)
+	sensor_led_mat.emission_energy_multiplier = 1.1
+
+	for side_dir in [-1.0, 1.0]:
+		var sensor_box := MeshInstance3D.new()
+		var sb_mesh := BoxMesh.new()
+		sb_mesh.size = Vector3(0.32, 0.07, 0.08) if slide_along_x else Vector3(0.08, 0.07, 0.32)
+		sensor_box.mesh = sb_mesh
+		sensor_box.material_override = sensor_mat
+		sensor_box.position = (
+			Vector3(0.0, door_height + 0.08, side_dir * 0.14)
+			if slide_along_x
+			else Vector3(side_dir * 0.14, door_height + 0.08, 0.0)
+		)
+		root.add_child(sensor_box)
+
+		var led := MeshInstance3D.new()
+		var l_mesh := BoxMesh.new()
+		l_mesh.size = Vector3(0.08, 0.02, 0.09) if slide_along_x else Vector3(0.09, 0.02, 0.08)
+		led.mesh = l_mesh
+		led.material_override = sensor_led_mat
+		led.position = sensor_box.position
+		root.add_child(led)
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.56, 0.82, 0.88, 0.28)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.roughness = 0.08
+	glass_mat.metallic = 0.12
+	var frame_mat := _material(IRON_BLACK, 0.34)
+	var leaf_w := half_opening + 0.04
+
+	var leaves: Array[Node3D] = []
+	var closed_offsets: Array[Vector3] = []
+	var open_offsets: Array[Vector3] = []
+
+	for leaf_sign in [-1.0, 1.0]:
+		var leaf_root := Node3D.new()
+		leaf_root.name = "SlidingGlassLeaf_%s" % ("L" if leaf_sign < 0.0 else "R")
+		var closed_pos := (
+			Vector3(leaf_sign * half_opening * 0.5, door_height * 0.5, 0.0)
+			if slide_along_x
+			else Vector3(0.0, door_height * 0.5, leaf_sign * half_opening * 0.5)
+		)
+		var open_pos := (
+			closed_pos + Vector3(leaf_sign * slide_travel, 0.0, 0.0)
+			if slide_along_x
+			else closed_pos + Vector3(0.0, 0.0, leaf_sign * slide_travel)
+		)
+		leaf_root.position = closed_pos
+
+		var pane := MeshInstance3D.new()
+		var pmesh := BoxMesh.new()
+		pmesh.size = Vector3(leaf_w, door_height - 0.06, 0.04) if slide_along_x else Vector3(0.04, door_height - 0.06, leaf_w)
+		pane.mesh = pmesh
+		pane.material_override = glass_mat
+		leaf_root.add_child(pane)
+
+		var top_rail := MeshInstance3D.new()
+		var tr_mesh := BoxMesh.new()
+		tr_mesh.size = Vector3(leaf_w, 0.06, 0.055) if slide_along_x else Vector3(0.055, 0.06, leaf_w)
+		top_rail.mesh = tr_mesh
+		top_rail.material_override = frame_mat
+		top_rail.position = Vector3(0.0, door_height * 0.5 - 0.03, 0.0)
+		leaf_root.add_child(top_rail)
+
+		var bot_rail := MeshInstance3D.new()
+		bot_rail.mesh = tr_mesh
+		bot_rail.material_override = frame_mat
+		bot_rail.position = Vector3(0.0, -door_height * 0.5 + 0.03, 0.0)
+		leaf_root.add_child(bot_rail)
+
+		root.add_child(leaf_root)
+		leaves.append(leaf_root)
+		closed_offsets.append(closed_pos)
+		open_offsets.append(open_pos)
+
+	_auto_sliding_doors.append({
+		"name": door_name,
+		"root": root,
+		"center": center_floor,
+		"sensor_radius": sensor_radius,
+		"leaves": leaves,
+		"closed": closed_offsets,
+		"open": open_offsets,
+		"open_ratio": 0.0,
+		"player_inside_sensor": false,
+	})
+
+
+func _update_automatic_sliding_doors(delta: float) -> void:
+	if _auto_sliding_doors.is_empty():
+		return
+	var parent_scene := get_parent()
+	var actors: Array[Node3D] = []
+	var player_node: Node3D = null
+	if is_instance_valid(parent_scene):
+		for child in parent_scene.get_children():
+			if child is CharacterBody3D:
+				actors.append(child)
+				if child.name == "PlayerBarista":
+					player_node = child
+			elif child.name == "StoreManagerNPC" and child is Node3D:
+				actors.append(child)
+
+	for door in _auto_sliding_doors:
+		var dcenter: Vector3 = door["center"]
+		var srad: float = float(door["sensor_radius"])
+		var detected := false
+		var player_near := false
+		for actor in actors:
+			if not is_instance_valid(actor):
+				continue
+			var apos := actor.global_position
+			if absf(apos.y - dcenter.y) > 1.6:
+				continue
+			var flat_d := Vector2(apos.x - dcenter.x, apos.z - dcenter.z).length()
+			if flat_d <= srad:
+				detected = true
+				if actor == player_node:
+					player_near = true
+		if player_near and not bool(door["player_inside_sensor"]) and is_instance_valid(player_node):
+			if player_node.has_method("trigger_door_hand_gesture"):
+				player_node.call("trigger_door_hand_gesture")
+		door["player_inside_sensor"] = player_near
+
+		var cur_ratio := float(door["open_ratio"])
+		var target_ratio := 1.0 if detected else 0.0
+		var speed := 3.4 if detected else 2.2
+		cur_ratio = move_toward(cur_ratio, target_ratio, delta * speed)
+		door["open_ratio"] = cur_ratio
+
+		var leaves: Array = door["leaves"]
+		var closed_arr: Array = door["closed"]
+		var open_arr: Array = door["open"]
+		for idx in range(leaves.size()):
+			var leaf := leaves[idx] as Node3D
+			if is_instance_valid(leaf):
+				leaf.position = (closed_arr[idx] as Vector3).lerp(open_arr[idx] as Vector3, cur_ratio)
+
+
+func _build_bar_station_live_props() -> void:
+	_counter_work_cup = Node3D.new()
+	_counter_work_cup.name = "CounterWorkCup"
+	_counter_work_cup.position = Vector3(-0.35, 1.18, -2.14)
+	_counter_work_cup.visible = false
+	var wc_body := MeshInstance3D.new()
+	wc_body.name = "CupBody"
+	var wc_cyl := CylinderMesh.new()
+	wc_cyl.top_radius = 0.045
+	wc_cyl.bottom_radius = 0.036
+	wc_cyl.height = 0.11
+	wc_body.mesh = wc_cyl
+	wc_body.material_override = _material(Color(0.95, 0.94, 0.90), 0.24)
+	_counter_work_cup.add_child(wc_body)
+	var wc_liq := MeshInstance3D.new()
+	wc_liq.name = "CupLiquid"
+	var wl_cyl := CylinderMesh.new()
+	wl_cyl.top_radius = 0.040
+	wl_cyl.bottom_radius = 0.034
+	wl_cyl.height = 0.025
+	wc_liq.mesh = wl_cyl
+	wc_liq.material_override = _material(Color(0.18, 0.08, 0.03), 0.24)
+	wc_liq.position = Vector3(0.0, -0.035, 0.0)
+	_counter_work_cup.add_child(wc_liq)
+	add_child(_counter_work_cup)
+
+	_espresso_shot_glass = _cylinder("EspressoShotGlassLive", 0.024, 0.055, Vector3(-0.35, 1.16, -2.02), Color(0.84, 0.92, 0.96), 0.10, false)
+	(_espresso_shot_glass.material_override as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	(_espresso_shot_glass.material_override as StandardMaterial3D).albedo_color = Color(0.84, 0.92, 0.96, 0.55)
+	_espresso_shot_glass.visible = false
+
+	_steamer_milk_bottle = _cylinder("SteamerMilkBottleLive", 0.044, 0.20, Vector3(1.78, 1.22, -2.05), Color(0.95, 0.94, 0.90), 0.28, false)
+	_steamer_milk_bottle.visible = false
+
+	_steamer_pitcher_active = _cylinder("SteamerMilkJugLive", 0.048, 0.13, Vector3(2.08, 1.21, -1.96), STEEL, 0.18, false)
+	_steamer_pitcher_active.visible = false
+
+	_steamer_vapor_particles = GPUParticles3D.new()
+	_steamer_vapor_particles.name = "MilkSteamerVaporFX"
+	_steamer_vapor_particles.position = Vector3(2.08, 1.30, -1.92)
+	_steamer_vapor_particles.amount = 28
+	_steamer_vapor_particles.lifetime = 0.75
+	_steamer_vapor_particles.emitting = false
+	var vmat := ParticleProcessMaterial.new()
+	vmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	vmat.emission_sphere_radius = 0.04
+	vmat.direction = Vector3(0.0, 1.0, 0.0)
+	vmat.spread = 28.0
+	vmat.gravity = Vector3(0.0, 0.65, 0.0)
+	vmat.initial_velocity_min = 0.18
+	vmat.initial_velocity_max = 0.42
+	vmat.scale_min = 0.6
+	vmat.scale_max = 1.2
+	vmat.color = Color(0.96, 0.97, 0.98, 0.42)
+	_steamer_vapor_particles.process_material = vmat
+	var vquad := QuadMesh.new()
+	vquad.size = Vector2(0.09, 0.09)
+	var vq_mat := StandardMaterial3D.new()
+	vq_mat.albedo_color = Color(0.96, 0.98, 1.0, 0.36)
+	vq_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	vq_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	vq_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	vquad.material = vq_mat
+	_steamer_vapor_particles.draw_pass_1 = vquad
+	add_child(_steamer_vapor_particles)
+
+
+func _on_station_mechanic_triggered(kind: String, payload: Dictionary) -> void:
+	_station_fx_kind = kind
+	_station_fx_timer = 1.25
+	var ord: Dictionary = payload.get("order", {})
+	if kind == "espresso":
+		if is_instance_valid(_espresso_ting_player) and DisplayServer.get_name() != "headless":
+			_espresso_ting_player.play()
+		if is_instance_valid(_espresso_shot_glass):
+			_espresso_shot_glass.visible = true
+	elif kind in ["milk_type", "milk"]:
+		if is_instance_valid(_steamer_milk_bottle):
+			_steamer_milk_bottle.visible = true
+			var bmat := _steamer_milk_bottle.material_override as StandardMaterial3D
+			match str(ord.get("milk_type", "Full cream")):
+				"Oat":
+					bmat.albedo_color = Color(0.84, 0.75, 0.58)
+				"Soy":
+					bmat.albedo_color = Color(0.92, 0.88, 0.74)
+				_:
+					bmat.albedo_color = Color(0.96, 0.96, 0.94)
+		if is_instance_valid(_steamer_pitcher_active):
+			_steamer_pitcher_active.visible = true
+		if kind == "milk" and is_instance_valid(_steamer_vapor_particles):
+			_steamer_vapor_particles.emitting = true
+
+
+func _update_bar_station_live_props(delta: float) -> void:
+	if _station_fx_timer > 0.0:
+		_station_fx_timer = maxf(0.0, _station_fx_timer - delta)
+		var phase := 1.0 - (_station_fx_timer / 1.25)
+		if _station_fx_kind == "espresso" and is_instance_valid(_espresso_shot_glass):
+			_espresso_shot_glass.position = Vector3(-0.26, 1.16 + sin(phase * PI) * 0.10, -2.06 - sin(phase * PI) * 0.06)
+			_espresso_shot_glass.rotation.z = sin(phase * PI) * 0.85
+		elif _station_fx_kind == "milk" and is_instance_valid(_steamer_pitcher_active):
+			_steamer_pitcher_active.position = Vector3(2.04, 1.21 + sin(phase * PI) * 0.11, -2.02 - sin(phase * PI) * 0.08)
+			_steamer_pitcher_active.rotation.z = sin(phase * PI) * 0.78
+		if _station_fx_timer <= 0.0:
+			if is_instance_valid(_espresso_shot_glass):
+				_espresso_shot_glass.visible = false
+				_espresso_shot_glass.rotation = Vector3.ZERO
+			if is_instance_valid(_steamer_milk_bottle):
+				_steamer_milk_bottle.visible = false
+			if is_instance_valid(_steamer_pitcher_active):
+				_steamer_pitcher_active.visible = false
+				_steamer_pitcher_active.rotation = Vector3.ZERO
+			if is_instance_valid(_steamer_vapor_particles):
+				_steamer_vapor_particles.emitting = false
+
+	if is_instance_valid(_counter_work_cup):
+		var show_on_counter := false
+		if GameManager.stage == "brewing" and bool(GameManager.current_order.get("cup_collected", false)):
+			var steps: Array = GameManager.current_order.get("steps", [])
+			if GameManager.current_step < steps.size():
+				var ckind := str(steps[GameManager.current_step].get("kind", ""))
+				if ckind in ["beans", "espresso"]:
+					show_on_counter = true
+					_counter_work_cup.position = Vector3(-0.16, 1.18, -2.12)
+				elif ckind in ["milk_type", "milk"]:
+					show_on_counter = true
+					_counter_work_cup.position = Vector3(1.84, 1.18, -2.12)
+		_counter_work_cup.visible = show_on_counter
 
 
 func _build_room() -> void:
@@ -285,43 +619,50 @@ func _build_service_bar() -> void:
 	_barista_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_barista_display)
 
-	# 2. Complete Coffee Bar Suite beside Cashier (Blender 5.3 GLBs oriented toward bartender at Z = -2.65)
-	var maker := _instantiate_blender_asset("CoffeeMakerModel", "res://assets/models/coffee_maker.glb", Vector3(-0.65, 1.12, -1.75), PI)
+	# 2. Complete Coffee Bar Suite in Ergonomic Workflow Order:
+	# Kasir (-2.20) -> Tempat Gelas (-1.32) -> Mesin Kopi (-0.35) -> Sirup (0.58) & Gula (1.22) -> Susu (1.98) -> Es & Gula Batu (2.74) -> Finishing (3.45) -> Meja Pick-Up (4.55)
+	var cups_st := _instantiate_blender_asset("DineInCupsRackModel", "res://assets/models/dinein_cups.glb", Vector3(-1.32, 1.12, -1.78), PI)
+	if cups_st == null:
+		_box_layered("Dine-in cup rack", Vector3(0.42, 0.04, 0.34), Vector3(-1.32, 1.14, -1.78), WOOD_OAK, 0.58, false, 0)
+		for c_i in range(3):
+			_cylinder("Dine-in ceramic mug %d" % c_i, 0.045, 0.09, Vector3(-1.45 + c_i * 0.13, 1.20, -1.82), Color(0.96, 0.95, 0.92), 0.22)
+	_add_station_plaque("TEMPAT GELAS", Vector3(-1.32, 1.05, -2.35))
+
+	var maker := _instantiate_blender_asset("CoffeeMakerModel", "res://assets/models/coffee_maker.glb", Vector3(-0.35, 1.12, -1.75), PI)
 	if maker == null:
 		_build_procedural_espresso_equipment()
-	_add_station_plaque("COFFEE MAKER", Vector3(-0.65, 1.05, -2.35))
+	_add_station_plaque("MESIN KOPI", Vector3(-0.35, 1.05, -2.35))
 
-	var steamer := _instantiate_blender_asset("MilkSteamerModel", "res://assets/models/milk_steamer.glb", Vector3(0.65, 1.12, -1.75), PI)
-	if steamer == null:
-		_box_layered("Milk steamer unit", Vector3(0.34, 0.42, 0.34), Vector3(0.65, 1.33, -1.82), STEEL, 0.22, false, 0)
-		_cylinder("Steamer pitcher", 0.08, 0.20, Vector3(0.84, 1.22, -1.72), STEEL, 0.20)
-	_add_station_plaque("MILK STEAMER", Vector3(0.65, 1.05, -2.35))
-
-	var syrup_st := _instantiate_blender_asset("SyrupStationModel", "res://assets/models/syrup_station.glb", Vector3(1.55, 1.12, -1.75), PI)
+	var syrup_st := _instantiate_blender_asset("SyrupStationModel", "res://assets/models/syrup_station.glb", Vector3(0.58, 1.12, -1.75), PI)
 	if syrup_st == null:
 		for syr_idx in range(4):
 			var scol: Color = [Color(0.72, 0.52, 0.20), Color(0.56, 0.28, 0.09), Color(0.32, 0.16, 0.07), Color(0.44, 0.22, 0.11)][syr_idx]
-			_cylinder("Syrup bottle %d" % syr_idx, 0.055, 0.32, Vector3(1.32 + syr_idx * 0.16, 1.28, -1.75), scol, 0.22)
-	_add_station_plaque("SYRUP STATION", Vector3(1.55, 1.05, -2.35))
+			_cylinder("Syrup bottle %d" % syr_idx, 0.055, 0.32, Vector3(0.36 + syr_idx * 0.15, 1.28, -1.75), scol, 0.22)
+	_add_station_plaque("SIRUP", Vector3(0.58, 1.05, -2.35))
 
-	var sugar_st := _instantiate_blender_asset("SugarStationModel", "res://assets/models/sugar_station.glb", Vector3(2.25, 1.12, -1.75), PI)
+	var sugar_st := _instantiate_blender_asset("SugarStationModel", "res://assets/models/sugar_station.glb", Vector3(1.22, 1.12, -1.75), PI)
 	if sugar_st == null:
-		_cylinder("Sugar jar", 0.065, 0.18, Vector3(2.15, 1.21, -1.75), Color(0.95, 0.94, 0.90), 0.18)
-		_cylinder("Palm sugar jar", 0.065, 0.20, Vector3(2.34, 1.22, -1.75), Color(0.42, 0.22, 0.09), 0.22)
-	_add_station_plaque("SUGAR STATION", Vector3(2.25, 1.05, -2.35))
+		_cylinder("Sugar jar", 0.065, 0.18, Vector3(1.13, 1.21, -1.75), Color(0.95, 0.94, 0.90), 0.18)
+		_cylinder("Palm sugar jar", 0.065, 0.20, Vector3(1.31, 1.22, -1.75), Color(0.42, 0.22, 0.09), 0.22)
+	_add_station_plaque("GULA", Vector3(1.22, 1.05, -2.35))
 
-	var mixer_st := _instantiate_blender_asset("MixerFinishingModel", "res://assets/models/mixer_finishing.glb", Vector3(2.92, 1.12, -1.75), PI)
+	var steamer := _instantiate_blender_asset("MilkSteamerModel", "res://assets/models/milk_steamer.glb", Vector3(1.98, 1.12, -1.75), PI)
+	if steamer == null:
+		_box_layered("Milk steamer unit", Vector3(0.34, 0.42, 0.34), Vector3(1.98, 1.33, -1.82), STEEL, 0.22, false, 0)
+		_cylinder("Steamer pitcher", 0.08, 0.20, Vector3(2.14, 1.22, -1.72), STEEL, 0.20)
+	_add_station_plaque("STEAMER SUSU", Vector3(1.98, 1.05, -2.35))
+
+	var ice_st := _instantiate_blender_asset("IceStationModel", "res://assets/models/ice_station.glb", Vector3(2.74, 1.12, -1.75), PI)
+	if ice_st == null:
+		_box_layered("Ice cube storage bin", Vector3(0.42, 0.22, 0.36), Vector3(2.74, 1.23, -1.75), STEEL, 0.20, false, 0)
+		_box_layered("Ice cube scoop", Vector3(0.06, 0.05, 0.10), Vector3(2.94, 1.28, -1.72), IRON_BLACK, 0.30, false, 0)
+	_add_station_plaque("ES & GULA BATU", Vector3(2.74, 1.05, -2.35))
+
+	var mixer_st := _instantiate_blender_asset("MixerFinishingModel", "res://assets/models/mixer_finishing.glb", Vector3(3.45, 1.12, -1.75), PI)
 	if mixer_st == null:
-		_box_layered("Mixing bar mat", Vector3(0.55, 0.015, 0.42), Vector3(2.92, 1.128, -1.75), IRON_BLACK, 0.72, false, 0)
-		_box_layered("Electric mixer base", Vector3(0.16, 0.34, 0.18), Vector3(2.82, 1.29, -1.82), STEEL, 0.22, false, 0)
-	_add_station_plaque("MIXER & FINISHING", Vector3(2.92, 1.05, -2.35))
-
-	var cups_st := _instantiate_blender_asset("DineInCupsRackModel", "res://assets/models/dinein_cups.glb", Vector3(3.50, 1.12, -1.78), PI)
-	if cups_st == null:
-		_box_layered("Dine-in cup rack", Vector3(0.44, 0.04, 0.34), Vector3(3.50, 1.14, -1.78), WOOD_OAK, 0.58, false, 0)
-		for c_i in range(3):
-			_cylinder("Dine-in ceramic mug %d" % c_i, 0.048, 0.09, Vector3(3.36 + c_i * 0.14, 1.20, -1.82), Color(0.96, 0.95, 0.92), 0.22)
-	_add_station_plaque("CUP DINE-IN", Vector3(3.50, 1.05, -2.35))
+		_box_layered("Mixing bar mat", Vector3(0.48, 0.015, 0.40), Vector3(3.45, 1.128, -1.75), IRON_BLACK, 0.72, false, 0)
+		_box_layered("Electric mixer base", Vector3(0.16, 0.34, 0.18), Vector3(3.38, 1.29, -1.82), STEEL, 0.22, false, 0)
+	_add_station_plaque("PROSES FINISHING", Vector3(3.45, 1.05, -2.35))
 
 	# Backbar Dishwashing Sink & Drying Rack
 	_box_layered("Sink basin frame", Vector3(0.92, 0.06, 0.62), Vector3(1.25, 1.04, -6.25), STEEL, 0.22, false, 0)
@@ -402,41 +743,46 @@ func _refresh_pickup_cups() -> void:
 		ring.position = slot_pos
 		_pickup_cups_root.add_child(ring)
 
-		var glb_path := "res://assets/models/pickup_cup_dinein.glb" if is_dine_in else "res://assets/models/pickup_cup_takeaway.glb"
+		var glb_path := "res://assets/models/pickup_cup_dinein.glb" if is_dine_in else "res://assets/models/pickup_bag_takeaway.glb"
+		if not is_dine_in and not ResourceLoader.exists(glb_path):
+			glb_path = "res://assets/models/pickup_cup_takeaway.glb"
 		var loaded_cup := false
 		if ResourceLoader.exists(glb_path):
 			var cup_scene := load(glb_path) as PackedScene
 			if cup_scene != null:
 				var cup_inst := cup_scene.instantiate() as Node3D
 				if cup_inst != null:
+					cup_inst.name = "ServedDineInCup_%d" % i if is_dine_in else "ServedTakeawayBrownBag_%d" % i
 					cup_inst.position = slot_pos + Vector3(0.0, 0.004, 0.0)
 					_pickup_cups_root.add_child(cup_inst)
 					loaded_cup = true
 		if not loaded_cup:
-			var cup := MeshInstance3D.new()
-			var mesh := CylinderMesh.new()
-			mesh.top_radius = 0.052
-			mesh.bottom_radius = 0.038
-			mesh.height = 0.12 if is_dine_in else 0.15
-			cup.mesh = mesh
-			var mat := StandardMaterial3D.new()
-			mat.albedo_color = Color(0.96, 0.95, 0.91) if is_dine_in else Color(0.92, 0.88, 0.80)
-			mat.roughness = 0.22 if is_dine_in else 0.48
-			cup.material_override = mat
-			cup.position = slot_pos + Vector3(0.0, 0.068, 0.0)
-			_pickup_cups_root.add_child(cup)
-
-			var liquid := MeshInstance3D.new()
-			var lmesh := CylinderMesh.new()
-			lmesh.top_radius = 0.046
-			lmesh.bottom_radius = 0.036
-			lmesh.height = 0.02
-			liquid.mesh = lmesh
-			var lmat := StandardMaterial3D.new()
-			lmat.albedo_color = Color(0.36, 0.20, 0.09) if is_dine_in else Color(0.09, 0.11, 0.10)
-			liquid.material_override = lmat
-			liquid.position = slot_pos + Vector3(0.0, 0.122 if is_dine_in else 0.145, 0.0)
-			_pickup_cups_root.add_child(liquid)
+			if is_dine_in:
+				var cup := MeshInstance3D.new()
+				cup.name = "ServedDineInCup_%d" % i
+				var mesh := CylinderMesh.new()
+				mesh.top_radius = 0.052
+				mesh.bottom_radius = 0.038
+				mesh.height = 0.12
+				cup.mesh = mesh
+				var mat := StandardMaterial3D.new()
+				mat.albedo_color = Color(0.96, 0.95, 0.91)
+				mat.roughness = 0.22
+				cup.material_override = mat
+				cup.position = slot_pos + Vector3(0.0, 0.068, 0.0)
+				_pickup_cups_root.add_child(cup)
+			else:
+				var bag := MeshInstance3D.new()
+				bag.name = "ServedTakeawayBrownBag_%d" % i
+				var bmesh := BoxMesh.new()
+				bmesh.size = Vector3(0.14, 0.21, 0.10)
+				bag.mesh = bmesh
+				var bmat := StandardMaterial3D.new()
+				bmat.albedo_color = Color(0.55, 0.37, 0.20)
+				bmat.roughness = 0.78
+				bag.material_override = bmat
+				bag.position = slot_pos + Vector3(0.0, 0.108, 0.0)
+				_pickup_cups_root.add_child(bag)
 
 		var cname := str(order.get("customer_name", "Pelanggan"))
 		var dname := str(order.get("drink", "Kopi"))
@@ -981,6 +1327,8 @@ func _exit_tree() -> void:
 		GameManager.state_changed.disconnect(_refresh_customer_display)
 	if GameManager.has_signal("pickup_called") and GameManager.pickup_called.is_connected(_on_pickup_called):
 		GameManager.pickup_called.disconnect(_on_pickup_called)
+	if GameManager.has_signal("station_mechanic_triggered") and GameManager.station_mechanic_triggered.is_connected(_on_station_mechanic_triggered):
+		GameManager.station_mechanic_triggered.disconnect(_on_station_mechanic_triggered)
 
 
 func _disable_shadows_since(first_child_index: int) -> void:

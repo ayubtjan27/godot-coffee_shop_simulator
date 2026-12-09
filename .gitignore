@@ -5,3 +5,8 @@ build/
 assets/models/*.glb
 assets/models/*.blend
 legacy_flutter/
+
+# APK releases are intentionally kept in Git for device installation.
+!releases/
+!releases/downloads/
+!releases/downloads/**

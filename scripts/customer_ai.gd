@@ -56,10 +56,19 @@ var _active_chair_bodies: Array = []
 var _stuck_check_timer := 0.0
 var _last_progress_pos := Vector3.ZERO
 var _reroute_attempts := 0
+var _idle_variation_clock := 0.0
+var _idle_phase_offset := 0.0
+var _has_rain_gear := false
+var _umbrella_root: Node3D
+var _umbrella_open_ratio := 1.0
+var _umbrella_folding_state := "open"
+var _customer_seed := 0
 
 
 func _ready() -> void:
 	_random.randomize()
+	_customer_seed = _random.randi()
+	_idle_phase_offset = _random.randf_range(0.0, TAU)
 	_visual_root = Node3D.new()
 	_visual_root.name = "CharacterVisual"
 	add_child(_visual_root)
@@ -68,10 +77,68 @@ func _ready() -> void:
 		navigation_agent.path_desired_distance = 0.34
 		navigation_agent.target_desired_distance = 0.44
 		navigation_agent.radius = 0.40
-	_animation_player = CHARACTER_VISUAL.build(_visual_root, false, _random.randi())
+	_animation_player = CHARACTER_VISUAL.build(_visual_root, false, _customer_seed)
+	if is_instance_valid(_animation_player):
+		_animation_player.speed_scale = _random.randf_range(0.92, 1.08)
 	_build_customer_held_cup()
 	_last_progress_pos = global_position
 	GameManager.customer_served.connect(_on_customer_served)
+
+
+func set_weather_arrival_gear(weather_name: String) -> void:
+	var w := weather_name.to_lower()
+	var is_rain_or_cold := (
+		w.contains("hujan")
+		or w.contains("gerimis")
+		or w.contains("badai")
+		or w.contains("dingin")
+	)
+	if not is_rain_or_cold or _has_rain_gear:
+		return
+	_has_rain_gear = true
+	_umbrella_root = CHARACTER_VISUAL.apply_cold_rain_gear(_visual_root, _customer_seed)
+	var starts_indoors := _is_indoor_position(global_position)
+	_umbrella_open_ratio = 0.0 if starts_indoors else 1.0
+	_umbrella_folding_state = "folded" if starts_indoors else "open"
+	_apply_umbrella_pose()
+
+
+func _is_indoor_position(pos: Vector3) -> bool:
+	return pos.x >= -18.9 and pos.x <= 6.88 and pos.z >= -6.88 and pos.z <= 4.78
+
+
+func _update_umbrella_transition(delta: float) -> void:
+	if not _has_rain_gear or not is_instance_valid(_umbrella_root):
+		return
+	var indoors := _is_indoor_position(global_position)
+	var target_ratio := 0.0 if indoors else 1.0
+	if absf(_umbrella_open_ratio - target_ratio) > 0.005:
+		_umbrella_open_ratio = move_toward(_umbrella_open_ratio, target_ratio, delta * 1.85)
+		_umbrella_folding_state = "folding" if indoors else "opening"
+		_apply_umbrella_pose()
+	else:
+		var settled := "folded" if indoors else "open"
+		if _umbrella_folding_state != settled:
+			_umbrella_folding_state = settled
+			_apply_umbrella_pose()
+
+
+func _apply_umbrella_pose() -> void:
+	if not is_instance_valid(_umbrella_root):
+		return
+	var open_canopy := _umbrella_root.get_node_or_null("OpenCanopy") as Node3D
+	var folded_stick := _umbrella_root.get_node_or_null("FoldedCanopyStick") as MeshInstance3D
+	var shaft := _umbrella_root.get_node_or_null("UmbrellaShaft") as Node3D
+	var r := clampf(_umbrella_open_ratio, 0.0, 1.0)
+	if is_instance_valid(open_canopy):
+		open_canopy.visible = r > 0.08
+		open_canopy.scale = Vector3(lerpf(0.08, 1.0, r), lerpf(1.35, 1.0, r), lerpf(0.08, 1.0, r))
+	if is_instance_valid(folded_stick):
+		folded_stick.visible = r < 0.35
+	if is_instance_valid(shaft):
+		shaft.scale.y = lerpf(0.76, 1.0, r)
+	_umbrella_root.position = Vector3(-0.23, lerpf(0.74, 0.96, r), lerpf(0.14, 0.18, r))
+	_umbrella_root.rotation_degrees = Vector3(lerpf(168.0, 6.0, r), 0.0, lerpf(-8.0, 4.0, r))
 
 
 func _build_customer_held_cup() -> void:
@@ -502,8 +569,10 @@ func _check_stuck_and_reroute(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_update_umbrella_transition(delta)
 	if (
 		_state == "idle"
+		or _state == "queue_idle"
 		or _state == "seated"
 		or _state == "pickup_wait"
 		or _state == "self_service_wait"
@@ -601,6 +670,7 @@ func _physics_process(delta: float) -> void:
 	_set_walking(true)
 	_walk_clock += delta * 8.0
 	_visual_root.position.y = absf(sin(_walk_clock)) * 0.018
+	_visual_root.rotation = Vector3.ZERO
 	velocity.x = direction.x * walk_speed
 	velocity.z = direction.z * walk_speed
 	if not is_on_floor():
@@ -619,7 +689,20 @@ func _physics_process(delta: float) -> void:
 func _process_idle_state(delta: float) -> void:
 	_set_walking(false)
 	velocity = Vector3.ZERO
-	if _state == "waiting" or _state == "pickup_wait":
+	_idle_variation_clock += delta
+	var t := _idle_variation_clock + _idle_phase_offset
+	if _state != "seated" and is_instance_valid(_visual_root):
+		var weight_shift_x := sin(t * 0.85) * 0.016
+		var breath_y := (sin(t * 1.9) * 0.5 + 0.5) * 0.008
+		var glance_window := sin(t * 0.42)
+		var subtle_yaw := sin(t * 1.15) * 0.11 if absf(glance_window) > 0.52 else sin(t * 0.55) * 0.035
+		var subtle_roll := sin(t * 0.85) * 0.022
+		_visual_root.position = Vector3(weight_shift_x, breath_y, 0.0)
+		_visual_root.rotation = Vector3(sin(t * 1.3) * 0.014, subtle_yaw, subtle_roll)
+	elif _state == "seated" and is_instance_valid(_visual_root):
+		_visual_root.rotation = Vector3(sin(t * 1.1) * 0.012, sin(t * 0.65) * 0.06, 0.0)
+
+	if _state == "waiting" or _state == "pickup_wait" or _state == "queue_idle":
 		var look_z := -1.75
 		var face_counter_yaw := PI if global_position.z > look_z else 0.0
 		rotation.y = lerp_angle(rotation.y, face_counter_yaw, 1.0 - exp(-6.0 * delta))

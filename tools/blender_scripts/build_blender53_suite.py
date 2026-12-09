@@ -130,7 +130,15 @@ def export_glb(output_path, blend_path=None):
         os.makedirs(os.path.dirname(blend_path), exist_ok=True)
         if hasattr(bpy.context.preferences.filepaths, "file_preview_type"):
             bpy.context.preferences.filepaths.file_preview_type = "NONE"
-        bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+        if hasattr(bpy.context.preferences.filepaths, "save_version"):
+            bpy.context.preferences.filepaths.save_version = 0
+        for stale in (blend_path, blend_path + "1", blend_path + "@"):
+            if os.path.exists(stale):
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
+        bpy.ops.wm.save_as_mainfile(filepath=blend_path, check_existing=False)
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.export_scene.gltf(
         filepath=output_path,
@@ -268,6 +276,30 @@ def build_sugar_station(models_dir):
     export_glb(os.path.join(models_dir, "sugar_station.glb"))
 
 
+def build_ice_station(models_dir):
+    clear_scene()
+    steel = make_material("IceBinSteel", (0.62, 0.65, 0.67), 0.20, 0.88)
+    dark = make_material("IceBinGasket", (0.09, 0.11, 0.12), 0.42, 0.25)
+    acrylic = make_material("IceBinLid", (0.76, 0.90, 0.96), 0.08, 0.05, alpha=0.58)
+    ice_crystal = make_material("IceCubes", (0.85, 0.95, 0.99), 0.06, 0.02, alpha=0.80)
+
+    add_box("IceStorageBinOuter", (0.0, 0.12, 0.0), (0.46, 0.24, 0.38), steel, 0.012)
+    add_box("IceStorageRim", (0.0, 0.245, 0.0), (0.48, 0.022, 0.40), dark, 0.006)
+    add_box("IceSlidingLidBack", (0.0, 0.262, -0.08), (0.44, 0.014, 0.18), acrylic, 0.003)
+    add_box("IceScoopHolder", (0.245, 0.16, 0.06), (0.05, 0.11, 0.09), steel, 0.005)
+    add_box("IceScoopBowl", (0.245, 0.21, 0.06), (0.038, 0.045, 0.07), steel, 0.004)
+    add_cyl("IceScoopHandle", (0.245, 0.265, 0.06), 0.009, 0.08, dark, 14, 0.002)
+
+    cube_offsets = [
+        (-0.12, 0.22, 0.05), (-0.04, 0.225, 0.08), (0.05, 0.22, 0.04),
+        (0.12, 0.224, 0.09), (-0.08, 0.222, 0.12), (0.02, 0.226, 0.13),
+    ]
+    for idx, pos in enumerate(cube_offsets):
+        add_box("IceCube_%d" % idx, pos, (0.042, 0.038, 0.042), ice_crystal, 0.005, rot_godot=(0.15 * idx, 0.35 * idx, 0.1))
+
+    export_glb(os.path.join(models_dir, "ice_station.glb"))
+
+
 def build_mixer_finishing(models_dir):
     clear_scene()
     steel = make_material("MixerSteel", (0.60, 0.63, 0.64), 0.20, 0.88)
@@ -358,6 +390,20 @@ def build_pickup_table_and_cups(models_dir, blend_dir):
     add_cyl("TakeawayLidTop", (0.0, 0.165, 0.0), 0.047, 0.012, lid_mat, 26, 0.002)
     export_glb(os.path.join(models_dir, "pickup_cup_takeaway.glb"))
 
+    # Proper brown coffee paper carrier bag for Takeaway orders on Meja Pick-Up
+    clear_scene()
+    kraft_bag = make_material("TakeawayBrownKraftBag", (0.55, 0.37, 0.20), 0.78, 0.0)
+    kraft_dark = make_material("TakeawayKraftFold", (0.42, 0.27, 0.14), 0.82, 0.0)
+    emerald_seal = make_material("TakeawayBrandSeal", (0.08, 0.34, 0.22), 0.38, 0.0)
+    gold_foil = make_material("TakeawayGoldStamp", (0.82, 0.67, 0.24), 0.28, 0.65)
+    add_box("BrownBagBody", (0.0, 0.105, 0.0), (0.145, 0.21, 0.105), kraft_bag, 0.006)
+    add_box("BrownBagTopCrimp", (0.0, 0.215, 0.0), (0.148, 0.018, 0.098), kraft_dark, 0.003)
+    add_box("BrownBagSealSticker", (0.0, 0.195, 0.053), (0.044, 0.052, 0.004), emerald_seal, 0.001)
+    add_box("BrownBagBrandMedallion", (0.0, 0.115, 0.054), (0.048, 0.048, 0.004), gold_foil, 0.006)
+    add_torus("BrownBagTwistedHandleFront", (0.0, 0.235, 0.032), 0.034, 0.0045, kraft_dark, rot_x=math.pi * 0.5)
+    add_torus("BrownBagTwistedHandleBack", (0.0, 0.235, -0.032), 0.034, 0.0045, kraft_dark, rot_x=math.pi * 0.5)
+    export_glb(os.path.join(models_dir, "pickup_bag_takeaway.glb"))
+
 
 def build_seating_set(models_dir, blend_dir):
     # 1. Lounge Chair (Seat top at Y = 0.45m, Backrest inner face at Z = -0.21m, SeatAnchor at (0, 0.45, 0.05))
@@ -435,6 +481,20 @@ def write_manifest_json(models_dir):
                 "collision_profile": "box_safe",
             },
             {
+                "asset_key": "blender_ice_station",
+                "category": "coffee_equipment",
+                "exported_scene_path": "res://assets/models/ice_station.glb",
+                "seat_anchor_offset": None,
+                "collision_profile": "box_safe",
+            },
+            {
+                "asset_key": "blender_pickup_bag_takeaway",
+                "category": "pickup_desk",
+                "exported_scene_path": "res://assets/models/pickup_bag_takeaway.glb",
+                "seat_anchor_offset": None,
+                "collision_profile": "box_safe",
+            },
+            {
                 "asset_key": "blender_milk_steamer",
                 "category": "coffee_equipment",
                 "exported_scene_path": "res://assets/models/milk_steamer.glb",
@@ -495,6 +555,7 @@ def main():
     build_milk_steamer(models_dir)
     build_syrup_station(models_dir)
     build_sugar_station(models_dir)
+    build_ice_station(models_dir)
     build_mixer_finishing(models_dir)
     build_dinein_cups(models_dir)
     build_pickup_table_and_cups(models_dir, blend_dir)

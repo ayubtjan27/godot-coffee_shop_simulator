@@ -496,7 +496,7 @@ foreach ($sPath in $settingsCandidates) {
 if (-not $SkipBuild -and -not $SkipBlender) {
     $blenderExport = Join-Path $projectDir "tools\export_blender53_assets.ps1"
     if (Test-Path -LiteralPath $BlenderPath -PathType Leaf) {
-        Write-Host "[1/4] Mengekspor aset 3D Blender 5.3 (POS 2026, bar kopi, kursi + SeatAnchor)..." -ForegroundColor Cyan
+        Write-Host "[1/4] Mengekspor aset 3D Blender 5.3 (POS 2026, bar kopi, stasiun es batu, kantong takeaway, kursi + SeatAnchor)..." -ForegroundColor Cyan
         & $blenderExport -BlenderPath $BlenderPath
         if (-not $?) {
             throw "Ekspor aset Blender 5.3 gagal. Gunakan -SkipBlender untuk memakai GLB terakhir."
@@ -558,22 +558,25 @@ if (-not $SkipBuild) {
 if (-not (Test-Path -LiteralPath $apkPath -PathType Leaf)) {
     throw "Build selesai tetapi APK tidak ditemukan: $apkPath"
 }
-Write-Host "APK: $apkPath" -ForegroundColor Green
+$apkSizeMb = [math]::Round((Get-Item -LiteralPath $apkPath).Length / 1MB, 2)
+Write-Host "APK siap ($apkSizeMb MB): $apkPath" -ForegroundColor Green
 
 if (-not $NoInstall) {
     $pkgName = "com.example.coffee_shop_simulator"
-    $prevErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    & $adb -s $deviceId uninstall $pkgName 2>&1 | Out-Null
-    $ErrorActionPreference = $prevErrorAction
-
-    & $adb -s $deviceId install -r $apkPath
+    & $adb -s $deviceId install -r -d $apkPath
     if ($LASTEXITCODE -ne 0) {
-        throw "Instalasi APK gagal pada $deviceId."
+        $prevErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        & $adb -s $deviceId uninstall $pkgName 2>&1 | Out-Null
+        $ErrorActionPreference = $prevErrorAction
+        & $adb -s $deviceId install -r $apkPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "Instalasi APK gagal pada $deviceId."
+        }
     }
-    & $adb -s $deviceId shell monkey -p $pkgName 1
+    & $adb -s $deviceId shell monkey -p $pkgName -c android.intent.category.LAUNCHER 1
     if ($LASTEXITCODE -ne 0) {
         throw "APK terpasang, tetapi aplikasi tidak berhasil dibuka otomatis."
     }
-    Write-Host "Coffee Shop Simulator (Godot) berjalan di $deviceId." -ForegroundColor Green
+    Write-Host "Coffee Shop Simulator (Godot 4.7 + Blender 5.3) berjalan di $deviceId." -ForegroundColor Green
 }

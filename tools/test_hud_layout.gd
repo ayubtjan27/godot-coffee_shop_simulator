@@ -43,6 +43,7 @@ func _test_hud_layout() -> void:
 	var player_scene := load("res://scenes/characters/barista.tscn") as PackedScene
 	var player := player_scene.instantiate() as CharacterBody3D
 	root.add_child(player)
+	player.call("set_camera_view_mode", "second_person_back")
 	hud.call("set_barista", player)
 	await process_frame
 	player.global_position = Vector3(0, 0, 4.2)
@@ -104,6 +105,16 @@ func _test_hud_layout() -> void:
 		push_error("Joystick left should follow the camera's left side after orbiting.")
 		quit(1)
 		return
+	player.call("set_camera_view_mode", "first_person_hands")
+	var fpp_camera := player.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
+	var camera_position_before_zoom := fpp_camera.global_position
+	var camera_fov_before_zoom := fpp_camera.fov
+	player.call("zoom_camera", -0.10)
+	if fpp_camera.fov >= camera_fov_before_zoom or fpp_camera.global_position.distance_to(camera_position_before_zoom) > 0.001:
+		push_error("First-person zoom should change lens FOV without moving the camera vertically.")
+		quit(1)
+		return
+	player.call("set_camera_view_mode", "second_person_back")
 	var camera_forward_yaw := float(player.call("_facing_yaw", Vector2(camera_forward.x, camera_forward.z)))
 	var camera_model_forward := Vector3(0, 0, 1).rotated(Vector3.UP, camera_forward_yaw)
 	if camera_model_forward.dot(camera_forward) < 0.99:
@@ -627,23 +638,56 @@ func _test_hud_layout() -> void:
 	var has_control_settings := false
 	var has_support := false
 	var has_save_exit := false
-	for child in settings_content.get_children():
-		if child is Button:
-			match child.text:
-				"Simpan progres":
-					has_save = true
-				"Bantuan":
-					has_help = true
-				"Pengaturan kontrol":
-					has_control_settings = true
-				"Dukung pengembangan":
-					has_support = true
-				"Simpan & keluar":
-					has_save_exit = true
+	var camera_settings_button: Button
+	for node in settings_content.find_children("*", "Button", true, false):
+		var btn := node as Button
+		match btn.text:
+			"Simpan":
+				has_save = true
+			"Bantuan":
+				has_help = true
+			"Pengaturan kontrol":
+				has_control_settings = true
+			"Dukung pengembangan":
+				has_support = true
+			"Simpan & Keluar":
+				has_save_exit = true
+			"Kamera & Sudut Pandang":
+				camera_settings_button = btn
 	if not (has_save and has_help and has_control_settings and has_support and has_save_exit):
 		push_error("Settings should provide save, help, controls, support, and save-and-exit actions.")
 		quit(1)
 		return
+	if camera_settings_button == null:
+		push_error("Settings should open a separate Camera & Viewpoint page.")
+		quit(1)
+		return
+	hud.call("_show_camera_settings")
+	var camera_option := settings_content.find_child("CameraModePicker", true, false) as OptionButton
+	var camera_copy := ""
+	for lbl_node in settings_content.find_children("*", "Label", true, false):
+		camera_copy += (lbl_node as Label).text + " "
+	if camera_option == null or camera_option.item_count != 3:
+		push_error("Camera settings should offer one single-choice picker with FPP, SPP, and TPP.")
+		quit(1)
+		return
+	for option_index in range(camera_option.item_count):
+		var option_text := camera_option.get_item_text(option_index)
+		if not ["First Person Perspective (FPP)", "Second Person Perspective (SPP)", "Third Person Perspective (TPP)"].has(option_text):
+			push_error("Camera mode labels should use the FPP/SPP/TPP perspective names.")
+			quit(1)
+			return
+	if camera_copy.to_lower().contains("pinch") or camera_copy.to_lower().contains("cubit"):
+		push_error("Camera settings must not show pinch/gesture instructions.")
+		quit(1)
+		return
+	var view_pitch_before := float(player.get("_camera_pitch"))
+	player.call("_orbit_camera", Vector2(0, -40))
+	if float(player.get("_camera_pitch")) >= view_pitch_before:
+		push_error("Dragging upward should move the camera view upward.")
+		quit(1)
+		return
+	hud.call("_show_settings_menu")
 	var outside_tap := InputEventMouseButton.new()
 	outside_tap.button_index = MOUSE_BUTTON_LEFT
 	outside_tap.pressed = true

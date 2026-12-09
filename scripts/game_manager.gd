@@ -14,28 +14,31 @@ signal camera_settings_changed
 signal missions_changed
 signal pickup_called(customer_names: PackedStringArray, drink_name: String)
 signal pos_updated
+signal station_mechanic_triggered(kind: String, payload: Dictionary)
 
 const API_BASE_URL := "https://backend-coffeeshopsimulator.vercel.app/api"
 const STATION_POSITIONS := {
-	"cashier": Vector3(-2.2, 0, -2.65),
-	"espresso": Vector3(-0.65, 0, -2.65),
-	"milk": Vector3(0.65, 0, -2.65),
-	"syrup": Vector3(1.95, 0, -2.65),
-	"sugar": Vector3(2.70, 0, -2.65),
+	"cashier": Vector3(-2.20, 0, -2.65),
+	"cup_rack": Vector3(-1.32, 0, -2.65),
+	"espresso": Vector3(-0.35, 0, -2.65),
+	"syrup": Vector3(0.58, 0, -2.65),
+	"sugar": Vector3(1.22, 0, -2.65),
+	"milk": Vector3(1.98, 0, -2.65),
+	"ice": Vector3(2.74, 0, -2.65),
 	"mixing": Vector3(3.45, 0, -2.65),
-	"cup_rack": Vector3(4.15, 0, -2.65),
 	"pickup": Vector3(5.15, 0, -2.65),
 	"academy": Vector3(-13.0, 0, -2.35),
 	"self_service": Vector3(-13.2, 0, 0.25),
 }
 const STATION_LABELS := {
 	"cashier": "Kasir POS 2026",
-	"espresso": "Mesin espresso",
-	"milk": "Steamer susu",
+	"cup_rack": "Tempat gelas & cup",
+	"espresso": "Mesin kopi espresso",
 	"syrup": "Dispenser sirup",
 	"sugar": "Stasiun gula",
-	"mixing": "Mixing & finishing",
-	"cup_rack": "Rak gelas dine-in",
+	"milk": "Steamer susu",
+	"ice": "Stasiun es & gula batu",
+	"mixing": "Proses finishing & mixing",
 	"pickup": "Meja pickup",
 	"academy": "Akademi Kopi (Pelanggan)",
 	"self_service": "Bar Mandiri (Pelanggan)",
@@ -46,6 +49,7 @@ const STATION_ROLES := {
 	"milk": "bartender",
 	"syrup": "bartender",
 	"sugar": "bartender",
+	"ice": "bartender",
 	"mixing": "bartender",
 	"cup_rack": "bartender",
 	"pickup": "bartender",
@@ -103,6 +107,12 @@ var ice_stock := 30
 var stage := "waiting"
 var current_order: Dictionary = {}
 var current_step := 0
+var current_espresso_shot := 0
+var current_recipe_action_progress := 0
+var awaiting_pickup_call := false
+var last_served_ready_for_cashier := false
+var _pending_pickup_call_entries: Array[Dictionary] = []
+var _pending_pickup_call_drink := ""
 var mistakes := 0
 var order_patience := 1.0
 var _order_elapsed := 0.0
@@ -144,6 +154,7 @@ var active_profile: Dictionary = {}
 var _profile_loaded := false
 var _save_in_flight := false
 var _save_pending := false
+var _last_save_success := false
 var _request_in_flight := false
 var _http: HTTPRequest
 signal _request_finished
@@ -189,22 +200,35 @@ func can_bartender_use_station(station_id: String) -> bool:
 
 
 func can_bartender_enter_zone(zone_id: String) -> bool:
-	return not ["academy", "self_service", "academy_zone"].has(zone_id)
+	return zone_id != "self_service"
 
 
 func set_camera_view_mode(view_mode: String) -> void:
-	if not ["first_person_hands", "third_person_back", "five_person_wide"].has(view_mode):
+	var normalized_mode := _normalize_camera_view_mode(view_mode)
+	if normalized_mode.is_empty():
 		return
-	camera_settings["view_mode"] = view_mode
+	camera_settings["view_mode"] = normalized_mode
 	camera_settings_changed.emit()
 	record_mission_progress("zoom_view_check", 1)
 	_save_local_progress()
 
 
 func update_camera_zoom_settings(fields: Dictionary) -> void:
-	for key in ["view_mode", "zoom_distance", "min_zoom", "max_zoom", "pinch_sensitivity", "wheel_sensitivity"]:
+	for key in [
+		"view_mode",
+		"zoom_distance",
+		"min_zoom",
+		"max_zoom",
+		"pinch_sensitivity",
+		"wheel_sensitivity",
+		"look_sensitivity",
+	]:
 		if fields.has(key):
 			camera_settings[key] = fields[key]
+	if fields.has("view_mode"):
+		var normalized_mode := _normalize_camera_view_mode(str(fields["view_mode"]))
+		if not normalized_mode.is_empty():
+			camera_settings["view_mode"] = normalized_mode
 	camera_settings["min_zoom"] = clampf(float(camera_settings.get("min_zoom", 0.60)), 0.45, 2.0)
 	camera_settings["max_zoom"] = clampf(float(camera_settings.get("max_zoom", 8.50)), 2.4, 12.0)
 	camera_settings["zoom_distance"] = clampf(
@@ -212,8 +236,20 @@ func update_camera_zoom_settings(fields: Dictionary) -> void:
 		float(camera_settings["min_zoom"]),
 		float(camera_settings["max_zoom"])
 	)
+	camera_settings["look_sensitivity"] = clampf(float(camera_settings.get("look_sensitivity", 0.008)), 0.003, 0.02)
 	camera_settings_changed.emit()
 	_save_local_progress()
+
+
+func _normalize_camera_view_mode(view_mode: String) -> String:
+	match view_mode:
+		"first_person_hands":
+			return "first_person_hands"
+		"second_person_back", "third_person_back":
+			return "second_person_back"
+		"third_person_follow", "five_person_wide":
+			return "third_person_follow"
+	return ""
 
 
 func record_mission_progress(target_type: String, delta_amount: int = 1) -> void:
@@ -738,21 +774,32 @@ func complete_five_step_craft(_mode_label: String = "Akademi Kopi") -> void:
 func _create_order(preferred_customer_name: String = "") -> Dictionary:
 	var drink: Dictionary = DRINKS[randi_range(0, DRINKS.size() - 1)].duplicate(true)
 	var serving_mode: String = ["dine_in", "takeaway"][randi_range(0, 1)]
+	var is_iced := bool(drink.get("iced", false))
+	var cup_desc := "cangkir keramik bergagang (Dine-in Hot)"
+	if serving_mode == "dine_in" and is_iced:
+		cup_desc = "gelas kaca bening tanpa gagang (Dine-in Ice)"
+	elif serving_mode == "takeaway" and is_iced:
+		cup_desc = "cup plastik dingin (Takeaway Ice)"
+	elif serving_mode == "takeaway" and not is_iced:
+		cup_desc = "cup panas kokoh bergagang (Takeaway Hot)"
 	var steps: Array[Dictionary] = [
-		{"kind": "beans", "label": "Pilih biji kopi sesuai pesanan.", "choice": "coffee_bean", "stock": ""},
-		{"kind": "espresso", "label": "Giling & ekstraksi espresso shot.", "choice": "shots", "stock": "coffee"},
+		{
+			"kind": "cup_pickup",
+			"label": "Ambil %s di Tempat Gelas." % cup_desc,
+			"choice": "",
+			"stock": "",
+		},
+		{"kind": "beans", "label": "Taruh gelas & masukkan biji kopi ke Mesin Kopi.", "choice": "coffee_bean", "stock": ""},
+		{"kind": "espresso", "label": "Ekstraksi shot espresso ke gelas kecil lalu tuang.", "choice": "shots", "stock": "coffee"},
 	]
-	if bool(drink.get("milk", false)):
-		steps.append({"kind": "milk_type", "label": "Pilih varian susu pelanggan.", "choice": "milk_type", "stock": ""})
-		steps.append({"kind": "milk", "label": "Steam susu ke suhu yang diminta.", "choice": "milk_temp", "stock": "milk"})
 	if bool(drink.get("syrup", false)):
-		steps.append({"kind": "syrup", "label": "Takar pompa sirup di Syrup Station.", "choice": "syrup_pumps", "stock": "syrup"})
-	steps.append({"kind": "sugar", "label": "Takar gula/pemanis di Sugar Station.", "choice": "sugar_level", "stock": "sugar"})
-	if bool(drink.get("iced", false)):
-		steps.append({"kind": "ice", "label": "Tambahkan level es batu.", "choice": "ice_level", "stock": "ice"})
-	if serving_mode == "dine_in":
-		steps.append({"kind": "cup_dine_in", "label": "Ambil cangkir/gelas dine-in dari rak.", "choice": "", "stock": ""})
-	steps.append({"kind": "mix", "label": "Aduk & selesaikan di Mixing & Finishing Bar.", "choice": "", "stock": ""})
+		steps.append({"kind": "syrup", "label": "Takar pompa sirup pemanis.", "choice": "syrup_pumps", "stock": "syrup"})
+	steps.append({"kind": "sugar", "label": "Tuang takaran gula di Stasiun Gula.", "choice": "sugar_level", "stock": "sugar"})
+	if bool(drink.get("milk", false)):
+		steps.append({"kind": "milk_type", "label": "Taruh gelas & pilih jenis susu ke milk jug.", "choice": "milk_type", "stock": ""})
+		steps.append({"kind": "milk", "label": "Steam susu ber-uap lalu tuang gradasi ke gelas.", "choice": "milk_temp", "stock": "milk"})
+	steps.append({"kind": "ice", "label": "Takar di Stasiun Es & Gula Batu.", "choice": "ice_level", "stock": "ice"})
+	steps.append({"kind": "mix", "label": "Aduk isi gelas & selesaikan Proses Finishing.", "choice": "", "stock": ""})
 
 	var cname := preferred_customer_name if not preferred_customer_name.is_empty() else _random_customer_name()
 	var timeout_sec := maxi(160, int(drink.get("order_timeout_sec", 210)))
@@ -820,6 +867,8 @@ func accept_customer() -> void:
 	}]
 	active_batch_indices = [0]
 	_order_elapsed = 0.0
+	awaiting_pickup_call = false
+	last_served_ready_for_cashier = false
 	stage = "accepted"
 	pos_updated.emit()
 	order_changed.emit()
@@ -935,6 +984,10 @@ func start_brewing() -> void:
 				batch_orders[idx]["order"]["payment_status"] = "BREWING_IN_PROGRESS"
 	stage = "brewing"
 	current_step = 0
+	current_espresso_shot = 0
+	current_recipe_action_progress = 0
+	awaiting_pickup_call = false
+	last_served_ready_for_cashier = false
 	pos_updated.emit()
 	order_changed.emit()
 	if active_batch_indices.size() >= 2:
@@ -966,12 +1019,66 @@ func perform_next_step(choices: Dictionary) -> void:
 		return
 	var stock_key: String = str(step.get("stock", ""))
 	var quantity := 1
-	if step["kind"] == "espresso":
-		quantity = int(current_order.get("shots", 1))
+	if step["kind"] == "cup_pickup":
+		current_order["cup_collected"] = true
+		station_mechanic_triggered.emit("cup_pickup", {"order": current_order.duplicate(true)})
+	elif step["kind"] == "beans":
+		station_mechanic_triggered.emit("beans", {"order": current_order.duplicate(true)})
+	elif step["kind"] == "espresso":
+		var shots_required := maxi(1, int(current_order.get("shots", 1)))
+		var shot_batch_quantity := maxi(1, active_batch_indices.size())
+		if not _consume_stock("coffee", shot_batch_quantity):
+			_report("Stok biji kopi habis. Restock bahan terlebih dahulu.")
+			return
+		current_espresso_shot += 1
+		station_mechanic_triggered.emit("espresso", {
+			"order": current_order.duplicate(true),
+			"shot_index": current_espresso_shot,
+			"shots_required": shots_required,
+		})
+		if current_espresso_shot < shots_required:
+			_report("Ting! Ekstraksi espresso %d/%d dituang ke gelas. Ulangi untuk shot kedua." % [
+				current_espresso_shot,
+				shots_required,
+			])
+			order_changed.emit()
+			state_changed.emit()
+			return
+		current_espresso_shot = 0
+		stock_key = ""
+	elif step["kind"] == "milk_type":
+		station_mechanic_triggered.emit("milk_type", {"order": current_order.duplicate(true)})
+	elif step["kind"] == "milk":
+		station_mechanic_triggered.emit("milk", {"order": current_order.duplicate(true)})
 	elif step["kind"] == "syrup":
 		quantity = int(current_order.get("syrup_pumps", 1))
+		station_mechanic_triggered.emit("syrup", {"order": current_order.duplicate(true), "pumps": quantity})
 	elif step["kind"] in ["sugar", "ice"]:
-		quantity = maxi(1, int(current_order.get("%s_level" % step["kind"], 1)))
+		quantity = maxi(0, int(current_order.get("%s_level" % step["kind"], 1)))
+		if quantity > 0:
+			var action_batch_quantity := maxi(1, active_batch_indices.size())
+			if not _consume_stock(stock_key, action_batch_quantity):
+				_report("Stok %s habis. Restock bahan terlebih dahulu." % stock_key)
+				return
+			current_recipe_action_progress += 1
+			station_mechanic_triggered.emit(str(step["kind"]), {
+				"order": current_order.duplicate(true),
+				"step_index": current_recipe_action_progress,
+				"total": quantity,
+			})
+			if current_recipe_action_progress < quantity:
+				_report("Takaran %s %d/%d selesai. Lanjutkan tuangan berikutnya." % [
+					"gula" if step["kind"] == "sugar" else "es batu",
+					current_recipe_action_progress,
+					quantity,
+				])
+				order_changed.emit()
+				state_changed.emit()
+				return
+			current_recipe_action_progress = 0
+		stock_key = ""
+	elif step["kind"] == "mix":
+		station_mechanic_triggered.emit("mix", {"order": current_order.duplicate(true)})
 	var batch_mult := maxi(1, active_batch_indices.size())
 	if not stock_key.is_empty():
 		var total_qty := quantity * batch_mult
@@ -983,12 +1090,12 @@ func perform_next_step(choices: Dictionary) -> void:
 		stage = "ready"
 		_report("Racikan selesai! Konfirmasi penyajian lalu letakkan di Meja Pick-Up.")
 	else:
-		_report(str(steps[current_step]["label"]))
+		_report(str(steps[current_step].get("label", "Lanjutkan tahapan peracikan.")))
 	order_changed.emit()
 	state_changed.emit()
 
 
-func serve_order(serving: String) -> void:
+func serve_order(serving: String, defer_customer_call: bool = false) -> void:
 	if stage != "ready":
 		_report("Selesaikan seluruh tahapan resep sebelum menyajikan.")
 		return
@@ -1012,8 +1119,15 @@ func serve_order(serving: String) -> void:
 			"order": current_order.duplicate(true),
 		})
 
+	station_mechanic_triggered.emit("serve_pack", {
+		"serving": serving,
+		"order": current_order.duplicate(true),
+	})
+
 	var called_names := PackedStringArray()
 	var served_drink := str(current_order.get("drink", "Kopi"))
+	_pending_pickup_call_entries.clear()
+	_pending_pickup_call_drink = served_drink
 	for entry in entries_to_serve:
 		var customer: Node3D = entry.get("customer")
 		var entry_order: Dictionary = (entry.get("order", {}) as Dictionary).duplicate(true)
@@ -1034,11 +1148,17 @@ func serve_order(serving: String) -> void:
 		})
 		var cname := str(entry_order.get("customer_name", "Pelanggan"))
 		called_names.append(cname)
-		if is_instance_valid(customer) and customer.has_method("call_to_pickup"):
+		_pending_pickup_call_entries.append({
+			"customer": customer,
+			"name": cname,
+			"drink": str(entry_order.get("drink", served_drink)),
+			"slot": pickup_slot,
+		})
+		if not defer_customer_call and is_instance_valid(customer) and customer.has_method("call_to_pickup"):
 			var horizontal_offset := float(pickup_slot % 5 - 2) * 0.34
 			customer.call("call_to_pickup", pickup_position + Vector3(horizontal_offset, 0, 0))
 			if customer.has_method("set_order_bubble"):
-				customer.call("set_order_bubble", "%s\nMENUJU PICK-UP" % cname)
+				customer.call("set_order_bubble", "%s • %s\nMENUJU PICK-UP" % [cname, served_drink])
 
 	record_mission_progress("brew_cups", entries_to_serve.size())
 	if entries_to_serve.size() >= 2:
@@ -1049,7 +1169,23 @@ func serve_order(serving: String) -> void:
 	mistakes = 0
 	current_step = 0
 	_order_elapsed = 0.0
+	last_served_ready_for_cashier = true
 
+	if defer_customer_call:
+		awaiting_pickup_call = true
+		stage = "pickup_call"
+		pos_updated.emit()
+		order_changed.emit()
+		state_changed.emit()
+		var pack_label := "dikemas ke kantong coklat Takeaway dan " if serving == "takeaway" else ""
+		_report("Kopi %sdiletakkan di Meja Pick-Up. Sekarang panggil nama %s (%s)!" % [
+			pack_label,
+			", ".join(called_names),
+			served_drink,
+		])
+		return
+
+	awaiting_pickup_call = false
 	if not batch_orders.is_empty():
 		var next_entry: Dictionary = batch_orders[0]
 		active_customer = next_entry.get("customer")
@@ -1065,12 +1201,129 @@ func serve_order(serving: String) -> void:
 	pickup_called.emit(called_names, served_drink)
 	order_changed.emit()
 	state_changed.emit()
-	_report("Panggilan Pick-Up: \"Atas nama %s, %s siap diambil di Meja Pick-Up!\"" % [
+	var pack_msg := "dikemas ke kantong kopi coklat Takeaway dan " if serving == "takeaway" else ""
+	_report("Pesanan %sdiletakkan di Meja Pick-Up! Panggilan: \"Atas nama %s, pesanan %s siap diambil!\"" % [
+		pack_msg,
 		", ".join(called_names),
 		served_drink,
 	])
 	if stage == "waiting":
 		_promote_customer()
+
+
+func announce_ready_pickup_names() -> void:
+	var names := PackedStringArray()
+	var drink := _pending_pickup_call_drink
+	for item in _pending_pickup_call_entries:
+		var customer: Node3D = item.get("customer")
+		var cname := str(item.get("name", "Pelanggan"))
+		var pslot := int(item.get("slot", 0))
+		if not cname.is_empty() and not names.has(cname):
+			names.append(cname)
+		if drink.is_empty():
+			drink = str(item.get("drink", "Kopi"))
+		if is_instance_valid(customer) and customer.has_method("call_to_pickup"):
+			var horizontal_offset := float(pslot % 5 - 2) * 0.34
+			customer.call("call_to_pickup", pickup_position + Vector3(horizontal_offset, 0, 0))
+			if customer.has_method("set_order_bubble"):
+				customer.call("set_order_bubble", "%s • %s\nMENUJU PICK-UP" % [cname, drink])
+	_pending_pickup_call_entries.clear()
+	if names.is_empty():
+		for pickup in pickup_orders:
+			var ord: Dictionary = pickup.get("order", {})
+			var cname := str(ord.get("customer_name", ""))
+			if not cname.is_empty() and not names.has(cname):
+				names.append(cname)
+			if drink.is_empty():
+				drink = str(ord.get("drink", "Kopi"))
+	awaiting_pickup_call = false
+
+	if stage == "pickup_call":
+		if not batch_orders.is_empty():
+			var next_entry: Dictionary = batch_orders[0]
+			active_customer = next_entry.get("customer")
+			current_order = (next_entry.get("order", {}) as Dictionary).duplicate(true)
+			_refresh_matching_batch_indices()
+			stage = "accepted"
+		else:
+			active_customer = null
+			current_order = {}
+			stage = "waiting"
+		if stage == "waiting":
+			_promote_customer()
+
+	if names.is_empty():
+		_report("Semua pelanggan di Meja Pick-Up sudah dipanggil.")
+		order_changed.emit()
+		state_changed.emit()
+		return
+	var final_drink := drink if not drink.is_empty() else "Kopi"
+	pickup_called.emit(names, final_drink)
+	_report("Barista memanggil: \"Atas nama %s, pesanan %s siap diambil di Meja Pick-Up!\"" % [
+		", ".join(names),
+		final_drink,
+	])
+	order_changed.emit()
+	state_changed.emit()
+
+
+func start_brewing_queued_customer(customer: Node3D) -> bool:
+	if not is_instance_valid(customer):
+		return false
+	if stage in ["brewing", "ready", "pickup_call"]:
+		_report("Selesaikan racikan yang sedang berjalan terlebih dahulu.")
+		return false
+	if customer == active_customer:
+		if stage == "waiting":
+			if current_order.is_empty():
+				current_order = get_customer_preview_order(customer).duplicate(true)
+				if current_order.is_empty():
+					current_order = _create_order(str(customer.get("customer_name")))
+				customer.call("assign_order", current_order, customer.global_position, "waiting")
+			accept_customer()
+		if stage == "accepted":
+			start_brewing()
+			return true
+		return false
+	if not queued_customers.has(customer):
+		return false
+	queued_customers.erase(customer)
+	_reposition_queue()
+	if is_instance_valid(active_customer) and stage == "waiting":
+		queued_customers.push_front(active_customer)
+		_reposition_queue()
+		active_customer = null
+		current_order = {}
+	var chosen_order := get_customer_preview_order(customer).duplicate(true)
+	if chosen_order.is_empty():
+		var cname := str(customer.get("customer_name")) if not str(customer.get("customer_name")).is_empty() else _random_customer_name()
+		chosen_order = _create_order(cname)
+	var tx: Dictionary = pos_system.call(
+		"create_transaction",
+		chosen_order,
+		business_name,
+		display_name,
+		world_time_minutes
+	)
+	chosen_order["order_code"] = tx.get("order_code", "")
+	chosen_order["payment_method"] = tx.get("payment_method", "QRIS 2026 Instant")
+	chosen_order["payment_status"] = tx.get("payment_status", "AUTHORIZED_HOLD")
+	customer.call("assign_order", chosen_order, Vector3(1.85, 0.0, -0.50), "waiting")
+	active_customer = customer
+	current_order = chosen_order.duplicate(true)
+	if stage == "accepted" and not batch_orders.is_empty():
+		batch_orders.push_front({
+			"customer": customer,
+			"order": chosen_order.duplicate(true),
+		})
+	else:
+		batch_orders = [{
+			"customer": customer,
+			"order": chosen_order.duplicate(true),
+		}]
+	stage = "accepted"
+	start_brewing()
+	return true
 
 
 func _on_customer_at_pickup(customer: Node3D) -> void:
@@ -1194,19 +1447,21 @@ func _report(message: String) -> void:
 	feedback_changed.emit(message)
 
 
-func save_progress() -> void:
+func save_progress() -> bool:
 	var local_error := _save_local_progress()
 	if local_error != OK:
 		push_error("Local save failed: %s" % error_string(local_error))
 		_report("Local save failed: %s" % error_string(local_error))
-	else:
-		_report("Progress saved on this device.")
 	if api_player_id <= 0 or not _profile_loaded:
-		return
+		_report("Cloud save unavailable: pilih atau buat profil cloud terlebih dahulu.")
+		return false
 	if _save_in_flight:
 		_save_pending = true
-		return
+		while _save_in_flight:
+			await get_tree().process_frame
+		return _last_save_success and local_error == OK
 	_save_in_flight = true
+	_last_save_success = false
 	while true:
 		_save_pending = false
 		var payload := {
@@ -1236,9 +1491,13 @@ func save_progress() -> void:
 		if not response.get("ok", false):
 			_report("Cloud save failed: %s" % response.get("error", "unknown error"))
 			break
+		_last_save_success = true
 		if not _save_pending:
 			break
 	_save_in_flight = false
+	if _last_save_success:
+		_report("Progres berhasil disimpan ke cloud.")
+	return _last_save_success and local_error == OK
 
 
 func _load_local_progress() -> void:

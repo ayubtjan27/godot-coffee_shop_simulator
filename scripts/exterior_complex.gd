@@ -51,7 +51,7 @@ static func build_phase2_academy_and_self_service(env: Node3D) -> void:
 	env.call("_box_layered", "Academy south header beam", Vector3(12.0, 1.1, 0.24), Vector3(-13.0, 3.65, 4.88), IRON_BLACK, 0.48, true, LAYER_WALL)
 	env.call("_glass_panel", "Academy south glass west", Vector3(4.2, 3.1, 0.06), Vector3(-16.65, 1.55, 4.88))
 	env.call("_glass_panel", "Academy south glass east", Vector3(4.2, 3.1, 0.06), Vector3(-9.35, 1.55, 4.88))
-	# Sliding glass door frames (open 2.6m center doorway X in [-14.3, -11.7])
+	# Sliding glass door frames (open 2.6m center doorway X in [-14.3, -11.7] equipped with 2-way automatic sliding glass leaves)
 	for frame_x in [-14.45, -11.55]:
 		env.call("_box_layered", "Academy patio door frame", Vector3(0.12, 3.1, 0.14), Vector3(frame_x, 1.55, 4.88), IRON_BLACK, 0.42, true, LAYER_WALL)
 
@@ -59,9 +59,6 @@ static func build_phase2_academy_and_self_service(env: Node3D) -> void:
 	env.call("_box_layered", "Shared portal black frame top", Vector3(0.28, 0.12, 3.76), Vector3(-6.88, 2.94, 2.0), IRON_BLACK, 0.38, false, 0)
 	for post_z in [0.16, 3.84]:
 		env.call("_box_layered", "Shared portal black jamb", Vector3(0.28, 2.9, 0.10), Vector3(-6.88, 1.45, post_z), IRON_BLACK, 0.38, false, 0)
-	# Fixed / slid-open glass leaves tucked cleanly at edges leaving Z in [0.65, 3.35] wide open!
-	env.call("_glass_panel", "Shared sliding glass leaf north", Vector3(0.05, 2.82, 0.85), Vector3(-6.82, 1.41, -0.22))
-	env.call("_glass_panel", "Shared sliding glass leaf south", Vector3(0.05, 2.82, 0.85), Vector3(-6.82, 1.41, 4.22))
 
 	# Wall signage "COFFEE ACADEMY"
 	var academy_sign := Label3D.new()

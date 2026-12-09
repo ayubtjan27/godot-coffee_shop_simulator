@@ -14,8 +14,13 @@ var _world_environment: Environment
 var _sky_material: ProceduralSkyMaterial
 var _sunlight: DirectionalLight3D
 var _rain: GPUParticles3D
+var _rain_zones: Array[GPUParticles3D] = []
+var _rain_splash_mist: GPUParticles3D
+var _storm_flash_timer := 0.0
+var _storm_next_flash := 14.0
 var _weather_random := RandomNumberGenerator.new()
 var _weather_state := "Cerah"
+var _time_phase := "Pagi Hari"
 var _weather_remaining := 90.0
 var _time_accumulator := 0.0
 var _navigation_vertices := PackedVector3Array()
@@ -29,13 +34,41 @@ func _process(delta: float) -> void:
 		_time_accumulator -= 1.0
 		GameManager.advance_game_minute()
 		_update_daylight()
+	if _weather_state == "Hujan Badai":
+		_storm_next_flash -= delta
+		if _storm_next_flash <= 0.0:
+			_storm_flash_timer = 0.22
+			_storm_next_flash = _weather_random.randf_range(7.0, 18.0)
+		if _storm_flash_timer > 0.0:
+			_storm_flash_timer = maxf(0.0, _storm_flash_timer - delta)
+			if is_instance_valid(_sunlight):
+				_sunlight.light_energy = 1.95 if _storm_flash_timer > 0.10 else 0.72
+			if _storm_flash_timer <= 0.0:
+				_update_daylight()
 	_weather_remaining -= delta
 	if _weather_remaining <= 0.0:
-		var next_weather: String = ["Cerah", "Berawan", "Hujan"][_weather_random.randi_range(0, 2)]
-		if next_weather == _weather_state:
-			next_weather = ["Cerah", "Berawan", "Hujan"][(["Cerah", "Berawan", "Hujan"].find(next_weather) + 1) % 3]
+		var next_weather := _pick_next_weather()
 		_set_weather(next_weather)
-		_weather_remaining = _weather_random.randf_range(85.0, 175.0)
+		_weather_remaining = _weather_random.randf_range(55.0, 130.0)
+
+
+func _pick_next_weather() -> String:
+	var roll := _weather_random.randf()
+	var candidate := "Cerah"
+	if roll < 0.28:
+		candidate = "Cerah"
+	elif roll < 0.50:
+		candidate = "Berawan"
+	elif roll < 0.72:
+		candidate = "Gerimis"
+	elif roll < 0.91:
+		candidate = "Hujan Deras"
+	else:
+		candidate = "Hujan Badai"
+	if candidate == _weather_state:
+		var cycle := ["Cerah", "Berawan", "Gerimis", "Hujan Deras", "Hujan Badai"]
+		candidate = cycle[(cycle.find(candidate) + 1) % cycle.size()]
+	return candidate
 
 
 func _ready() -> void:
@@ -248,6 +281,8 @@ func _spawn_customer() -> void:
 			get_node("CafeInterior")
 		)
 		add_child(customer)
+		if customer.has_method("set_weather_arrival_gear"):
+			customer.call("set_weather_arrival_gear", _weather_state)
 		GameManager.register_customer(customer)
 	_spawn_timer.wait_time = _weather_random.randf_range(4.0, 9.0)
 	_spawn_timer.start()
@@ -280,60 +315,284 @@ func _add_navigation_polygon(_navigation_mesh: NavigationMesh, points: Array[Vec
 
 
 func _build_weather_effects() -> void:
-	_rain = GPUParticles3D.new()
-	_rain.name = "Garden Rain"
-	_rain.position = Vector3(0, 6.0, 12.0)
-	_rain.amount = 420
-	_rain.lifetime = 1.8
-	_rain.emitting = false
-	_rain.visibility_aabb = AABB(Vector3(-8, -8, -9), Vector3(16, 16, 18))
-	var process_material := ParticleProcessMaterial.new()
-	process_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process_material.emission_box_extents = Vector3(7.0, 1.0, 7.0)
-	process_material.direction = Vector3(-0.12, -1.0, 0.0)
-	process_material.gravity = Vector3(-0.5, -10.0, 0.0)
-	process_material.initial_velocity_min = 7.0
-	process_material.initial_velocity_max = 9.0
-	process_material.scale_min = 0.8
-	process_material.scale_max = 1.15
-	process_material.color = Color(0.72, 0.84, 0.92, 0.55)
-	_rain.process_material = process_material
+	_rain_zones.clear()
+
+	# Strictly outdoor rain emitters placed ONLY outside the building footprint (building occupies X in [-19.0, 7.0], Z in [-7.0, 5.0]; east canopy X in [7.0, 9.5], Z in [-7.5, 4.9]):
+	# 1. South Outdoor Patio & Green Garden (Z in [5.45, 20.5], X in [-18.5, 11.5])
+	_rain = _create_outdoor_rain_zone(
+		"Garden Rain",
+		Vector3(-3.5, 9.5, 12.95),
+		Vector3(15.0, 0.6, 7.5),
+		900
+	)
+	# 2. Rear Outdoor Parking Lot (Z in [-20.8, -7.45], X in [-18.5, 11.5])
+	_create_outdoor_rain_zone(
+		"OutdoorParkingRain",
+		Vector3(-3.5, 9.5, -14.15),
+		Vector3(15.0, 0.6, 6.65),
+		650
+	)
+	# 3. East Main Road & Open Gate Plaza (X in [9.85, 22.85], Z in [-21.0, 21.0])
+	_create_outdoor_rain_zone(
+		"OutdoorMainRoadRain",
+		Vector3(16.35, 9.5, 0.0),
+		Vector3(6.5, 0.6, 21.0),
+		650
+	)
+
+	_rain_splash_mist = GPUParticles3D.new()
+	_rain_splash_mist.name = "RainSplashMist"
+	_rain_splash_mist.position = Vector3(-3.5, 0.14, 13.0)
+	_rain_splash_mist.amount = 320
+	_rain_splash_mist.lifetime = 0.55
+	_rain_splash_mist.emitting = false
+	_rain_splash_mist.visibility_aabb = AABB(Vector3(-18, -2, -9), Vector3(36, 6, 18))
+	var splash_mat := ParticleProcessMaterial.new()
+	splash_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	splash_mat.emission_box_extents = Vector3(14.5, 0.05, 7.2)
+	splash_mat.direction = Vector3(0.0, 1.0, 0.0)
+	splash_mat.spread = 52.0
+	splash_mat.gravity = Vector3(0.0, -3.8, 0.0)
+	splash_mat.initial_velocity_min = 0.45
+	splash_mat.initial_velocity_max = 1.15
+	splash_mat.scale_min = 0.65
+	splash_mat.scale_max = 1.35
+	splash_mat.color = Color(0.84, 0.92, 0.98, 0.34)
+	_rain_splash_mist.process_material = splash_mat
+	var splash_quad := QuadMesh.new()
+	splash_quad.size = Vector2(0.08, 0.08)
+	var sq_mat := StandardMaterial3D.new()
+	sq_mat.albedo_color = Color(0.86, 0.93, 0.99, 0.34)
+	sq_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sq_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sq_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	splash_quad.material = sq_mat
+	_rain_splash_mist.draw_pass_1 = splash_quad
+	add_child(_rain_splash_mist)
+
+
+func _create_outdoor_rain_zone(zone_name: String, center_pos: Vector3, extents: Vector3, particle_count: int) -> GPUParticles3D:
+	var emitter := GPUParticles3D.new()
+	emitter.name = zone_name
+	emitter.position = center_pos
+	emitter.amount = particle_count
+	emitter.lifetime = 0.92
+	emitter.emitting = false
+	emitter.visibility_aabb = AABB(-extents - Vector3(2, 12, 2), extents * 2.0 + Vector3(4, 15, 4))
+	var pmat := ParticleProcessMaterial.new()
+	pmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pmat.emission_box_extents = extents
+	pmat.direction = Vector3(-0.04, -1.0, 0.05)
+	pmat.spread = 2.2
+	pmat.gravity = Vector3(-0.15, -16.0, 0.25)
+	pmat.initial_velocity_min = 11.5
+	pmat.initial_velocity_max = 15.0
+	pmat.scale_min = 0.85
+	pmat.scale_max = 1.25
+	pmat.color = Color(0.76, 0.87, 0.95, 0.58)
+	emitter.process_material = pmat
 	var rain_mesh := QuadMesh.new()
-	rain_mesh.size = Vector2(0.025, 0.28)
+	rain_mesh.size = Vector2(0.022, 0.42)
 	var rain_material := StandardMaterial3D.new()
-	rain_material.albedo_color = Color(0.72, 0.84, 0.92, 0.55)
+	rain_material.albedo_color = Color(0.78, 0.88, 0.96, 0.58)
 	rain_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rain_material.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 	rain_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rain_mesh.material = rain_material
-	_rain.draw_pass_1 = rain_mesh
-	add_child(_rain)
+	emitter.draw_pass_1 = rain_mesh
+	add_child(emitter)
+	_rain_zones.append(emitter)
+	return emitter
 
 
 func _set_weather(weather: String) -> void:
+	if weather == "Hujan":
+		weather = "Hujan Deras"
 	_weather_state = weather
-	_rain.emitting = weather == "Hujan"
+	var is_raining := weather in ["Gerimis", "Hujan Deras", "Hujan Badai"]
+	if is_instance_valid(_rain_splash_mist):
+		_rain_splash_mist.emitting = weather in ["Hujan Deras", "Hujan Badai"]
+
+	var ratio := 0.0
+	var dir_vec := Vector3(-0.03, -1.0, 0.04)
+	var grav_vec := Vector3(-0.15, -15.0, 0.20)
+	var vmin := 10.0
+	var vmax := 14.0
+	var drop_size := Vector2(0.020, 0.38)
+	var drop_col := Color(0.78, 0.88, 0.96, 0.50)
+
 	match weather:
-		"Berawan":
-			_sky_material.sky_top_color = Color(0.23, 0.27, 0.29)
-			_sky_material.sky_horizon_color = Color(0.56, 0.55, 0.5)
-			_sunlight.light_color = Color(0.78, 0.82, 0.84)
-		"Hujan":
-			_sky_material.sky_top_color = Color(0.14, 0.18, 0.22)
-			_sky_material.sky_horizon_color = Color(0.38, 0.42, 0.44)
-			_sunlight.light_color = Color(0.68, 0.74, 0.8)
-		_:
-			_sky_material.sky_top_color = Color(0.16, 0.23, 0.26)
-			_sky_material.sky_horizon_color = Color(0.72, 0.61, 0.44)
-			_sunlight.light_color = Color(1.0, 0.82, 0.63)
+		"Gerimis":
+			ratio = 0.32
+			dir_vec = Vector3(-0.02, -1.0, 0.02)
+			grav_vec = Vector3(-0.08, -11.5, 0.12)
+			vmin = 8.5
+			vmax = 11.0
+			drop_size = Vector2(0.016, 0.26)
+			drop_col = Color(0.80, 0.89, 0.96, 0.38)
+		"Hujan Deras":
+			ratio = 0.78
+			dir_vec = Vector3(-0.05, -1.0, 0.06)
+			grav_vec = Vector3(-0.25, -18.0, 0.35)
+			vmin = 13.5
+			vmax = 17.5
+			drop_size = Vector2(0.022, 0.46)
+			drop_col = Color(0.76, 0.87, 0.96, 0.58)
+			if is_instance_valid(_rain_splash_mist):
+				_rain_splash_mist.amount_ratio = 0.65
+		"Hujan Badai":
+			ratio = 1.0
+			dir_vec = Vector3(-0.10, -1.0, 0.10)
+			grav_vec = Vector3(-0.65, -23.0, 0.65)
+			vmin = 18.0
+			vmax = 23.5
+			drop_size = Vector2(0.026, 0.60)
+			drop_col = Color(0.74, 0.86, 0.97, 0.72)
+			if is_instance_valid(_rain_splash_mist):
+				_rain_splash_mist.amount_ratio = 1.0
+			_storm_next_flash = _weather_random.randf_range(4.0, 10.0)
+
+	for emitter in _rain_zones:
+		if not is_instance_valid(emitter):
+			continue
+		emitter.emitting = is_raining
+		if is_raining:
+			emitter.amount_ratio = ratio
+			var pm := emitter.process_material as ParticleProcessMaterial
+			var qm := emitter.draw_pass_1 as QuadMesh
+			var qmat := qm.material as StandardMaterial3D
+			pm.direction = dir_vec
+			pm.gravity = grav_vec
+			pm.initial_velocity_min = vmin
+			pm.initial_velocity_max = vmax
+			qm.size = drop_size
+			qmat.albedo_color = drop_col
+
 	_update_daylight()
 	if is_instance_valid(_hud):
-		_hud.call("set_environment_status", weather)
+		_hud.call("set_environment_status", weather, _time_phase)
+	for child in get_children():
+		if child is CharacterBody3D and child.name.begins_with("Customer") and child.has_method("set_weather_arrival_gear"):
+			child.call("set_weather_arrival_gear", weather)
+
+
+func get_time_of_day_phase(minutes: int = -1) -> String:
+	var mins := minutes if minutes >= 0 else int(GameManager.world_time_minutes)
+	var hour := float(mins % 1440) / 60.0
+	if hour >= 4.0 and hour < 6.0:
+		return "Subuh"
+	elif hour >= 6.0 and hour < 11.0:
+		return "Pagi Hari"
+	elif hour >= 11.0 and hour < 15.0:
+		return "Siang Hari"
+	elif hour >= 15.0 and hour < 18.5:
+		return "Sore Hari"
+	return "Malam Hari"
 
 
 func _update_daylight() -> void:
-	if not is_instance_valid(_sunlight):
+	if not is_instance_valid(_sunlight) or not is_instance_valid(_sky_material) or _world_environment == null:
 		return
-	var hour := float(GameManager.world_time_minutes % 1440) / 60.0
-	var daylight := clampf(sin((hour - 6.0) / 12.0 * PI), 0.18, 1.0)
-	var weather_multiplier := 1.0 if _weather_state == "Cerah" else (0.72 if _weather_state == "Berawan" else 0.52)
-	_sunlight.light_energy = 1.15 * daylight * weather_multiplier
+	var mins := int(GameManager.world_time_minutes % 1440)
+	var hour := float(mins) / 60.0
+	_time_phase = get_time_of_day_phase(mins)
+
+	# 5 Distinct Time-of-Day Lighting Profiles: Subuh, Pagi Hari, Siang Hari, Sore Hari, Malam Hari
+	var sky_top := Color(0.16, 0.26, 0.34)
+	var sky_hor := Color(0.74, 0.65, 0.48)
+	var sun_col := Color(1.0, 0.88, 0.72)
+	var amb_col := Color(0.58, 0.62, 0.57)
+	var sun_energy := 1.10
+	var amb_energy := 0.52
+	var sun_rot := Vector3(-42.0, -24.0, 0.0)
+	var indoor_lamp_boost := 0.75
+
+	match _time_phase:
+		"Subuh":
+			var t := clampf((hour - 4.0) / 2.0, 0.0, 1.0)
+			sky_top = Color(0.06, 0.09, 0.19).lerp(Color(0.15, 0.22, 0.35), t)
+			sky_hor = Color(0.26, 0.22, 0.34).lerp(Color(0.76, 0.52, 0.42), t)
+			sun_col = Color(0.72, 0.64, 0.82).lerp(Color(1.0, 0.74, 0.54), t)
+			amb_col = Color(0.30, 0.34, 0.46).lerp(Color(0.48, 0.50, 0.54), t)
+			sun_energy = lerpf(0.26, 0.62, t)
+			amb_energy = lerpf(0.30, 0.44, t)
+			sun_rot = Vector3(lerpf(-12.0, -24.0, t), -68.0, 0.0)
+			indoor_lamp_boost = lerpf(1.25, 0.92, t)
+		"Pagi Hari":
+			var t := clampf((hour - 6.0) / 5.0, 0.0, 1.0)
+			sky_top = Color(0.15, 0.28, 0.44).lerp(Color(0.18, 0.42, 0.66), t)
+			sky_hor = Color(0.84, 0.68, 0.50).lerp(Color(0.76, 0.84, 0.90), t)
+			sun_col = Color(1.0, 0.84, 0.66).lerp(Color(1.0, 0.96, 0.88), t)
+			amb_col = Color(0.54, 0.58, 0.58).lerp(Color(0.64, 0.68, 0.66), t)
+			sun_energy = lerpf(0.78, 1.18, t)
+			amb_energy = lerpf(0.48, 0.58, t)
+			sun_rot = Vector3(lerpf(-26.0, -62.0, t), lerpf(-56.0, -24.0, t), 0.0)
+			indoor_lamp_boost = 0.65
+		"Siang Hari":
+			var t := clampf((hour - 11.0) / 4.0, 0.0, 1.0)
+			sky_top = Color(0.16, 0.44, 0.72)
+			sky_hor = Color(0.74, 0.85, 0.93)
+			sun_col = Color(1.0, 0.98, 0.93)
+			amb_col = Color(0.68, 0.71, 0.69)
+			sun_energy = 1.32 - absf(t - 0.5) * 0.14
+			amb_energy = 0.62
+			sun_rot = Vector3(lerpf(-76.0, -58.0, t), lerpf(-12.0, 26.0, t), 0.0)
+			indoor_lamp_boost = 0.52
+		"Sore Hari":
+			var t := clampf((hour - 15.0) / 3.5, 0.0, 1.0)
+			sky_top = Color(0.18, 0.32, 0.48).lerp(Color(0.14, 0.13, 0.24), t)
+			sky_hor = Color(0.88, 0.68, 0.44).lerp(Color(0.86, 0.40, 0.24), t)
+			sun_col = Color(1.0, 0.78, 0.52).lerp(Color(1.0, 0.54, 0.30), t)
+			amb_col = Color(0.62, 0.54, 0.46).lerp(Color(0.42, 0.34, 0.38), t)
+			sun_energy = lerpf(1.02, 0.38, t)
+			amb_energy = lerpf(0.52, 0.35, t)
+			sun_rot = Vector3(lerpf(-46.0, -11.0, t), lerpf(32.0, 68.0, t), 0.0)
+			indoor_lamp_boost = lerpf(0.78, 1.22, t)
+		"Malam Hari":
+			sky_top = Color(0.03, 0.05, 0.10)
+			sky_hor = Color(0.08, 0.11, 0.18)
+			sun_col = Color(0.56, 0.68, 0.92)
+			amb_col = Color(0.20, 0.24, 0.32)
+			sun_energy = 0.20
+			amb_energy = 0.28
+			sun_rot = Vector3(-38.0, 42.0, 0.0)
+			indoor_lamp_boost = 1.42
+
+	var weather_multiplier := 1.0
+	var cloud_tint := Color(0.42, 0.46, 0.50)
+	var cloud_blend := 0.0
+	match _weather_state:
+		"Berawan":
+			weather_multiplier = 0.76
+			cloud_blend = 0.38
+		"Gerimis":
+			weather_multiplier = 0.62
+			cloud_blend = 0.52
+		"Hujan Deras":
+			weather_multiplier = 0.48
+			cloud_blend = 0.68
+			cloud_tint = Color(0.28, 0.32, 0.37)
+		"Hujan Badai":
+			weather_multiplier = 0.35
+			cloud_blend = 0.82
+			cloud_tint = Color(0.16, 0.19, 0.24)
+
+	_sky_material.sky_top_color = sky_top.lerp(cloud_tint.darkened(0.28), cloud_blend)
+	_sky_material.sky_horizon_color = sky_hor.lerp(cloud_tint, cloud_blend)
+	_sunlight.light_color = sun_col.lerp(Color(0.72, 0.78, 0.86), cloud_blend * 0.65)
+	_sunlight.rotation_degrees = sun_rot
+	_sunlight.light_energy = sun_energy * weather_multiplier
+	_world_environment.ambient_light_color = amb_col
+	_world_environment.ambient_light_energy = amb_energy * lerpf(1.0, 0.82, cloud_blend)
+
+	var cafe_interior := get_node_or_null("CafeInterior")
+	if is_instance_valid(cafe_interior):
+		for light_node in cafe_interior.find_children("*", "OmniLight3D", false, false):
+			var omni := light_node as OmniLight3D
+			if omni.name.begins_with("Warm pendant"):
+				omni.light_energy = 0.92 * indoor_lamp_boost
+			elif omni.name.begins_with("PatioPergola"):
+				omni.light_energy = 0.72 * indoor_lamp_boost
+
+	if is_instance_valid(_hud):
+		_hud.call("set_environment_status", _weather_state, _time_phase)

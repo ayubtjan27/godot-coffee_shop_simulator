@@ -42,7 +42,7 @@ signal stood_up(seat_index: int)
 
 var _virtual_move := Vector2.ZERO
 var _sprint_pressed := false
-var _camera_view_mode := "third_person_back"
+var _camera_view_mode := "first_person_hands"
 var _camera_yaw := 0.0
 var _movement_reference_yaw := 0.0
 var _movement_input_active := false
@@ -94,6 +94,29 @@ var _fpp_left_hand: Node3D
 var _fpp_right_hand: Node3D
 var _fpp_held_cup: Node3D
 var _fpp_sway_clock := 0.0
+var _held_cup_mesh: MeshInstance3D
+var _fpp_held_cup_mesh: MeshInstance3D
+var _held_cup_handle: MeshInstance3D
+var _fpp_cup_handle: MeshInstance3D
+var _held_cup_sleeve: MeshInstance3D
+var _fpp_cup_sleeve: MeshInstance3D
+var _held_cup_liquid: MeshInstance3D
+var _fpp_cup_liquid: MeshInstance3D
+var _held_cup_milk_layer: MeshInstance3D
+var _fpp_cup_milk_layer: MeshInstance3D
+var _held_cup_ice_root: Node3D
+var _fpp_cup_ice_root: Node3D
+var _fpp_prop_root: Node3D
+var _fpp_spoon: MeshInstance3D
+var _fpp_sugar_prop: MeshInstance3D
+var _fpp_ice_scoop: MeshInstance3D
+var _fpp_brown_bag: Node3D
+var _cup_appearance_key := ""
+var _action_anim_kind := ""
+var _action_anim_timer := 0.0
+var _action_anim_duration := 0.0
+var _door_gesture_timer := 0.0
+var _door_gesture_use_left := false
 
 
 func _build_held_cup() -> void:
@@ -102,6 +125,8 @@ func _build_held_cup() -> void:
 	_held_cup.position = Vector3(0.22, 0.96, 0.28)
 	_held_cup.visible = false
 	var cup := MeshInstance3D.new()
+	_held_cup_mesh = cup
+	cup.name = "CupBody"
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = 0.048
 	mesh.bottom_radius = 0.038
@@ -112,17 +137,37 @@ func _build_held_cup() -> void:
 	mat.roughness = 0.25
 	cup.material_override = mat
 	_held_cup.add_child(cup)
+	_held_cup_handle = _make_cup_handle(_held_cup)
+	_held_cup_sleeve = _make_cup_sleeve(_held_cup)
 	var liquid := MeshInstance3D.new()
+	_held_cup_liquid = liquid
 	var lmesh := CylinderMesh.new()
 	lmesh.top_radius = 0.042
 	lmesh.bottom_radius = 0.035
-	lmesh.height = 0.08
+	lmesh.height = 0.024
 	liquid.mesh = lmesh
 	var lmat := StandardMaterial3D.new()
-	lmat.albedo_color = Color(0.24, 0.13, 0.07)
+	lmat.albedo_color = Color(0.18, 0.08, 0.03)
 	liquid.material_override = lmat
-	liquid.position = Vector3(0, 0.015, 0)
+	liquid.position = Vector3(0, -0.043, 0)
 	_held_cup.add_child(liquid)
+
+	var milk_top := MeshInstance3D.new()
+	_held_cup_milk_layer = milk_top
+	milk_top.name = "MilkGradientLayer"
+	var mmesh := CylinderMesh.new()
+	mmesh.top_radius = 0.043
+	mmesh.bottom_radius = 0.039
+	mmesh.height = 0.042
+	milk_top.mesh = mmesh
+	var mmat := StandardMaterial3D.new()
+	mmat.albedo_color = Color(0.95, 0.93, 0.88)
+	milk_top.material_override = mmat
+	milk_top.position = Vector3(0, 0.015, 0)
+	milk_top.visible = false
+	_held_cup.add_child(milk_top)
+
+	_held_cup_ice_root = _make_cup_ice_cubes(_held_cup, 1.0)
 	_visual_root.add_child(_held_cup)
 
 
@@ -150,6 +195,8 @@ func _build_fpp_hands() -> void:
 	_fpp_held_cup.position = Vector3(-0.03, 0.05, -0.08)
 	_fpp_held_cup.visible = false
 	var cup_mesh := MeshInstance3D.new()
+	_fpp_held_cup_mesh = cup_mesh
+	cup_mesh.name = "CupBody"
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.044
 	cyl.bottom_radius = 0.034
@@ -159,19 +206,184 @@ func _build_fpp_hands() -> void:
 	cmat.albedo_color = Color(0.96, 0.94, 0.90)
 	cmat.roughness = 0.24
 	cup_mesh.material_override = cmat
+	_fpp_cup_handle = _make_cup_handle(_fpp_held_cup)
+	_fpp_cup_sleeve = _make_cup_sleeve(_fpp_held_cup)
 	_fpp_held_cup.add_child(cup_mesh)
 	var crema := MeshInstance3D.new()
+	_fpp_cup_liquid = crema
 	var cr_cyl := CylinderMesh.new()
 	cr_cyl.top_radius = 0.039
-	cr_cyl.bottom_radius = 0.038
-	cr_cyl.height = 0.015
+	cr_cyl.bottom_radius = 0.034
+	cr_cyl.height = 0.022
 	crema.mesh = cr_cyl
 	var cr_mat := StandardMaterial3D.new()
-	cr_mat.albedo_color = Color(0.38, 0.21, 0.10)
+	cr_mat.albedo_color = Color(0.18, 0.08, 0.03)
 	crema.material_override = cr_mat
-	crema.position = Vector3(0.0, 0.05, 0.0)
+	crema.position = Vector3(0.0, -0.043, 0.0)
 	_fpp_held_cup.add_child(crema)
+
+	var fpp_milk := MeshInstance3D.new()
+	_fpp_cup_milk_layer = fpp_milk
+	fpp_milk.name = "FPPMilkGradientLayer"
+	var fm_cyl := CylinderMesh.new()
+	fm_cyl.top_radius = 0.040
+	fm_cyl.bottom_radius = 0.037
+	fm_cyl.height = 0.038
+	fpp_milk.mesh = fm_cyl
+	var fm_mat := StandardMaterial3D.new()
+	fm_mat.albedo_color = Color(0.95, 0.93, 0.88)
+	fpp_milk.material_override = fm_mat
+	fpp_milk.position = Vector3(0.0, 0.012, 0.0)
+	fpp_milk.visible = false
+	_fpp_held_cup.add_child(fpp_milk)
+
+	_fpp_cup_ice_root = _make_cup_ice_cubes(_fpp_held_cup, 0.90)
 	_fpp_right_hand.add_child(_fpp_held_cup)
+	_build_fpp_barista_tools()
+
+
+func _make_cup_handle(parent: Node3D) -> MeshInstance3D:
+	var handle := MeshInstance3D.new()
+	handle.name = "CupHandle"
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.018
+	mesh.outer_radius = 0.036
+	handle.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.83, 0.88, 0.84, 0.7)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	handle.material_override = material
+	handle.position = Vector3(0.061, 0.0, 0.0)
+	parent.add_child(handle)
+	return handle
+
+
+func _make_cup_sleeve(parent: Node3D) -> MeshInstance3D:
+	var sleeve := MeshInstance3D.new()
+	sleeve.name = "CupSleeve"
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.050
+	mesh.bottom_radius = 0.039
+	mesh.height = 0.042
+	sleeve.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.42, 0.24, 0.12)
+	material.roughness = 0.85
+	sleeve.material_override = material
+	sleeve.position = Vector3(0.0, -0.012, 0.0)
+	parent.add_child(sleeve)
+	return sleeve
+
+
+func _make_cup_ice_cubes(parent: Node3D, scale_factor: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "CupIceCubes"
+	root.visible = false
+	var ice_mat := StandardMaterial3D.new()
+	ice_mat.albedo_color = Color(0.84, 0.94, 0.99, 0.72)
+	ice_mat.roughness = 0.10
+	ice_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for idx in range(3):
+		var cube := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3.ONE * (0.021 * scale_factor)
+		cube.mesh = bmesh
+		cube.material_override = ice_mat
+		var angle := float(idx) * TAU / 3.0
+		cube.position = Vector3(cos(angle) * 0.014, 0.034 - float(idx % 2) * 0.008, sin(angle) * 0.014) * scale_factor
+		cube.rotation_degrees = Vector3(18.0 * idx, 32.0 * idx, 14.0)
+		root.add_child(cube)
+	parent.add_child(root)
+	return root
+
+
+func _build_fpp_barista_tools() -> void:
+	_fpp_prop_root = Node3D.new()
+	_fpp_prop_root.name = "FPPLeftHandTools"
+	_fpp_left_hand.add_child(_fpp_prop_root)
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.76, 0.79, 0.81)
+	steel_mat.metallic = 0.88
+	steel_mat.roughness = 0.18
+
+	_fpp_spoon = MeshInstance3D.new()
+	_fpp_spoon.name = "BaristaLongSpoon"
+	var sp_mesh := CylinderMesh.new()
+	sp_mesh.top_radius = 0.0028
+	sp_mesh.bottom_radius = 0.0024
+	sp_mesh.height = 0.21
+	_fpp_spoon.mesh = sp_mesh
+	_fpp_spoon.material_override = steel_mat
+	_fpp_spoon.position = Vector3(0.05, 0.08, -0.08)
+	_fpp_spoon.visible = false
+	_fpp_prop_root.add_child(_fpp_spoon)
+
+	_fpp_sugar_prop = MeshInstance3D.new()
+	_fpp_sugar_prop.name = "SugarToolProp"
+	var sg_mesh := BoxMesh.new()
+	sg_mesh.size = Vector3(0.022, 0.022, 0.022)
+	_fpp_sugar_prop.mesh = sg_mesh
+	var sg_mat := StandardMaterial3D.new()
+	sg_mat.albedo_color = Color(0.95, 0.93, 0.88)
+	_fpp_sugar_prop.material_override = sg_mat
+	_fpp_sugar_prop.position = Vector3(0.03, 0.04, -0.07)
+	_fpp_sugar_prop.visible = false
+	_fpp_prop_root.add_child(_fpp_sugar_prop)
+
+	_fpp_ice_scoop = MeshInstance3D.new()
+	_fpp_ice_scoop.name = "IceScoopTool"
+	var sc_mesh := BoxMesh.new()
+	sc_mesh.size = Vector3(0.044, 0.028, 0.075)
+	_fpp_ice_scoop.mesh = sc_mesh
+	_fpp_ice_scoop.material_override = steel_mat
+	_fpp_ice_scoop.position = Vector3(0.03, 0.04, -0.08)
+	_fpp_ice_scoop.visible = false
+	_fpp_prop_root.add_child(_fpp_ice_scoop)
+
+	_fpp_brown_bag = Node3D.new()
+	_fpp_brown_bag.name = "TakeawayBrownBagProp"
+	_fpp_brown_bag.position = Vector3(0.06, -0.02, -0.10)
+	_fpp_brown_bag.visible = false
+	var bag_body := MeshInstance3D.new()
+	var bb_mesh := BoxMesh.new()
+	bb_mesh.size = Vector3(0.13, 0.18, 0.09)
+	bag_body.mesh = bb_mesh
+	var kraft_mat := StandardMaterial3D.new()
+	kraft_mat.albedo_color = Color(0.55, 0.37, 0.21)
+	kraft_mat.roughness = 0.82
+	bag_body.material_override = kraft_mat
+	_fpp_brown_bag.add_child(bag_body)
+	_fpp_prop_root.add_child(_fpp_brown_bag)
+
+
+func is_holding_cup() -> bool:
+	if is_instance_valid(_fpp_held_cup) and _fpp_held_cup.visible:
+		return true
+	if is_instance_valid(_held_cup) and _held_cup.visible:
+		return true
+	var manager := get_tree().root.get_node_or_null("GameManager") if is_inside_tree() else null
+	if manager != null:
+		var st := str(manager.get("stage"))
+		if st == "ready":
+			return true
+		if st == "brewing":
+			var ord: Dictionary = manager.get("current_order") if manager.get("current_order") is Dictionary else {}
+			return bool(ord.get("cup_collected", false))
+	return false
+
+
+func trigger_door_hand_gesture() -> void:
+	if _door_gesture_timer > 0.15:
+		return
+	_door_gesture_use_left = is_holding_cup()
+	_door_gesture_timer = 0.55
+
+
+func play_barista_station_gesture(action_kind: String, duration: float = 0.75) -> void:
+	_action_anim_kind = action_kind
+	_action_anim_duration = maxf(0.25, duration)
+	_action_anim_timer = _action_anim_duration
 
 
 func _create_single_fpp_arm(node_name: String, side_sign: float, skin_mat: StandardMaterial3D, cuff_mat: StandardMaterial3D) -> Node3D:
@@ -215,10 +427,20 @@ func _update_held_cup(delta: float) -> void:
 	var holding := false
 	var is_brewing := false
 	var manager := get_tree().root.get_node_or_null("GameManager") if is_inside_tree() else null
+	var order: Dictionary = {}
 	if manager != null:
 		var st := str(manager.get("stage"))
 		is_brewing = st == "brewing"
-		holding = is_brewing or st == "ready"
+		order = manager.get("current_order") if manager.get("current_order") is Dictionary else {}
+		holding = st == "ready"
+		if is_brewing and bool(order.get("cup_collected", false)):
+			var recipe_steps: Array = order.get("steps", [])
+			var current_step := int(manager.get("current_step"))
+			var current_kind := ""
+			if current_step < recipe_steps.size():
+				current_kind = str(recipe_steps[current_step].get("kind", ""))
+			holding = not ["espresso", "milk_type", "milk"].has(current_kind)
+	_update_cup_appearance(order, manager)
 
 	if is_instance_valid(_held_cup):
 		_held_cup.visible = holding and not is_fpp
@@ -232,26 +454,241 @@ func _update_held_cup(delta: float) -> void:
 		elif holding:
 			_held_cup.position = Vector3(0.22, 0.96, 0.28)
 
+	if _door_gesture_timer > 0.0:
+		_door_gesture_timer = maxf(0.0, _door_gesture_timer - delta)
+	if _action_anim_timer > 0.0:
+		_action_anim_timer = maxf(0.0, _action_anim_timer - delta)
+		if _action_anim_timer <= 0.0:
+			_action_anim_kind = ""
+
 	if is_instance_valid(_fpp_hands_root):
 		_fpp_hands_root.visible = is_fpp
 		if is_fpp:
 			var speed_ratio := clampf(Vector2(velocity.x, velocity.z).length() / maxf(0.1, walk_speed), 0.0, 1.2)
 			_fpp_sway_clock += delta * (7.5 if speed_ratio > 0.1 else 2.2)
-			var sway_amp := 0.014 * speed_ratio + (0.016 if is_brewing else 0.003)
+			var sway_amp := 0.014 * speed_ratio + (0.012 if is_brewing else 0.003)
+			var door_phase := sin((1.0 - _door_gesture_timer / 0.55) * PI) if _door_gesture_timer > 0.0 else 0.0
+			var act_phase := (1.0 - _action_anim_timer / maxf(0.01, _action_anim_duration)) if _action_anim_timer > 0.0 else 0.0
+			var act_arc := sin(act_phase * PI)
+
+			if is_instance_valid(_fpp_spoon):
+				_fpp_spoon.visible = _action_anim_kind == "mix"
+			if is_instance_valid(_fpp_sugar_prop):
+				_fpp_sugar_prop.visible = _action_anim_kind in ["sugar_liquid", "sugar_cube"]
+				if _fpp_sugar_prop.visible:
+					var sm := _fpp_sugar_prop.material_override as StandardMaterial3D
+					if _action_anim_kind == "sugar_liquid":
+						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.032, 0.075, 0.032)
+						sm.albedo_color = Color(0.52, 0.30, 0.12)
+					else:
+						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.022, 0.022, 0.022)
+						sm.albedo_color = Color(0.96, 0.94, 0.89)
+			if is_instance_valid(_fpp_ice_scoop):
+				_fpp_ice_scoop.visible = _action_anim_kind == "ice"
+			if is_instance_valid(_fpp_brown_bag):
+				_fpp_brown_bag.visible = _action_anim_kind == "pack_takeaway"
+
+			var left_offset := Vector3.ZERO
+			var right_offset := Vector3.ZERO
+			var left_rot := Vector3.ZERO
+			var right_rot := Vector3.ZERO
+
+			if door_phase > 0.0:
+				if _door_gesture_use_left:
+					left_offset = Vector3(0.06, 0.10, -0.18) * door_phase
+					left_rot = Vector3(-18.0, -12.0, 0.0) * door_phase
+				else:
+					right_offset = Vector3(-0.06, 0.10, -0.18) * door_phase
+					right_rot = Vector3(-18.0, 12.0, 0.0) * door_phase
+
+			match _action_anim_kind:
+				"espresso", "beans", "milk_type", "milk":
+					left_offset += Vector3(0.04, 0.06 * act_arc, -0.14 * act_arc)
+					right_offset += Vector3(-0.03, 0.05 * act_arc, -0.12 * act_arc)
+				"sugar_liquid", "sugar_cube":
+					left_offset += Vector3(0.18 * act_arc, 0.11 * act_arc, -0.07 * act_arc)
+					left_rot += Vector3(0.0, 0.0, -38.0 * act_arc)
+				"ice":
+					left_offset += Vector3(0.17 * act_arc, 0.10 * act_arc, -0.08 * act_arc)
+					left_rot += Vector3(-24.0 * act_arc, 0.0, -28.0 * act_arc)
+				"mix":
+					var stir_angle := act_phase * TAU * 2.5
+					left_offset += Vector3(0.18 + cos(stir_angle) * 0.018, 0.12, -0.05 + sin(stir_angle) * 0.018)
+				"pack_takeaway":
+					left_offset += Vector3(0.10 * act_arc, 0.03 * act_arc, -0.08 * act_arc)
+					right_offset += Vector3(-0.08 * act_arc, 0.08 * sin(act_phase * PI), -0.08 * act_arc)
+
 			if is_instance_valid(_fpp_left_hand):
+				var reach := sin(_fpp_sway_clock * 1.6) * (0.035 if is_brewing and _action_anim_kind.is_empty() else 0.0)
 				_fpp_left_hand.position = Vector3(
 					-0.21 + sin(_fpp_sway_clock) * sway_amp * 0.5,
 					-0.23 + absf(cos(_fpp_sway_clock)) * sway_amp,
-					-0.34 - (0.04 if is_brewing else 0.0)
-				)
+					-0.34 - (0.03 if is_brewing else 0.0) - reach
+				) + left_offset
+				_fpp_left_hand.rotation_degrees = left_rot
 			if is_instance_valid(_fpp_right_hand):
 				_fpp_right_hand.position = Vector3(
 					0.21 - sin(_fpp_sway_clock) * sway_amp * 0.5,
 					-0.23 + absf(sin(_fpp_sway_clock)) * sway_amp,
 					-0.34 - (0.05 if holding else 0.0)
-				)
+				) + right_offset
+				_fpp_right_hand.rotation_degrees = right_rot
 			if is_instance_valid(_fpp_held_cup):
 				_fpp_held_cup.visible = holding
+
+
+func _update_cup_appearance(order: Dictionary, manager: Node) -> void:
+	var dine_in := str(order.get("serving", "dine_in")) == "dine_in"
+	var hot_drink := int(order.get("ice_level", 0)) == 0
+	var espresso_added := false
+	var milk_added := false
+	var ice_added := false
+	var mixed_done := false
+	var shots_done := int(manager.get("current_espresso_shot")) if manager != null else 0
+	var steps: Array = order.get("steps", [])
+	if manager != null:
+		var st := str(manager.get("stage"))
+		var current_step := int(manager.get("current_step"))
+		if st == "ready":
+			espresso_added = true
+			milk_added = not str(order.get("milk_type", "")).is_empty()
+			ice_added = int(order.get("ice_level", 0)) > 0
+			mixed_done = true
+		else:
+			for index in range(steps.size()):
+				var step_kind := str(steps[index].get("kind", ""))
+				if step_kind == "espresso" and (current_step > index or shots_done > 0):
+					espresso_added = true
+				elif step_kind == "milk" and current_step > index:
+					milk_added = true
+				elif step_kind == "ice" and (current_step > index or (current_step == index and int(manager.get("current_recipe_action_progress")) > 0)):
+					ice_added = true
+				elif step_kind == "mix" and current_step > index:
+					mixed_done = true
+	var appearance_key := "%s_%s_%s_%s_%s_%s_%s_%d" % [
+		str(dine_in),
+		str(hot_drink),
+		str(order.get("milk_type", "")),
+		str(espresso_added),
+		str(milk_added),
+		str(ice_added),
+		str(mixed_done),
+		shots_done,
+	]
+	if appearance_key == _cup_appearance_key:
+		return
+	_cup_appearance_key = appearance_key
+
+	for handle in [_held_cup_handle, _fpp_cup_handle]:
+		if is_instance_valid(handle):
+			handle.visible = hot_drink
+			var hmat := handle.material_override as StandardMaterial3D
+			if dine_in:
+				hmat.albedo_color = Color(0.95, 0.94, 0.90, 0.92)
+				hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			else:
+				hmat.albedo_color = Color(0.32, 0.22, 0.14, 1.0)
+				hmat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+
+	for sleeve in [_held_cup_sleeve, _fpp_cup_sleeve]:
+		if is_instance_valid(sleeve):
+			sleeve.visible = not dine_in and hot_drink
+
+	var cup_color := Color(0.95, 0.94, 0.90, 1.0)
+	var cup_rough := 0.22
+	var use_alpha := false
+	if dine_in and hot_drink:
+		cup_color = Color(0.96, 0.95, 0.91, 0.94)
+		cup_rough = 0.18
+		use_alpha = true
+	elif dine_in and not hot_drink:
+		cup_color = Color(0.84, 0.93, 0.97, 0.38)
+		cup_rough = 0.08
+		use_alpha = true
+	elif not dine_in and not hot_drink:
+		cup_color = Color(0.90, 0.95, 0.98, 0.44)
+		cup_rough = 0.16
+		use_alpha = true
+	else:
+		cup_color = Color(0.89, 0.85, 0.78, 1.0)
+		cup_rough = 0.68
+		use_alpha = false
+
+	for idx in range(2):
+		var cup_mesh: MeshInstance3D = [_held_cup_mesh, _fpp_held_cup_mesh][idx]
+		if not is_instance_valid(cup_mesh):
+			continue
+		var cyl := cup_mesh.mesh as CylinderMesh
+		var s := 1.0 if idx == 0 else 0.92
+		if dine_in and hot_drink:
+			cyl.top_radius = 0.048 * s
+			cyl.bottom_radius = 0.039 * s
+			cyl.height = 0.105 * s
+		elif dine_in and not hot_drink:
+			cyl.top_radius = 0.045 * s
+			cyl.bottom_radius = 0.041 * s
+			cyl.height = 0.130 * s
+		elif not dine_in and not hot_drink:
+			cyl.top_radius = 0.049 * s
+			cyl.bottom_radius = 0.036 * s
+			cyl.height = 0.135 * s
+		else:
+			cyl.top_radius = 0.048 * s
+			cyl.bottom_radius = 0.037 * s
+			cyl.height = 0.122 * s
+		var material := StandardMaterial3D.new()
+		material.albedo_color = cup_color
+		material.roughness = cup_rough
+		if use_alpha:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		cup_mesh.material_override = material
+
+	var dark_espresso := Color(0.15, 0.07, 0.025)
+	var milk_tone := Color(0.95, 0.93, 0.88)
+	match str(order.get("milk_type", "Full cream")):
+		"Oat":
+			milk_tone = Color(0.84, 0.75, 0.59)
+		"Soy":
+			milk_tone = Color(0.92, 0.88, 0.74)
+
+	var base_color := dark_espresso
+	if milk_added and mixed_done:
+		base_color = dark_espresso.lerp(milk_tone, 0.62)
+	elif milk_added:
+		base_color = dark_espresso.lerp(milk_tone, 0.18)
+
+	var shot_ratio := 0.20 if int(order.get("shots", 1)) <= 1 or shots_done == 1 else 0.34
+	for idx in range(2):
+		var liquid: MeshInstance3D = [_held_cup_liquid, _fpp_cup_liquid][idx]
+		var milk_layer: MeshInstance3D = [_held_cup_milk_layer, _fpp_cup_milk_layer][idx]
+		var ice_node: Node3D = [_held_cup_ice_root, _fpp_cup_ice_root][idx]
+		var cup_h := 0.12 if idx == 0 else 0.11
+		if is_instance_valid(liquid):
+			liquid.visible = espresso_added
+			var liquid_material := StandardMaterial3D.new()
+			liquid_material.albedo_color = base_color
+			liquid_material.roughness = 0.24
+			liquid.material_override = liquid_material
+			var base_fill := shot_ratio
+			if milk_added and mixed_done:
+				base_fill = 0.76 if not ice_added else 0.84
+			elif milk_added:
+				base_fill = 0.34
+			var lmesh := liquid.mesh as CylinderMesh
+			lmesh.height = cup_h * base_fill
+			liquid.position.y = -cup_h * 0.48 + lmesh.height * 0.5
+		if is_instance_valid(milk_layer):
+			milk_layer.visible = milk_added and not mixed_done
+			if milk_layer.visible:
+				var mmat := StandardMaterial3D.new()
+				mmat.albedo_color = milk_tone
+				mmat.roughness = 0.28
+				milk_layer.material_override = mmat
+				var mmesh := milk_layer.mesh as CylinderMesh
+				mmesh.height = cup_h * 0.42
+				milk_layer.position.y = -cup_h * 0.48 + cup_h * 0.34 + mmesh.height * 0.5
+		if is_instance_valid(ice_node):
+			ice_node.visible = ice_added
 
 
 func _sync_avatar_visibility_for_camera() -> void:
@@ -269,7 +706,6 @@ func _sync_avatar_visibility_for_camera() -> void:
 
 func _ready() -> void:
 	floor_snap_length = 0.22
-	collision_mask = collision_mask | CUSTOMER_ONLY_GATE_BIT
 	_standing_collision_mask = collision_mask
 	navigation_agent.path_desired_distance = 0.24
 	navigation_agent.target_desired_distance = 0.3
@@ -340,27 +776,32 @@ func apply_camera_settings(settings: Dictionary) -> void:
 	_max_zoom = clampf(float(settings.get("max_zoom", DEFAULT_MAX_ZOOM)), 2.4, 12.0)
 	_pinch_sensitivity = clampf(float(settings.get("pinch_sensitivity", 1.0)), 0.25, 3.0)
 	_wheel_sensitivity = clampf(float(settings.get("wheel_sensitivity", 1.0)), 0.25, 3.0)
-	var next_mode := str(settings.get("view_mode", _camera_view_mode))
-	if ["first_person_hands", "third_person_back", "five_person_wide"].has(next_mode):
+	look_sensitivity = clampf(float(settings.get("look_sensitivity", look_sensitivity)), 0.003, 0.02)
+	var next_mode := _normalize_camera_view_mode(str(settings.get("view_mode", _camera_view_mode)))
+	if not next_mode.is_empty():
 		_camera_view_mode = next_mode
 	var target_zoom := float(settings.get("zoom_distance", _camera_distance))
-	if _camera_view_mode == "five_person_wide" and target_zoom < 3.6:
-		target_zoom = 5.4
+	if _camera_view_mode == "third_person_follow" and target_zoom < 2.4:
+		target_zoom = 3.0
 	_camera_distance = clampf(target_zoom, _min_zoom, _max_zoom)
 	_sync_avatar_visibility_for_camera()
 	_update_camera()
 
 
 func set_camera_view_mode(view_mode: String) -> void:
-	if not ["first_person_hands", "third_person_back", "five_person_wide"].has(view_mode):
+	var normalized_mode := _normalize_camera_view_mode(view_mode)
+	if normalized_mode.is_empty():
 		return
-	_camera_view_mode = view_mode
-	if view_mode == "third_person_back":
-		_camera_distance = clampf(_camera_distance if _camera_distance <= 3.5 else DEFAULT_CAMERA_DISTANCE, 1.1, _max_zoom)
-	elif view_mode == "five_person_wide":
-		_camera_distance = clampf(maxf(4.8, _camera_distance), 3.4, _max_zoom)
-	elif view_mode == "first_person_hands":
+	_camera_view_mode = normalized_mode
+	if normalized_mode == "second_person_back":
+		_camera_distance = clampf(1.75, _min_zoom, _max_zoom)
+		_camera_pitch = deg_to_rad(0.0)
+	elif normalized_mode == "third_person_follow":
+		_camera_distance = clampf(2.45, _min_zoom, _max_zoom)
+		_camera_pitch = deg_to_rad(0.0)
+	else:
 		_camera_distance = clampf(1.20, _min_zoom, _max_zoom)
+		_camera_pitch = deg_to_rad(0.0)
 	_sync_avatar_visibility_for_camera()
 	_persist_zoom_to_manager()
 	_update_camera()
@@ -370,9 +811,19 @@ func get_camera_view_mode() -> String:
 	return _camera_view_mode
 
 
+func _normalize_camera_view_mode(view_mode: String) -> String:
+	match view_mode:
+		"first_person_hands":
+			return "first_person_hands"
+		"second_person_back", "third_person_back":
+			return "second_person_back"
+		"third_person_follow", "five_person_wide":
+			return "third_person_follow"
+	return ""
+
+
 func zoom_camera(distance_delta: float) -> void:
-	var low_bound := 3.2 if _camera_view_mode == "five_person_wide" else _min_zoom
-	_camera_distance = clampf(_camera_distance + distance_delta, low_bound, _max_zoom)
+	_camera_distance = clampf(_camera_distance + distance_delta, _min_zoom, _max_zoom)
 	_persist_zoom_to_manager()
 	_update_camera()
 
@@ -498,9 +949,14 @@ func _route_to_target(target: Vector3) -> Array[Vector3]:
 		waypoints.append(target)
 		return waypoints
 
-	# 6. Routing toward West Portal if requested
+	# 6. Routing into West Coffee Academy Wing (freely walkable for player exploration)
 	if target.x < -7.0 and target.z < 5.0 and route_origin.x >= -7.0:
-		waypoints.append(Vector3(-6.15, 0.02, 2.0))
+		if route_origin.z < 1.05:
+			waypoints.append(Vector3(1.45, 0.02, clampf(route_origin.z, -0.75, 0.45)))
+			waypoints.append(Vector3(1.45, 0.02, 3.95))
+		waypoints.append(ACADEMY_DOOR_EAST)
+		waypoints.append(ACADEMY_DOOR_WEST)
+		waypoints.append(target)
 		return waypoints
 
 	# 7. Routing behind Main Hall Service Counter (safe aisle routing, avoiding all lounge chairs & tables)
@@ -814,8 +1270,11 @@ func _is_camera_drag_position(position: Vector2) -> bool:
 func _orbit_camera(delta: Vector2) -> void:
 	_camera_yaw -= delta.x * look_sensitivity
 	var pitch_low := deg_to_rad(-48.0) if _camera_view_mode == "first_person_hands" else min_camera_pitch
-	var pitch_high := deg_to_rad(52.0) if _camera_view_mode != "third_person_back" else max_camera_pitch
-	_camera_pitch = clampf(_camera_pitch - delta.y * look_sensitivity, pitch_low, pitch_high)
+	var pitch_high := deg_to_rad(52.0) if _camera_view_mode != "second_person_back" else max_camera_pitch
+	if _camera_view_mode == "third_person_follow":
+		pitch_low = deg_to_rad(-36.0)
+		pitch_high = deg_to_rad(36.0)
+	_camera_pitch = clampf(_camera_pitch + delta.y * look_sensitivity, pitch_low, pitch_high)
 	_update_camera()
 
 
@@ -844,33 +1303,52 @@ func _update_camera() -> void:
 			_camera.look_at(_camera_pivot.global_position + look_dir * 2.5, Vector3.UP)
 		return
 
-	# Mode 3: Five Person / Wide Overview
-	if _camera_view_mode == "five_person_wide":
-		_camera.fov = 72.0
-		var wide_pivot_h := 1.85 if not _is_sitting else 1.45
-		var pivot_world := global_position + Vector3(0.0, wide_pivot_h, 0.0)
-		var wide_pitch := clampf(maxf(_camera_pitch, deg_to_rad(26.0)), deg_to_rad(20.0), deg_to_rad(56.0))
+	# SPP frames waist-up (legs hidden below frame); TPP stays at a fixed rear tripod point behind the back with vertical tripod/head-level elevation & parallel horizontal gaze.
+	var is_tpp := _camera_view_mode == "third_person_follow"
+	if is_tpp:
+		_camera.fov = 62.0
+		var base_tripod_h := SITTING_PIVOT_HEIGHT if _is_sitting else 1.18
+		var tripod_vertical_slide := clampf(-_camera_pitch * 1.15, -0.58, 0.62)
+		var tripod_h := clampf(base_tripod_h + tripod_vertical_slide, 0.52, 1.85)
+		var tripod_origin := global_position + Vector3(0.0, tripod_h, 0.0)
 		if is_inside_tree():
-			_camera_pivot.global_position = pivot_world
-			_camera_pivot.global_rotation = Vector3(wide_pitch, _camera_yaw, 0.0)
+			_camera_pivot.global_position = tripod_origin
+			_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 		else:
-			_camera_pivot.position = Vector3(0.0, wide_pivot_h, 0.0)
-		var wide_desired := maxf(3.6, _camera_distance)
-		var wide_safe := wide_desired
+			_camera_pivot.position = Vector3(0.0, tripod_h, 0.0)
+			_camera_pivot.rotation = Vector3(0.0, _camera_yaw, 0.0)
+
+		var tpp_desired := _camera_distance
+		if is_instance_valid(_spring_arm):
+			_spring_arm.spring_length = tpp_desired
+		var tpp_safe := tpp_desired
 		if is_inside_tree() and is_instance_valid(_camera_shapecast) and get_world_3d() != null:
-			_camera_shapecast.target_position = Vector3(0.0, 0.0, -wide_desired)
+			_camera_shapecast.target_position = Vector3(0.0, 0.0, -tpp_desired)
 			_camera_shapecast.force_shapecast_update()
 			if _camera_shapecast.is_colliding():
-				var frac := _camera_shapecast.get_closest_collision_safe_fraction()
-				wide_safe = maxf(1.2, wide_desired * frac - 0.12)
-		_effective_camera_distance = wide_safe
-		_camera.position = Vector3(0.0, 0.0, -wide_safe)
+				var sf := _camera_shapecast.get_closest_collision_safe_fraction()
+				tpp_safe = maxf(0.42, tpp_desired * sf - 0.05)
+		_effective_camera_distance = tpp_safe
+		_camera.position = Vector3(0.0, 0.0, -tpp_safe)
+
+		if is_inside_tree() and is_instance_valid(_ceiling_raycast) and get_world_3d() != null:
+			_ceiling_raycast.global_position = _camera.global_position
+			_ceiling_raycast.global_rotation = Vector3.ZERO
+			_ceiling_raycast.target_position = Vector3(0.0, CEILING_CHECK_HEIGHT, 0.0)
+			_ceiling_raycast.force_raycast_update()
+			if _ceiling_raycast.is_colliding():
+				var hp := _ceiling_raycast.get_collision_point()
+				if hp.y - _camera.global_position.y < 0.30:
+					_camera.global_position.y = hp.y - 0.30
+
+		var tpp_fwd := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
+		var head_nod := -sin(_camera_pitch) * 0.14
+		var tpp_look := _camera.global_position + tpp_fwd * (tpp_safe + 2.4) + Vector3(0.0, head_nod, 0.0)
 		if is_inside_tree():
-			_camera.look_at(global_position + Vector3(0.0, 1.05, 0.0), Vector3.UP)
+			_camera.look_at(tpp_look, Vector3.UP)
 		return
 
-	# Mode 2: Third Person (Back / Over-the-Shoulder)
-	_camera.fov = 66.0
+	_camera.fov = 34.0
 	var pivot_height := SITTING_PIVOT_HEIGHT if _is_sitting else STANDING_PIVOT_HEIGHT
 	var shoulder_scale := clampf(1.0 - maxf(0.0, _camera_distance - 2.4) / 3.0, 0.0, 1.0)
 	var eff_shoulder := SHOULDER_RIGHT_OFFSET * shoulder_scale
@@ -892,7 +1370,7 @@ func _update_camera() -> void:
 	else:
 		_camera_pivot.position = Vector3(shoulder_world.x, pivot_height, shoulder_world.z)
 
-	_camera_pivot.global_rotation = Vector3(_camera_pitch, _camera_yaw, 0.0)
+	_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 
 	var desired_distance := _camera_distance
 	if is_instance_valid(_spring_arm):
@@ -918,13 +1396,15 @@ func _update_camera() -> void:
 			var clearance := hit_point.y - _camera.global_position.y
 			if clearance < CEILING_CHECK_HEIGHT:
 				var proximity_ratio := clampf((CEILING_CHECK_HEIGHT - clearance) / CEILING_CHECK_HEIGHT, 0.0, 1.0)
-				_auto_tilt_down = proximity_ratio * deg_to_rad(26.0)
+				_auto_tilt_down = proximity_ratio * deg_to_rad(18.0)
 				if clearance < 0.30:
 					_camera.global_position.y = hit_point.y - 0.30
 
 	_effective_camera_pitch = clampf(_camera_pitch + _auto_tilt_down, min_camera_pitch, deg_to_rad(44.0))
 	var forward_dir := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
-	var look_drop := -0.32 - tan(_auto_tilt_down) * 1.45
-	var look_target := _camera_pivot.global_position + Vector3(0.0, look_drop, 0.0) + forward_dir * 2.2
+	var look_ahead := 2.2
+	var base_drop := 0.02
+	var pitch_vertical := -tan(_effective_camera_pitch) * (safe_distance + look_ahead)
+	var look_target := _camera_pivot.global_position + Vector3(0.0, base_drop + pitch_vertical, 0.0) + forward_dir * look_ahead
 	if is_inside_tree():
 		_camera.look_at(look_target, Vector3.UP)

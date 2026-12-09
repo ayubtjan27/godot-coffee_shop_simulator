@@ -49,6 +49,7 @@ func _run_verification() -> void:
 		"res://assets/models/milk_steamer.glb",
 		"res://assets/models/syrup_station.glb",
 		"res://assets/models/sugar_station.glb",
+		"res://assets/models/ice_station.glb",
 		"res://assets/models/mixer_finishing.glb",
 		"res://assets/models/dinein_cups.glb",
 		"res://assets/models/pickup_table.glb",
@@ -56,6 +57,7 @@ func _run_verification() -> void:
 		"res://assets/models/chair_stool.glb",
 		"res://assets/models/pickup_cup_dinein.glb",
 		"res://assets/models/pickup_cup_takeaway.glb",
+		"res://assets/models/pickup_bag_takeaway.glb",
 	]:
 		if not ResourceLoader.exists(glb_path):
 			_fail("Blender 5.3 GLB asset missing or unimported: %s" % glb_path)
@@ -114,8 +116,13 @@ func _run_verification() -> void:
 
 	# Force c1 and c2 to order the same drink ("Cafe Latte") for deterministic Batch Brewing test
 	var shared_order_a: Dictionary = manager.call("_create_order", "Alya")
+	var generated_steps: Array = shared_order_a.get("steps", [])
+	if generated_steps.is_empty() or str(generated_steps[0].get("kind", "")) != "cup_pickup":
+		_fail("Brewing should begin by collecting the correct cup from the cup rack.")
+		return
 	shared_order_a["drink"] = "Cafe Latte"
 	shared_order_a["recipe_code"] = "LATTE_ART"
+	shared_order_a["shots"] = 2
 	shared_order_a["serving"] = "dine_in"
 	c1.set_meta("preview_order", shared_order_a)
 
@@ -145,16 +152,37 @@ func _run_verification() -> void:
 		_fail("New arriving customer during brewing must wait in queue without interrupting active brew.")
 		return
 
-	# Complete brewing steps and serve batch to Pick-Up
+	# Complete brewing steps and repeat espresso extraction for double shots.
 	var steps: Array = manager.get("current_order").get("steps", [])
-	for step in steps:
+	var step_attempts := 0
+	var espresso_attempts := 0
+	var espresso_stock_before := -1
+	while int(manager.get("current_step")) < steps.size() and step_attempts < steps.size() + 2:
+		var current_step_index := int(manager.get("current_step"))
+		var step: Dictionary = steps[current_step_index]
 		var ch: Dictionary = {}
 		var ck := str(step.get("choice", ""))
 		if not ck.is_empty():
 			ch[ck] = manager.get("current_order").get(ck)
+		if str(step.get("kind", "")) == "espresso":
+			if espresso_stock_before < 0:
+				espresso_stock_before = int(manager.get("coffee_stock"))
+			espresso_attempts += 1
 		manager.call("perform_next_step", ch)
+		if str(step.get("kind", "")) == "espresso" and int(manager.get("current_espresso_shot")) > 0:
+			if int(manager.get("current_step")) != current_step_index:
+				_fail("A double espresso should keep the espresso step active for its second extraction.")
+				return
+		step_attempts += 1
 	if manager.get("stage") != "ready":
 		_fail("Completing all recipe steps should reach stage 'ready'.")
+		return
+	var expected_shots := int(manager.get("current_order").get("shots", 1))
+	if espresso_attempts != expected_shots:
+		_fail("Each espresso shot should require its own extraction action.")
+		return
+	if espresso_stock_before - int(manager.get("coffee_stock")) < expected_shots * 2:
+		_fail("Each extracted espresso shot should consume coffee for every matching batch order.")
 		return
 
 	var signal_box := {"names": PackedStringArray(), "drink": ""}
@@ -181,6 +209,48 @@ func _run_verification() -> void:
 	var claim_res: Dictionary = manager.call("claim_daily_mission", "MSN_STORE_002")
 	if not bool(claim_res.get("ok", false)) or int(manager.get("cash")) <= cash_before_claim:
 		_fail("Batch brewing mission MSN_STORE_002 should complete and grant rewards when claimed.")
+		return
+
+	manager.get("active_batch_indices").append(0)
+	manager.set("stage", "brewing")
+	manager.set("current_step", 0)
+	manager.set("current_order", {
+		"steps": [
+			{"kind": "sugar", "choice": "sugar_level", "stock": "sugar", "label": "Tambah es."},
+			{"kind": "ice", "choice": "ice_level", "stock": "ice", "label": "Aduk kopi."},
+		],
+		"sugar_level": 2,
+		"ice_level": 2,
+	})
+	var sugar_before := int(manager.get("sugar_stock"))
+	manager.call("perform_next_step", {"sugar_level": 2})
+	if int(manager.get("current_step")) != 0 or int(manager.get("sugar_stock")) != sugar_before - 1:
+		_fail("A two-dose sugar choice should perform one pour per action.")
+		return
+	manager.call("perform_next_step", {"sugar_level": 2})
+	if int(manager.get("current_step")) != 1 or int(manager.get("sugar_stock")) != sugar_before - 2:
+		_fail("A two-dose sugar choice should finish only after the second pour.")
+		return
+	var ice_before := int(manager.get("ice_stock"))
+	manager.call("perform_next_step", {"ice_level": 2})
+	if int(manager.get("current_step")) != 1 or int(manager.get("ice_stock")) != ice_before - 1:
+		_fail("A two-dose ice choice should perform one scoop per action.")
+		return
+	manager.call("perform_next_step", {"ice_level": 2})
+	if int(manager.get("current_step")) != 2 or int(manager.get("ice_stock")) != ice_before - 2:
+		_fail("A two-dose ice choice should finish only after the second scoop.")
+		return
+	manager.get("active_batch_indices").clear()
+	manager.set("stage", "brewing")
+	manager.set("current_step", 0)
+	manager.set("current_order", {
+		"steps": [{"kind": "sugar", "choice": "sugar_level", "stock": "sugar", "label": "Selesaikan racikan."}],
+		"sugar_level": 0,
+	})
+	sugar_before = int(manager.get("sugar_stock"))
+	manager.call("perform_next_step", {"sugar_level": 0})
+	if int(manager.get("current_step")) != 1 or int(manager.get("sugar_stock")) != sugar_before:
+		_fail("A zero-sugar choice should skip pouring and consume no stock.")
 		return
 
 	c1.free()
@@ -212,6 +282,7 @@ func _run_verification() -> void:
 		"MilkSteamerModel",
 		"SyrupStationModel",
 		"SugarStationModel",
+		"IceStationModel",
 		"MixerFinishingModel",
 		"DineInCupsRackModel",
 		"PickupTableModel",
@@ -220,7 +291,13 @@ func _run_verification() -> void:
 			_fail("3D bar station model missing from CafeInterior: %s" % model_node)
 			return
 
-	# Verify Meja Pick-Up 3D Cups display (#5)
+	# Verify Front Barista Apron (no box stuck on player's back)
+	var player_apron := barista.get_node_or_null("CharacterVisual/GreenApron") as Node3D
+	if player_apron == null or player_apron.position.z <= 0.0:
+		_fail("Barista GreenApron must be mounted cleanly on the front (+Z) of the torso, never on the back.")
+		return
+
+	# Verify Meja Pick-Up 3D Dine-In Cup and Takeaway Brown Carrier Bag
 	manager.get("pickup_orders").append({
 		"customer": null,
 		"order": {"customer_name": "Citra", "drink": "Cafe Latte", "serving": "dine_in"},
@@ -228,10 +305,17 @@ func _run_verification() -> void:
 		"remaining": 5.0,
 		"elapsed": 0.0,
 	})
+	manager.get("pickup_orders").append({
+		"customer": null,
+		"order": {"customer_name": "Dimas", "drink": "Americano", "serving": "takeaway"},
+		"started": false,
+		"remaining": 5.0,
+		"elapsed": 0.0,
+	})
 	env.call("_refresh_pickup_cups")
 	var pickup_cups_root := env.get_node("PickupCupsRoot") as Node3D
-	if pickup_cups_root.get_child_count() < 2:
-		_fail("Meja Pick-Up must render 3D cup visuals and customer name labels when pickup_orders is non-empty.")
+	if pickup_cups_root.get_node_or_null("ServedDineInCup_0") == null or pickup_cups_root.get_node_or_null("ServedTakeawayBrownBag_1") == null:
+		_fail("Meja Pick-Up must render 3D cup for Dine-in and proper brown coffee carrier bag for Takeaway.")
 		return
 	manager.get("pickup_orders").clear()
 	env.call("_refresh_pickup_cups")
@@ -251,17 +335,20 @@ func _run_verification() -> void:
 		_fail("CafeInterior must register calibrated SeatAnchors for both lounge_chair and bar_stool.")
 		return
 
-	# Verify Multiple Camera Views (FPP Hands, TPP Back, Five Person Wide) & Pinch-to-Zoom + Wheel Zoom
+	# Verify FPP hands, legacy SPP migration, TPP follow framing, and zoom controls.
 	hud.call("_select_camera_view_mode", "first_person_hands")
 	var human_mesh := barista.get_node("CharacterVisual/HumanModel") as Node3D
 	var fpp_hands := barista.get_node("CameraPivot/ThirdPersonCamera/FirstPersonHands") as Node3D
+	if fpp_hands.get_node_or_null("RightBaristaHand/FPPHeldCup") == null:
+		_fail("The FPP coffee cup should be held by the right hand.")
+		return
 	if human_mesh.visible or not fpp_hands.visible:
 		_fail("First Person (Hands / Eyes) mode must hide full avatar body and show FirstPersonHands.")
 		return
 
 	hud.call("_select_camera_view_mode", "third_person_back")
 	if not human_mesh.visible or fpp_hands.visible:
-		_fail("Third Person (Back) mode must restore full avatar body and hide FirstPersonHands.")
+		_fail("Second Person Perspective mode must restore the avatar body and hide FPP hands.")
 		return
 
 	var dist_before_pinch := float(barista.get("_camera_distance"))
@@ -288,20 +375,216 @@ func _run_verification() -> void:
 		_fail("2-finger pinch-out on CameraTouchArea must zoom in (reduce camera distance).")
 		return
 
-	hud.call("_select_camera_view_mode", "five_person_wide")
-	if float(barista.get("_camera_distance")) < 3.4:
-		_fail("Five Person / Wide Overview mode must expand camera overview distance.")
+	hud.call("_select_camera_view_mode", "third_person_follow")
+	if float(barista.get("_camera_distance")) < 2.2 or float(barista.get("_camera_distance")) > 2.9:
+		_fail("Third Person Perspective should use a close full-body rear-follow distance.")
 		return
 
-	# Verify Customer-Only Academy/Self-Service access enforcement (#10)
+	# Verify non-inverted vertical camera look direction across FPP & SPP, and Tripod Vertical Slide in TPP
+	for cam_mode in ["first_person_hands", "second_person_back"]:
+		barista.call("set_camera_view_mode", cam_mode)
+		var cam3d := barista.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
+		var forward_y_before := (-cam3d.global_transform.basis.z).y
+		barista.call("_orbit_camera", Vector2(0.0, -45.0))
+		var forward_y_up := (-cam3d.global_transform.basis.z).y
+		barista.call("_orbit_camera", Vector2(0.0, 90.0))
+		var forward_y_down := (-cam3d.global_transform.basis.z).y
+		if forward_y_up <= forward_y_before or forward_y_down >= forward_y_up:
+			_fail("Vertical camera axis must tilt view UP on negative delta.y and DOWN on positive delta.y in mode %s." % cam_mode)
+			return
+
+	barista.call("set_camera_view_mode", "third_person_follow")
+	var tpp_cam := barista.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
+	var tpp_y_neutral := tpp_cam.global_position.y
+	barista.call("_orbit_camera", Vector2(0.0, 45.0))
+	var tpp_y_lowered := tpp_cam.global_position.y
+	barista.call("_orbit_camera", Vector2(0.0, -90.0))
+	var tpp_y_raised := tpp_cam.global_position.y
+	if tpp_y_lowered >= tpp_y_neutral or tpp_y_raised <= tpp_y_neutral or absf((-tpp_cam.global_transform.basis.z).y) > 0.12:
+		_fail("TPP camera must stay level behind the back like a tripod, sliding vertically down/up without steep tilt.")
+		return
+
+	# Verify Exclusive Settings Subpages (no leaked sibling options, no duplicate pickers, scrollable, Close button, Save returns to main settings)
+	hud.call("_toggle_settings")
+	if hud.get("_settings_overlay").find_child("SettingsCloseButton", true, false) == null:
+		_fail("Main settings popup must provide a top-right Close button.")
+		return
+	hud.call("_show_camera_settings")
+	hud.call("_show_camera_settings")
+	var settings_root: VBoxContainer = hud.get("_settings_content")
+	var picker_matches := settings_root.find_children("CameraModePicker", "OptionButton", true, false)
+	if picker_matches.size() != 1:
+		_fail("Opening Camera & Viewpoint repeatedly must render exactly 1 CameraModePicker (got %d)." % picker_matches.size())
+		return
+	if settings_root.find_child("SettingsSubpageScroll", true, false) == null:
+		_fail("Settings subpage must wrap its content inside a vertical ScrollContainer.")
+		return
+	for btn_node in settings_root.find_children("*", "Button", true, false):
+		var btxt := (btn_node as Button).text
+		if btxt in ["Pengaturan kontrol", "Bantuan", "Dukung pengembangan", "Simpan & Keluar"]:
+			_fail("Active Camera & Viewpoint subpage must not leak main settings menu button: %s" % btxt)
+			return
+	hud.call("_save_camera_settings")
+	await process_frame
+	if str(hud.get("_settings_active_page")) != "menu":
+		_fail("Pressing Simpan Perubahan in Camera settings should save and return to the main Settings menu.")
+		return
+	var close_btn := settings_root.find_child("SettingsCloseButton", true, false) as Button
+	close_btn.emit_signal("pressed")
+	if (hud.get("_settings_overlay") as Control).visible:
+		_fail("Top-right Settings Close button must dismiss the settings popup.")
+		return
+
+	# Verify Reordered Bar Layout & Brewing Step Sequence:
+	# Cashier -> Cup Rack -> Espresso -> Syrup/Sugar -> Milk -> Ice -> Mixing -> Pickup (Choose Serving -> Place Cup -> Call Name & Drink)
+	var st_pos_map: Dictionary = manager.get_script().get_script_constant_map()["STATION_POSITIONS"]
+	if not (
+		st_pos_map["cashier"].x < st_pos_map["cup_rack"].x
+		and st_pos_map["cup_rack"].x < st_pos_map["espresso"].x
+		and st_pos_map["espresso"].x < st_pos_map["sugar"].x
+		and st_pos_map["sugar"].x < st_pos_map["milk"].x
+		and st_pos_map["milk"].x < st_pos_map["ice"].x
+		and st_pos_map["ice"].x < st_pos_map["mixing"].x
+		and st_pos_map["mixing"].x < st_pos_map["pickup"].x
+	):
+		_fail("Physical bar station X coordinates must follow: Cashier -> Cup Rack -> Coffee Maker -> Sugar -> Milk -> Ice -> Finishing -> Pickup.")
+		return
+	var sample_latte: Dictionary = manager.call("_create_order", "Rina")
+	var sample_kinds: Array[String] = []
+	for st_item in sample_latte.get("steps", []):
+		sample_kinds.append(str(st_item.get("kind", "")))
+	var sugar_idx := sample_kinds.find("sugar")
+	var milk_idx := sample_kinds.find("milk")
+	var ice_idx := sample_kinds.find("ice")
+	var mix_idx := sample_kinds.find("mix")
+	if sample_kinds[0] != "cup_pickup" or sample_kinds[1] != "beans" or sample_kinds[2] != "espresso":
+		_fail("Brewing sequence must start with Cup Pickup -> Beans -> Espresso.")
+		return
+	if milk_idx >= 0 and sugar_idx > milk_idx:
+		_fail("Sugar step must come before Milk step in the updated brewing sequence.")
+		return
+	if (milk_idx >= 0 and ice_idx < milk_idx) or ice_idx > mix_idx:
+		_fail("Ice/Rock-Sugar step must come after Milk and before Finishing/Mixing.")
+		return
+
+	# Verify Outdoor-Only Rain Bounds & 5 Time-of-Day Lighting Phases (Subuh, Pagi Hari, Siang Hari, Sore Hari, Malam Hari)
+	for emitter_node in cafe.get("_rain_zones"):
+		var em := emitter_node as GPUParticles3D
+		var pmat := em.process_material as ParticleProcessMaterial
+		var min_box := em.position - pmat.emission_box_extents
+		var max_box := em.position + pmat.emission_box_extents
+		var overlaps_indoor_x := max_box.x > -19.0 and min_box.x < 7.0
+		var overlaps_indoor_z := max_box.z > -7.0 and min_box.z < 5.0
+		if overlaps_indoor_x and overlaps_indoor_z:
+			_fail("Rain emitter %s overlaps indoor building bounds (%s..%s)!" % [em.name, min_box, max_box])
+			return
+	var expected_phases := {
+		5 * 60: "Subuh",
+		8 * 60: "Pagi Hari",
+		13 * 60: "Siang Hari",
+		16 * 60 + 30: "Sore Hari",
+		21 * 60: "Malam Hari",
+	}
+	var sun_node := cafe.get_node("Soft afternoon sun") as DirectionalLight3D
+	var noon_energy := 0.0
+	var night_energy := 0.0
+	for test_mins in expected_phases:
+		manager.set("world_time_minutes", test_mins)
+		cafe.call("_update_daylight")
+		var got_phase := str(cafe.call("get_time_of_day_phase", test_mins))
+		if got_phase != expected_phases[test_mins]:
+			_fail("Expected time phase %s at %d mins, got %s." % [expected_phases[test_mins], test_mins, got_phase])
+			return
+		if got_phase == "Siang Hari":
+			noon_energy = sun_node.light_energy
+		elif got_phase == "Malam Hari":
+			night_energy = sun_node.light_energy
+	if noon_energy <= night_energy * 2.5:
+		_fail("Daylight energy at Siang Hari (%.2f) must be substantially brighter than Malam Hari (%.2f)." % [noon_energy, night_energy])
+		return
+	manager.set("world_time_minutes", 9 * 60)
+	cafe.call("_update_daylight")
+
+	# Verify FPP door hand gesture: right hand when empty, left hand when right hand holds cup
+	barista.call("set_camera_view_mode", "first_person_hands")
+	manager.set("stage", "waiting")
+	manager.set("current_order", {})
+	barista.call("_update_held_cup", 0.016)
+	barista.set("_door_gesture_timer", 0.0)
+	barista.call("trigger_door_hand_gesture")
+	if bool(barista.get("_door_gesture_use_left")):
+		_fail("When not holding a cup, the right hand should move to open doors.")
+		return
+	manager.set("stage", "ready")
+	barista.call("_update_held_cup", 0.016)
+	barista.set("_door_gesture_timer", 0.0)
+	barista.call("trigger_door_hand_gesture")
+	if not bool(barista.get("_door_gesture_use_left")):
+		_fail("When the right hand is holding a cup, the left hand must open doors.")
+		return
+	manager.set("stage", "waiting")
+
+	# Verify Academy Room: walkable for player sightseeing, zero player interactions inside
 	if bool(manager.call("can_bartender_use_station", "academy")) or bool(manager.call("can_bartender_use_station", "self_service")):
-		_fail("Academy and Self-Service stations must belong exclusively to the customer role.")
+		_fail("Academy and Self-Service workstations must remain non-interactive for the player.")
 		return
-	var pos_before_blocked_tp := barista.global_position
-	hud.call("_teleport_to_station", "academy")
-	if barista.global_position.distance_to(pos_before_blocked_tp) > 0.05:
-		_fail("Bartender teleport to customer-only Coffee Academy must be blocked.")
+	hud.call("_teleport_to_area", "academy_zone")
+	if barista.global_position.x > -7.5:
+		_fail("Player must be allowed to enter and explore the Coffee Academy room.")
 		return
+	hud.call("_open_academy_modal")
+	if (hud.get("_academy_modal") as Control).visible:
+		_fail("No crafting/interaction modal should open for the player inside Academy.")
+		return
+
+	# Verify Automatic 2-Way Mall Sliding Glass Doors open when approached and close when clear
+	barista.call("teleport_to", Vector3(0.0, 0.0, 4.75))
+	for _df in range(25):
+		env.call("_update_automatic_sliding_doors", 0.05)
+	var doors_list: Array = env.get("_auto_sliding_doors")
+	if doors_list.size() < 3 or float(doors_list[0]["open_ratio"]) < 0.75:
+		_fail("Automatic 2-way sliding glass door must slide open when an actor approaches its motion sensor.")
+		return
+
+	# Verify Dynamic Rain System (Gerimis, Hujan Deras, Hujan Badai) and Customer Jacket + Umbrella Folding
+	for weather_mode in ["Gerimis", "Hujan Deras", "Hujan Badai"]:
+		cafe.call("_set_weather", weather_mode)
+		var rain_particles := cafe.get_node("Garden Rain") as GPUParticles3D
+		if not rain_particles.emitting:
+			_fail("Rain particles must emit during %s." % weather_mode)
+			return
+	var rain_guest := (load("res://scenes/characters/customer.tscn") as PackedScene).instantiate() as CharacterBody3D
+	rain_guest.position = Vector3(0.0, 0.0, 6.2)
+	cafe.add_child(rain_guest)
+	await process_frame
+	rain_guest.call("set_weather_arrival_gear", "Hujan Deras")
+	var guest_umb := rain_guest.get_node_or_null("CharacterVisual/CustomerUmbrella") as Node3D
+	if guest_umb == null or not (guest_umb.get_node("OpenCanopy") as Node3D).visible:
+		_fail("Rainy weather customers arriving outdoors must wear rain gear and hold an open umbrella.")
+		return
+	rain_guest.global_position = Vector3(0.0, 0.0, 2.5)
+	for _uf in range(30):
+		rain_guest.call("_update_umbrella_transition", 0.05)
+	if (guest_umb.get_node("OpenCanopy") as Node3D).visible or not (guest_umb.get_node("FoldedCanopyStick") as Node3D).visible:
+		_fail("Upon entering indoors, customers must close and fold their umbrella into a stick.")
+		return
+	rain_guest.free()
+	cafe.call("_set_weather", "Cerah")
+
+	# Verify Queue Detail Modal & Return to Cashier button
+	var q_guest := QueueMockCustomer.new()
+	q_guest.customer_name = "Nadia"
+	q_guest.set_meta("preview_order", manager.call("_create_order", "Nadia"))
+	root.add_child(q_guest)
+	manager.get("queued_customers").append(q_guest)
+	hud.call("_show_queued_task", q_guest)
+	var q_modal := hud.get("_queue_detail_modal") as Control
+	if q_modal == null or not q_modal.visible:
+		_fail("Selecting a queued customer must open the order detail modal with direct brew or return-to-cashier options.")
+		return
+	q_modal.visible = false
+	manager.get("queued_customers").clear()
+	q_guest.free()
 
 	# Verify Anti-Stuck Customer Pathfinding from Entrance to Cashier (#1)
 	barista.call("teleport_to", Vector3(-2.2, 0.0, -2.65))
@@ -321,7 +604,7 @@ func _run_verification() -> void:
 		_fail("Customer failed to navigate cleanly from East Gate around furniture to Cashier: pos=%s target=%s" % [nav_customer.global_position, target_cashier])
 		return
 
-	print("Comprehensive verification passed: Blender 5.3 GLBs, PostgreSQL schema, POS 2026, Anti-Stuck Pathfinding, Zero-Clipping SeatAnchors, Batch Brewing, Pickup Name Call, Customer-Only Academy, Pinch/Wheel Zoom, FPP/TPP/Wide Camera, and Store Manager Daily Missions.")
+	print("Comprehensive verification passed: cup pickup, repeated espresso/sugar/ice actions, FPP/SPP/TPP cameras, POS batches, and 3D cafe flow.")
 	cafe.queue_free()
 	await process_frame
 	quit()

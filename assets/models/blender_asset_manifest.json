@@ -30,6 +30,20 @@
       "collision_profile": "box_safe"
     },
     {
+      "asset_key": "blender_ice_station",
+      "category": "coffee_equipment",
+      "exported_scene_path": "res://assets/models/ice_station.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
+      "asset_key": "blender_pickup_bag_takeaway",
+      "category": "pickup_desk",
+      "exported_scene_path": "res://assets/models/pickup_bag_takeaway.glb",
+      "seat_anchor_offset": null,
+      "collision_profile": "box_safe"
+    },
+    {
       "asset_key": "blender_milk_steamer",
       "category": "coffee_equipment",
       "exported_scene_path": "res://assets/models/milk_steamer.glb",

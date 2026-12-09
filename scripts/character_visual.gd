@@ -103,7 +103,8 @@ static func set_sitting(animation_player: AnimationPlayer, sitting: bool, root: 
 	if is_instance_valid(root):
 		var apron := root.get_node_or_null("GreenApron") as Node3D
 		if is_instance_valid(apron):
-			apron.position = Vector3(0, 0.66, -0.14) if sitting else Vector3(0, 0.92, -0.18)
+			apron.position = Vector3(0.0, 0.72, 0.145) if sitting else Vector3(0.0, 0.94, 0.155)
+			apron.rotation_degrees = Vector3(-22.0, 0.0, 0.0) if sitting else Vector3(0.0, 0.0, 0.0)
 	if not is_instance_valid(animation_player):
 		return
 	if sitting:
@@ -150,11 +151,173 @@ static func _add_apron(root: Node3D) -> void:
 	var apron := MeshInstance3D.new()
 	apron.name = "GreenApron"
 	var apron_mesh := BoxMesh.new()
-	apron_mesh.size = Vector3(0.4, 0.56, 0.045)
+	apron_mesh.size = Vector3(0.32, 0.48, 0.022)
 	apron.mesh = apron_mesh
 	var apron_material := StandardMaterial3D.new()
-	apron_material.albedo_color = Color(0.025, 0.19, 0.12)
-	apron_material.roughness = 0.9
+	apron_material.albedo_color = Color(0.028, 0.21, 0.13)
+	apron_material.roughness = 0.86
 	apron.material_override = apron_material
-	apron.position = Vector3(0, 0.92, -0.18)
+	apron.position = Vector3(0.0, 0.94, 0.155)
 	root.add_child(apron)
+
+	var strap_mat := StandardMaterial3D.new()
+	strap_mat.albedo_color = Color(0.018, 0.14, 0.09)
+	strap_mat.roughness = 0.88
+
+	var bib := MeshInstance3D.new()
+	bib.name = "ApronChestBib"
+	var bib_mesh := BoxMesh.new()
+	bib_mesh.size = Vector3(0.22, 0.22, 0.020)
+	bib.mesh = bib_mesh
+	bib.material_override = apron_material
+	bib.position = Vector3(0.0, 0.24, 0.002)
+	apron.add_child(bib)
+
+	var pocket := MeshInstance3D.new()
+	pocket.name = "ApronFrontPocket"
+	var pmesh := BoxMesh.new()
+	pmesh.size = Vector3(0.18, 0.12, 0.012)
+	pocket.mesh = pmesh
+	pocket.material_override = strap_mat
+	pocket.position = Vector3(0.0, -0.04, 0.014)
+	apron.add_child(pocket)
+
+	var waist_tie := MeshInstance3D.new()
+	waist_tie.name = "ApronWaistStrap"
+	var wmesh := BoxMesh.new()
+	wmesh.size = Vector3(0.35, 0.032, 0.22)
+	waist_tie.mesh = wmesh
+	waist_tie.material_override = strap_mat
+	waist_tie.position = Vector3(0.0, 0.10, -0.10)
+	apron.add_child(waist_tie)
+
+	for side_x in [-0.085, 0.085]:
+		var neck_strap := MeshInstance3D.new()
+		var nmesh := BoxMesh.new()
+		nmesh.size = Vector3(0.026, 0.16, 0.018)
+		neck_strap.mesh = nmesh
+		neck_strap.material_override = strap_mat
+		neck_strap.position = Vector3(side_x, 0.41, -0.018)
+		neck_strap.rotation_degrees = Vector3(18.0, 0.0, 0.0)
+		apron.add_child(neck_strap)
+
+
+static func apply_cold_rain_gear(root: Node3D, seed_val: int = 0) -> Node3D:
+	if not is_instance_valid(root):
+		return null
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val if seed_val != 0 else 77
+	var jacket_colors := [
+		Color(0.16, 0.24, 0.34),
+		Color(0.25, 0.22, 0.18),
+		Color(0.14, 0.27, 0.22),
+		Color(0.34, 0.18, 0.16),
+	]
+	var jcol: Color = jacket_colors[rng.randi_range(0, jacket_colors.size() - 1)]
+
+	var character := root.get_node_or_null("HumanModel") as Node3D
+	if is_instance_valid(character):
+		for node in character.find_children("*", "MeshInstance3D", true, false):
+			var mi := node as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			for s in range(mi.mesh.get_surface_count()):
+				var src := mi.mesh.surface_get_material(s) as StandardMaterial3D
+				if src == null:
+					continue
+				var nm := src.resource_name.to_lower()
+				if nm.contains("shirt") or nm.contains("top") or nm.contains("jacket") or nm.contains("dress"):
+					var dup := src.duplicate() as StandardMaterial3D
+					dup.albedo_color = jcol
+					dup.roughness = 0.62
+					mi.set_surface_override_material(s, dup)
+
+	var jacket_overlay := Node3D.new()
+	jacket_overlay.name = "RainJacketLayer"
+	var jmat := StandardMaterial3D.new()
+	jmat.albedo_color = jcol.darkened(0.08)
+	jmat.roughness = 0.56
+	var collar := MeshInstance3D.new()
+	var cmesh := CylinderMesh.new()
+	cmesh.top_radius = 0.125
+	cmesh.bottom_radius = 0.145
+	cmesh.height = 0.09
+	collar.mesh = cmesh
+	collar.material_override = jmat
+	collar.position = Vector3(0.0, 1.34, 0.01)
+	jacket_overlay.add_child(collar)
+	root.add_child(jacket_overlay)
+
+	var umbrella_root := Node3D.new()
+	umbrella_root.name = "CustomerUmbrella"
+	umbrella_root.position = Vector3(-0.23, 0.94, 0.18)
+
+	var metal_mat := StandardMaterial3D.new()
+	metal_mat.albedo_color = Color(0.72, 0.75, 0.77)
+	metal_mat.metallic = 0.85
+	metal_mat.roughness = 0.22
+
+	var handle_mat := StandardMaterial3D.new()
+	handle_mat.albedo_color = Color(0.18, 0.12, 0.08)
+	handle_mat.roughness = 0.55
+
+	var canopy_colors := [
+		Color(0.10, 0.26, 0.20),
+		Color(0.15, 0.22, 0.34),
+		Color(0.42, 0.16, 0.16),
+		Color(0.14, 0.15, 0.17),
+	]
+	var canopy_mat := StandardMaterial3D.new()
+	canopy_mat.albedo_color = canopy_colors[rng.randi_range(0, canopy_colors.size() - 1)]
+	canopy_mat.roughness = 0.48
+
+	var shaft := MeshInstance3D.new()
+	shaft.name = "UmbrellaShaft"
+	var sh_mesh := CylinderMesh.new()
+	sh_mesh.top_radius = 0.009
+	sh_mesh.bottom_radius = 0.009
+	sh_mesh.height = 0.78
+	shaft.mesh = sh_mesh
+	shaft.material_override = metal_mat
+	shaft.position = Vector3(0.0, 0.38, 0.0)
+	umbrella_root.add_child(shaft)
+
+	var grip := MeshInstance3D.new()
+	grip.name = "UmbrellaGrip"
+	var gr_mesh := CylinderMesh.new()
+	gr_mesh.top_radius = 0.016
+	gr_mesh.bottom_radius = 0.015
+	gr_mesh.height = 0.12
+	grip.mesh = gr_mesh
+	grip.material_override = handle_mat
+	grip.position = Vector3(0.0, -0.02, 0.0)
+	umbrella_root.add_child(grip)
+
+	var open_canopy := Node3D.new()
+	open_canopy.name = "OpenCanopy"
+	open_canopy.position = Vector3(0.0, 0.74, 0.0)
+	var dome := MeshInstance3D.new()
+	var dm_mesh := CylinderMesh.new()
+	dm_mesh.top_radius = 0.04
+	dm_mesh.bottom_radius = 0.56
+	dm_mesh.height = 0.22
+	dm_mesh.radial_segments = 16
+	dome.mesh = dm_mesh
+	dome.material_override = canopy_mat
+	open_canopy.add_child(dome)
+	umbrella_root.add_child(open_canopy)
+
+	var folded_wrap := MeshInstance3D.new()
+	folded_wrap.name = "FoldedCanopyStick"
+	var fw_mesh := CylinderMesh.new()
+	fw_mesh.top_radius = 0.024
+	fw_mesh.bottom_radius = 0.036
+	fw_mesh.height = 0.56
+	folded_wrap.mesh = fw_mesh
+	folded_wrap.material_override = canopy_mat
+	folded_wrap.position = Vector3(0.0, 0.42, 0.0)
+	folded_wrap.visible = false
+	umbrella_root.add_child(folded_wrap)
+
+	root.add_child(umbrella_root)
+	return umbrella_root
