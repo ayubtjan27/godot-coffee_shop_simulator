@@ -31,7 +31,7 @@ const STATION_POSITIONS := {
 	"self_service": Vector3(-13.2, 0, 0.25),
 }
 const STATION_LABELS := {
-	"cashier": "Kasir POS 2026",
+	"cashier": "Kasir",
 	"cup_rack": "Tempat gelas & cup",
 	"espresso": "Mesin kopi espresso",
 	"syrup": "Dispenser sirup",
@@ -95,6 +95,9 @@ var stamina := 100
 var max_stamina := 100
 var business_level := 1
 var player_level := 1
+var bar_upgrade_level := 1
+var is_vip_supporter := true
+var supporter_tier_label := "VIP SUPPORTER"
 var day_count := 1
 var world_time_minutes := 9 * 60
 var shop_is_open := true
@@ -178,6 +181,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if active_customer != null and not is_instance_valid(active_customer):
+		active_customer = null
+		if stage == "waiting" and current_order.is_empty() and batch_orders.is_empty():
+			_promote_customer()
 	if not current_order.is_empty():
 		_order_elapsed += delta
 		var timeout_sec := maxf(90.0, float(current_order.get("order_timeout_sec", ORDER_PATIENCE_DURATION)))
@@ -653,7 +660,39 @@ func get_queue_slot_position(queue_index: int) -> Vector3:
 	return Vector3(1.45, 0.0, -0.15 + float(aisle_step) * 0.90)
 
 
+func reset_cafe_session() -> void:
+	active_customer = null
+	queued_customers.clear()
+	batch_orders.clear()
+	active_batch_indices.clear()
+	pickup_orders.clear()
+	_pending_pickup_call_entries.clear()
+	_pending_pickup_call_drink = ""
+	current_order.clear()
+	stage = "waiting"
+	current_step = 0
+	current_espresso_shot = 0
+	current_recipe_action_progress = 0
+	awaiting_pickup_call = false
+	last_served_ready_for_cashier = false
+	mistakes = 0
+	_order_elapsed = 0.0
+	order_patience = 1.0
+	shop_is_open = true
+	order_changed.emit()
+	state_changed.emit()
+
+
+func _prune_invalid_customers() -> void:
+	if active_customer != null and not is_instance_valid(active_customer):
+		active_customer = null
+	for i in range(queued_customers.size() - 1, -1, -1):
+		if not is_instance_valid(queued_customers[i]):
+			queued_customers.remove_at(i)
+
+
 func register_customer(customer: Node3D) -> void:
+	_prune_invalid_customers()
 	if not shop_is_open:
 		customer.queue_free()
 		return
@@ -661,7 +700,7 @@ func register_customer(customer: Node3D) -> void:
 	customer.call("set_guest_name", guest_name)
 
 	# Route a share of real customers exclusively to Self-Service & Coffee Academy
-	if customer.has_method("start_self_service") and (active_customer != null or queued_customers.size() >= 1):
+	if customer.has_method("start_self_service") and (is_instance_valid(active_customer) or queued_customers.size() >= 1):
 		var roll := randf()
 		if roll < 0.14:
 			customer.call("start_self_service", Vector3(-13.2, 0.02, 0.35))
@@ -677,7 +716,7 @@ func register_customer(customer: Node3D) -> void:
 	customer.call("begin_waiting", int(preview_order.get("order_timeout_sec", 200)))
 
 	# While barista is brewing, holding accepted orders, or serving, new customers wait in FIFO queue
-	if stage == "waiting" and active_customer == null and current_order.is_empty() and batch_orders.is_empty():
+	if stage == "waiting" and not is_instance_valid(active_customer) and current_order.is_empty() and batch_orders.is_empty():
 		_activate_customer(customer)
 	else:
 		queued_customers.append(customer)
@@ -710,7 +749,7 @@ func _activate_customer(customer: Node3D) -> void:
 	customer.call("move_to", cashier_position, "counter")
 	order_changed.emit()
 	state_changed.emit()
-	_report("Pelanggan berjalan menuju kasir POS 2026.")
+	_report("Pelanggan berjalan menuju kasir.")
 
 
 func _on_customer_at_counter(customer: Node3D) -> void:
@@ -870,10 +909,11 @@ func accept_customer() -> void:
 	awaiting_pickup_call = false
 	last_served_ready_for_cashier = false
 	stage = "accepted"
+	station_mechanic_triggered.emit("pos_accept", {"order": current_order.duplicate(true)})
 	pos_updated.emit()
 	order_changed.emit()
 	state_changed.emit()
-	_report("POS 2026 (%s • %s): Pesanan diterima. Ambil order lagi atau mulai meracik." % [
+	_report("Order #%s (%s) diterima di Kasir. Ambil order lagi atau lanjut ambil gelas." % [
 		current_order["order_code"],
 		current_order["payment_method"],
 	])
@@ -1417,6 +1457,24 @@ func buy_supplies() -> void:
 	save_progress()
 
 
+func upgrade_coffee_shop() -> bool:
+	var upgrade_cost := 25000 * maxi(1, bar_upgrade_level)
+	if cash < upgrade_cost:
+		_report("Saldo belum cukup untuk Upgrade Kedai Lv.%d (butuh Rp %d)." % [bar_upgrade_level + 1, upgrade_cost])
+		return false
+	cash -= upgrade_cost
+	bar_upgrade_level += 1
+	business_level = maxi(business_level, bar_upgrade_level)
+	max_stamina += 12
+	stamina = max_stamina
+	reputation = clampi(reputation + 5, 0, 100)
+	_grant_player_exp(25)
+	state_changed.emit()
+	_report("Kedai berhasil di-upgrade ke Level %d! Energi penuh & reputasi meningkat." % bar_upgrade_level)
+	save_progress()
+	return true
+
+
 func _consume_stock(stock_key: String, quantity: int) -> bool:
 	var key := "%s_stock" % stock_key
 	var amount := int(get(key))
@@ -1429,9 +1487,13 @@ func _consume_stock(stock_key: String, quantity: int) -> bool:
 
 
 func _promote_customer() -> void:
-	if not shop_is_open or active_customer != null or stage != "waiting" or not batch_orders.is_empty() or queued_customers.is_empty():
+	_prune_invalid_customers()
+	if not shop_is_open or is_instance_valid(active_customer) or stage != "waiting" or not batch_orders.is_empty() or queued_customers.is_empty():
 		return
 	var next_customer: Node3D = queued_customers.pop_front()
+	if not is_instance_valid(next_customer):
+		_promote_customer()
+		return
 	_activate_customer(next_customer)
 	_reposition_queue()
 
@@ -1518,6 +1580,9 @@ func _load_local_progress() -> void:
 	max_stamina = int(config.get_value("profile", "max_stamina", max_stamina))
 	business_level = int(config.get_value("profile", "business_level", business_level))
 	player_level = int(config.get_value("profile", "player_level", player_level))
+	bar_upgrade_level = maxi(1, int(config.get_value("profile", "bar_upgrade_level", business_level)))
+	is_vip_supporter = bool(config.get_value("profile", "is_vip_supporter", is_vip_supporter))
+	supporter_tier_label = str(config.get_value("profile", "supporter_tier_label", supporter_tier_label))
 	day_count = int(config.get_value("profile", "day_count", day_count))
 	world_time_minutes = clampi(int(config.get_value("profile", "world_time_minutes", world_time_minutes)), 0, 1439)
 	shop_is_open = bool(config.get_value("profile", "shop_is_open", shop_is_open))
@@ -1571,6 +1636,9 @@ func _save_local_progress(path: String = LOCAL_SAVE_PATH) -> Error:
 	config.set_value("profile", "max_stamina", max_stamina)
 	config.set_value("profile", "business_level", business_level)
 	config.set_value("profile", "player_level", player_level)
+	config.set_value("profile", "bar_upgrade_level", bar_upgrade_level)
+	config.set_value("profile", "is_vip_supporter", is_vip_supporter)
+	config.set_value("profile", "supporter_tier_label", supporter_tier_label)
 	config.set_value("profile", "day_count", day_count)
 	config.set_value("profile", "world_time_minutes", world_time_minutes)
 	config.set_value("profile", "shop_is_open", shop_is_open)

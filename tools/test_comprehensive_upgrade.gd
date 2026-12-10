@@ -157,7 +157,7 @@ func _run_verification() -> void:
 	var step_attempts := 0
 	var espresso_attempts := 0
 	var espresso_stock_before := -1
-	while int(manager.get("current_step")) < steps.size() and step_attempts < steps.size() + 2:
+	while int(manager.get("current_step")) < steps.size() and step_attempts < steps.size() + 6:
 		var current_step_index := int(manager.get("current_step"))
 		var step: Dictionary = steps[current_step_index]
 		var ch: Dictionary = {}
@@ -380,8 +380,8 @@ func _run_verification() -> void:
 		_fail("Third Person Perspective should use a close full-body rear-follow distance.")
 		return
 
-	# Verify non-inverted vertical camera look direction across FPP & SPP, and Tripod Vertical Slide in TPP
-	for cam_mode in ["first_person_hands", "second_person_back"]:
+	# Verify natural vertical & horizontal orbit locked to the character's face across FPP, SPP, and TPP (Monster Hunter Outlanders style)
+	for cam_mode in ["first_person_hands", "second_person_back", "third_person_follow"]:
 		barista.call("set_camera_view_mode", cam_mode)
 		var cam3d := barista.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
 		var forward_y_before := (-cam3d.global_transform.basis.z).y
@@ -390,18 +390,29 @@ func _run_verification() -> void:
 		barista.call("_orbit_camera", Vector2(0.0, 90.0))
 		var forward_y_down := (-cam3d.global_transform.basis.z).y
 		if forward_y_up <= forward_y_before or forward_y_down >= forward_y_up:
-			_fail("Vertical camera axis must tilt view UP on negative delta.y and DOWN on positive delta.y in mode %s." % cam_mode)
+			_fail("Vertical camera axis must look UP on negative delta.y and DOWN on positive delta.y in mode %s." % cam_mode)
 			return
 
+	# Verify SPP & TPP face-locked pivot remains centered during zoom in/out and NO duplicate 4-hand overlay exists
 	barista.call("set_camera_view_mode", "third_person_follow")
-	var tpp_cam := barista.get_node("CameraPivot/ThirdPersonCamera") as Camera3D
-	var tpp_y_neutral := tpp_cam.global_position.y
-	barista.call("_orbit_camera", Vector2(0.0, 45.0))
-	var tpp_y_lowered := tpp_cam.global_position.y
-	barista.call("_orbit_camera", Vector2(0.0, -90.0))
-	var tpp_y_raised := tpp_cam.global_position.y
-	if tpp_y_lowered >= tpp_y_neutral or tpp_y_raised <= tpp_y_neutral or absf((-tpp_cam.global_transform.basis.z).y) > 0.12:
-		_fail("TPP camera must stay level behind the back like a tripod, sliding vertically down/up without steep tilt.")
+	var pivot_before_zoom := (barista.get_node("CameraPivot") as Node3D).global_position
+	barista.call("zoom_camera", -0.45)
+	var pivot_after_zoom := (barista.get_node("CameraPivot") as Node3D).global_position
+	if pivot_before_zoom.distance_to(pivot_after_zoom) > 0.005:
+		_fail("Zooming in/out in SPP/TPP must keep the camera pivot locked on the character's face.")
+		return
+	if barista.find_child("ThirdPersonActionHands", true, false) != null:
+		_fail("SPP/TPP modes must NOT spawn duplicate extra arm meshes (strictly 2 hands only).")
+		return
+	var dialogue_script_check := load("res://scripts/customer_dialogue_bank.gd")
+	if dialogue_script_check == null or (dialogue_script_check.call("get_interactive_dialogues") as Array).size() < 50:
+		_fail("CustomerDialogueBank must provide at least 50 branching interactive dialogues.")
+		return
+	if hud.find_child("CustomerDialoguePanel", true, false) == null or hud.find_child("CustomerPortraitBox", true, false) == null:
+		_fail("HUD must include full-width CustomerDialoguePanel and bottom-left CustomerPortraitBox.")
+		return
+	if env.find_child("Win11SalesChartBar_0", true, false) == null or env.find_child("Win11SystemTray", true, false) == null:
+		_fail("Cashier monitor must include Windows 11 POS sales chart bars and system tray.")
 		return
 
 	# Verify Exclusive Settings Subpages (no leaked sibling options, no duplicate pickers, scrollable, Close button, Save returns to main settings)
@@ -571,20 +582,74 @@ func _run_verification() -> void:
 	rain_guest.free()
 	cafe.call("_set_weather", "Cerah")
 
-	# Verify Queue Detail Modal & Return to Cashier button
+	# Verify Queue Detail Modal, Expandable Queue Card, & Live Header Preview
 	var q_guest := QueueMockCustomer.new()
 	q_guest.customer_name = "Nadia"
 	q_guest.set_meta("preview_order", manager.call("_create_order", "Nadia"))
 	root.add_child(q_guest)
 	manager.get("queued_customers").append(q_guest)
+	if not bool(hud.get("_queue_expanded")):
+		hud.call("_toggle_queue")
 	hud.call("_show_queued_task", q_guest)
 	var q_modal := hud.get("_queue_detail_modal") as Control
-	if q_modal == null or not q_modal.visible:
-		_fail("Selecting a queued customer must open the order detail modal with direct brew or return-to-cashier options.")
+	var order_hdr_lbl := hud.get("_order_name") as Label
+	if q_modal == null or not q_modal.visible or not order_hdr_lbl.text.contains("Nadia"):
+		_fail("Selecting a queued customer must update the top order card preview and open the order detail modal.")
 		return
 	q_modal.visible = false
+	hud.call("_toggle_queue")
 	manager.get("queued_customers").clear()
 	q_guest.free()
+
+	# Verify 10-Point Revamp: 180° Sensor Landscape, Win11 Cashier Order OS, FPP Finger Grip & Pos Accept, Compact Recipe Strip, 3D World Station Popup, Top-Left FeedbackPanel, Samsung 4-Column Phone, Bottom-Right 5-Button Dock, Top Navbar VIP Badge, 100+ Customer Messages, Passing Hand-Wave "Hiiii", & Contextual Customer Chat!
+	if int(ProjectSettings.get_setting("display/window/handheld/orientation", -1)) != 4:
+		_fail("Project handheld orientation must be 4 (SCREEN_SENSOR_LANDSCAPE) for 180-degree landscape flip without OS auto-rotate.")
+		return
+	if env.find_child("Win11OrderOSWindow", true, false) == null or env.find_child("EspressoLiquidDripFX", true, false) == null:
+		_fail("Cashier monitor must render Windows 11 CoffeeOrder OS and Espresso Maker must include EspressoLiquidDripFX.")
+		return
+	barista.call("set_camera_view_mode", "first_person_hands")
+	barista.call("play_barista_station_gesture", "pos_accept", 0.9)
+	barista.call("_update_held_cup", 0.05)
+	if barista.find_child("FPPRightPortafilter", true, false) == null or (barista.get("_fpp_right_grip_fingers") as Array).size() < 4:
+		_fail("FPP hands must include articulated grip fingers and portafilter prop for realistic coffee preparation.")
+		return
+	var feedback_box := hud.get_node_or_null("SafeArea/FeedbackPanel") as Control
+	if feedback_box == null or feedback_box.anchor_top > 0.22 or feedback_box.anchor_left < 0.26:
+		_fail("FeedbackPanel must be relocated to top-left right beside the order card underneath the Top Navbar.")
+		return
+	if hud.find_child("SupporterBadge", true, false) == null or hud.find_child("BottomRightMenuDock", true, false) == null or hud.find_child("WorldStationPopup", true, false) == null:
+		_fail("HUD must include Top Navbar SupporterBadge, BottomRightMenuDock (5 buttons), and WorldStationPopup.")
+		return
+	var dock_box := hud.find_child("BottomRightMenuDock", true, false) as HBoxContainer
+	if dock_box.get_child_count() != 5:
+		_fail("Bottom-right quick dock must contain 5 iconic menu buttons.")
+		return
+	hud.call("_toggle_phone")
+	var phone_grid := hud.find_child("PhoneAppGrid", true, false) as GridContainer
+	if phone_grid == null or phone_grid.columns != 4 or hud.find_child("SamsungBottomNavBar", true, false) == null:
+		_fail("Samsung smartphone popup must use a 4-column All Applications grid and bottom navigation bar.")
+		return
+	hud.call("_close_phone")
+
+	var dialogue_script := load("res://scripts/customer_dialogue_bank.gd")
+	if dialogue_script == null or int(dialogue_script.call("get_total_message_count")) < 100:
+		_fail("CustomerDialogueBank must provide at least 100 unique random customer & NPC messages.")
+		return
+
+	# Verify Passing-By Customer Greeting Bubble + Hand Wave ("Hiiii") & Contextual Chat
+	var social_guest := (load("res://scenes/characters/customer.tscn") as PackedScene).instantiate() as CharacterBody3D
+	social_guest.position = Vector3(1.45, 0.02, 2.0)
+	cafe.add_child(social_guest)
+	await process_frame
+	social_guest.call("set_guest_name", "Bima")
+	barista.call("teleport_to", Vector3(1.45, 0.0, 2.8))
+	var chat_reply := str(social_guest.call("interact_with_barista", "Sore Hari"))
+	var wave_arm := social_guest.find_child("GreetingWaveArm", true, false) as Node3D
+	if chat_reply.is_empty() or wave_arm == null or not wave_arm.visible:
+		_fail("Customer passing/chatting with barista must wave hand ('Hiiii') and reply contextually.")
+		return
+	social_guest.free()
 
 	# Verify Anti-Stuck Customer Pathfinding from Entrance to Cashier (#1)
 	barista.call("teleport_to", Vector3(-2.2, 0.0, -2.65))

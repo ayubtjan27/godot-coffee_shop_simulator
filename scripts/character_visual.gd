@@ -2,6 +2,7 @@ extends RefCounted
 class_name CharacterVisual
 
 const BARISTA_SCENE := "res://assets/models/characters/Male_Casual.fbx"
+const BARISTA_ANIMATED_SCENE := "res://assets/models/characters/Barista_Animated.glb"
 const CUSTOMER_SCENES: Array[String] = [
 	"res://assets/models/characters/Male_LongSleeve.fbx",
 	"res://assets/models/characters/Male_Shirt.fbx",
@@ -66,7 +67,7 @@ static func build_manager(root: Node3D) -> AnimationPlayer:
 static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPlayer:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed if seed != 0 else randi()
-	var scene_path := BARISTA_SCENE
+	var scene_path := BARISTA_ANIMATED_SCENE if (is_barista and ResourceLoader.exists(BARISTA_ANIMATED_SCENE)) else BARISTA_SCENE
 	if not is_barista:
 		scene_path = CUSTOMER_SCENES[rng.randi_range(0, CUSTOMER_SCENES.size() - 1)]
 	var character_scene := load(scene_path) as PackedScene
@@ -118,15 +119,45 @@ static func set_sitting(animation_player: AnimationPlayer, sitting: bool, root: 
 	_play_action(animation_player, "Idle", true)
 
 
+static func play_barista_pose(animation_player: AnimationPlayer, action: String, looped: bool = true) -> void:
+	if not is_instance_valid(animation_player):
+		return
+	var target_anim := _find_animation_by_action(animation_player, "Man", action)
+	if target_anim.is_empty():
+		target_anim = _find_animation_by_action(animation_player, "Man", "Idle")
+	if target_anim.is_empty():
+		return
+	var anim := animation_player.get_animation(target_anim)
+	if anim != null:
+		anim.loop_mode = Animation.LOOP_LINEAR if looped else Animation.LOOP_NONE
+	if animation_player.current_animation != target_anim or not animation_player.is_playing():
+		animation_player.play(target_anim)
+
+
+static func _find_animation_by_action(animation_player: AnimationPlayer, character_type: String, action: String) -> String:
+	var direct := "HumanArmature|%s_%s" % [character_type, action]
+	if animation_player.has_animation(direct):
+		return direct
+	var nested := "HumanArmature|HumanArmature|%s_%s" % [character_type, action]
+	if animation_player.has_animation(nested):
+		return nested
+	var suffix := "%s_%s" % [character_type, action]
+	for anim_name in animation_player.get_animation_list():
+		if str(anim_name).ends_with(suffix):
+			return str(anim_name)
+	return ""
+
+
 static func _play_action(animation_player: AnimationPlayer, action: String, looped: bool) -> void:
-	var character_type := "Man" if animation_player.has_animation("HumanArmature|Man_Idle") else "Female"
-	var animation_name := "HumanArmature|%s_%s" % [character_type, action]
-	if animation_player.has_animation(animation_name):
+	var is_man := not _find_animation_by_action(animation_player, "Man", "Idle").is_empty()
+	var character_type := "Man" if is_man else "Female"
+	var animation_name := _find_animation_by_action(animation_player, character_type, action)
+	if not animation_name.is_empty():
 		var animation := animation_player.get_animation(animation_name)
 		animation.loop_mode = Animation.LOOP_LINEAR if looped else Animation.LOOP_NONE
 		animation_player.play(animation_name)
 	else:
-		push_error("Character animation is missing: %s" % animation_name)
+		push_error("Character animation is missing: %s_%s" % [character_type, action])
 
 
 static func _recolor_uniform(character: Node) -> void:

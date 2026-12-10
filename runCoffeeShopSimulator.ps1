@@ -268,6 +268,25 @@ function Set-GodotEditorSetting {
     Set-Content -LiteralPath $SettingsPath -Value $content -Encoding UTF8
 }
 
+function Write-TextFileWithRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string]$Content,
+        [Parameter(Mandatory = $true)][System.Text.Encoding]$Encoding
+    )
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        try {
+            [System.IO.File]::WriteAllText($FilePath, $Content, $Encoding)
+            return
+        } catch [System.IO.IOException] {
+            if ($attempt -eq 12) {
+                throw
+            }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+
 function Invoke-Godot {
     param([Parameter(Mandatory = $true)][string[]]$Arguments)
     & $godotExe @Arguments
@@ -541,15 +560,17 @@ if (-not $SkipBuild) {
             throw "Preset atau project.godot tidak memiliki version code yang bisa diatur."
         }
         $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllText($presetPath, $updatedPreset, $utf8WithoutBom)
-        [System.IO.File]::WriteAllText($projectSettingsPath, $updatedProjectSettings, $utf8WithoutBom)
+        Write-TextFileWithRetry -FilePath $presetPath -Content $updatedPreset -Encoding $utf8WithoutBom
+        Write-TextFileWithRetry -FilePath $projectSettingsPath -Content $updatedProjectSettings -Encoding $utf8WithoutBom
         Write-Host "Mengimpor resource Godot..." -ForegroundColor Cyan
         Invoke-Godot -Arguments @("--headless", "--editor", "--path", $projectDir, "--import", "--quit")
         Write-Host "[4/4] Mengekspor APK Android ke $apkPath ..." -ForegroundColor Cyan
         Invoke-Godot -Arguments @("--headless", "--path", $projectDir, "--export-debug", "Android", $apkPath)
     } finally {
-        [System.IO.File]::WriteAllText($presetPath, $originalPreset, $utf8WithoutBom)
-        [System.IO.File]::WriteAllText($projectSettingsPath, $originalProjectSettings, $utf8WithoutBom)
+        if ($utf8WithoutBom) {
+            Write-TextFileWithRetry -FilePath $presetPath -Content $originalPreset -Encoding $utf8WithoutBom
+            Write-TextFileWithRetry -FilePath $projectSettingsPath -Content $originalProjectSettings -Encoding $utf8WithoutBom
+        }
     }
 } elseif (-not (Test-Path -LiteralPath $apkPath -PathType Leaf)) {
     throw "APK belum tersedia untuk -SkipBuild: $apkPath"

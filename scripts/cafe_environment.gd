@@ -59,6 +59,9 @@ var _traffic_cars: Array[Dictionary] = []
 var _auto_sliding_doors: Array[Dictionary] = []
 var _counter_work_cup: Node3D
 var _espresso_shot_glass: MeshInstance3D
+var _espresso_drip_particles: GPUParticles3D
+var _win11_accept_btn_mesh: MeshInstance3D
+var _win11_status_lbl: Label3D
 var _steamer_vapor_particles: GPUParticles3D
 var _steamer_milk_bottle: MeshInstance3D
 var _steamer_pitcher_active: MeshInstance3D
@@ -398,6 +401,32 @@ func _build_bar_station_live_props() -> void:
 	(_espresso_shot_glass.material_override as StandardMaterial3D).albedo_color = Color(0.84, 0.92, 0.96, 0.55)
 	_espresso_shot_glass.visible = false
 
+	_espresso_drip_particles = GPUParticles3D.new()
+	_espresso_drip_particles.name = "EspressoLiquidDripFX"
+	_espresso_drip_particles.position = Vector3(-0.16, 1.32, -2.10)
+	_espresso_drip_particles.amount = 26
+	_espresso_drip_particles.lifetime = 0.42
+	_espresso_drip_particles.emitting = false
+	var dmat := ParticleProcessMaterial.new()
+	dmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dmat.emission_box_extents = Vector3(0.012, 0.005, 0.008)
+	dmat.direction = Vector3(0.0, -1.0, 0.0)
+	dmat.spread = 3.0
+	dmat.gravity = Vector3(0.0, -4.5, 0.0)
+	dmat.initial_velocity_min = 0.35
+	dmat.initial_velocity_max = 0.55
+	dmat.color = Color(0.18, 0.08, 0.025, 0.95)
+	_espresso_drip_particles.process_material = dmat
+	var dquad := QuadMesh.new()
+	dquad.size = Vector2(0.008, 0.028)
+	var dq_mat := StandardMaterial3D.new()
+	dq_mat.albedo_color = Color(0.20, 0.09, 0.03, 0.95)
+	dq_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	dq_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dquad.material = dq_mat
+	_espresso_drip_particles.draw_pass_1 = dquad
+	add_child(_espresso_drip_particles)
+
 	_steamer_milk_bottle = _cylinder("SteamerMilkBottleLive", 0.044, 0.20, Vector3(1.78, 1.22, -2.05), Color(0.95, 0.94, 0.90), 0.28, false)
 	_steamer_milk_bottle.visible = false
 
@@ -443,6 +472,8 @@ func _on_station_mechanic_triggered(kind: String, payload: Dictionary) -> void:
 			_espresso_ting_player.play()
 		if is_instance_valid(_espresso_shot_glass):
 			_espresso_shot_glass.visible = true
+		if is_instance_valid(_espresso_drip_particles):
+			_espresso_drip_particles.emitting = true
 	elif kind in ["milk_type", "milk"]:
 		if is_instance_valid(_steamer_milk_bottle):
 			_steamer_milk_bottle.visible = true
@@ -481,6 +512,8 @@ func _update_bar_station_live_props(delta: float) -> void:
 				_steamer_pitcher_active.rotation = Vector3.ZERO
 			if is_instance_valid(_steamer_vapor_particles):
 				_steamer_vapor_particles.emitting = false
+			if is_instance_valid(_espresso_drip_particles):
+				_espresso_drip_particles.emitting = false
 
 	if is_instance_valid(_counter_work_cup):
 		var show_on_counter := false
@@ -584,14 +617,92 @@ func _build_service_bar() -> void:
 	_box_layered("Backbar lower cabinet", Vector3(8.2, 0.94, 0.82), Vector3(-1.7, 0.47, -6.28), WOOD_OAK, 0.66, true, LAYER_FURNITURE)
 	_box_layered("Backbar stone worktop", Vector3(8.3, 0.09, 0.90), Vector3(-1.7, 0.985, -6.28), Color(0.18, 0.20, 0.19), 0.28, false, 0)
 
-	# 1. Mesin Kasir POS 2026 (Blender 5.3 GLB + Live Dual-Screen Displays)
+	# 1. Mesin Kasir Windows 11 Coffee Shop Order OS (Blender 5.3 GLB + Windows 11 Fluent Barista Touch Screen)
 	var pos_model := _instantiate_blender_asset("POS2026TerminalModel", "res://assets/models/pos_2026.glb", Vector3(-2.2, 1.12, -1.75), 0.0)
 	if pos_model == null:
 		_box_layered("POS cash drawer", Vector3(0.56, 0.11, 0.44), Vector3(-2.2, 1.175, -1.75), IRON_BLACK, 0.28, false, 0)
 		_box_layered("POS dual bezel housing", Vector3(0.68, 0.42, 0.05), Vector3(-2.2, 1.56, -1.75), IRON_BLACK, 0.20, false, 0)
 		_box_layered("POS receipt printer", Vector3(0.17, 0.16, 0.20), Vector3(-2.59, 1.20, -1.77), IRON_BLACK, 0.26, false, 0)
 		_box_layered("POS NFC QRIS pad", Vector3(0.15, 0.05, 0.20), Vector3(-1.81, 1.145, -1.63), IRON_BLACK, 0.22, false, 0)
-	_add_station_plaque("KASIR POS 2026", Vector3(-2.2, 1.05, -2.35))
+	_add_station_plaque("MESIN KASIR", Vector3(-2.2, 1.05, -2.35))
+
+	# Windows 11 Desktop & Coffee Shop Order OS UI Panel on Barista Screen (facing -Z toward barista)
+	var win11_wall := _box_layered("Win11DesktopWallpaper", Vector3(0.60, 0.34, 0.004), Vector3(-2.2, 1.56, -1.782), Color(0.09, 0.15, 0.26), 0.15, false, 0)
+	var w11_mat := win11_wall.material_override as StandardMaterial3D
+	w11_mat.emission_enabled = true
+	w11_mat.emission = Color(0.10, 0.22, 0.42)
+	w11_mat.emission_energy_multiplier = 0.75
+
+	var win11_window := _box_layered("Win11OrderOSWindow", Vector3(0.55, 0.27, 0.004), Vector3(-2.2, 1.575, -1.786), Color(0.95, 0.97, 0.99), 0.18, false, 0)
+	var ww_mat := win11_window.material_override as StandardMaterial3D
+	ww_mat.emission_enabled = true
+	ww_mat.emission = Color(0.88, 0.93, 0.98)
+	ww_mat.emission_energy_multiplier = 0.55
+
+	var win11_titlebar := _box_layered("Win11WindowTitlebar", Vector3(0.55, 0.036, 0.005), Vector3(-2.2, 1.692, -1.788), Color(0.08, 0.36, 0.68), 0.18, false, 0)
+	(win11_titlebar.material_override as StandardMaterial3D).emission_enabled = true
+	(win11_titlebar.material_override as StandardMaterial3D).emission = Color(0.10, 0.42, 0.80)
+
+	var win11_title_lbl := Label3D.new()
+	win11_title_lbl.name = "Win11TitlebarLabel"
+	win11_title_lbl.position = Vector3(-2.2, 1.692, -1.793)
+	win11_title_lbl.rotation.y = PI
+	win11_title_lbl.text = "⊞ CoffeePOS 11 — Kasir Utama          —   □   ✕"
+	win11_title_lbl.font_size = 11
+	win11_title_lbl.pixel_size = 0.0014
+	win11_title_lbl.modulate = Color.WHITE
+	add_child(win11_title_lbl)
+
+	# POS Live Sales Bar Chart inside Windows 11 App (right side of POS window)
+	var chart_heights := [0.042, 0.068, 0.054, 0.084]
+	var chart_colors := [Color(0.15, 0.56, 0.92), Color(0.16, 0.72, 0.48), Color(0.92, 0.68, 0.18), Color(0.24, 0.48, 0.88)]
+	for ch_i in range(chart_heights.size()):
+		var bh: float = chart_heights[ch_i]
+		var bar_mesh := _box_layered(
+			"Win11SalesChartBar_%d" % ch_i,
+			Vector3(0.022, bh, 0.006),
+			Vector3(-2.41 + float(ch_i) * 0.030, 1.545 + bh * 0.5, -1.790),
+			chart_colors[ch_i],
+			0.18,
+			false,
+			0
+		)
+		(bar_mesh.material_override as StandardMaterial3D).emission_enabled = true
+		(bar_mesh.material_override as StandardMaterial3D).emission = chart_colors[ch_i]
+
+	var win11_taskbar := _box_layered("Win11CenteredTaskbar", Vector3(0.60, 0.028, 0.005), Vector3(-2.2, 1.405, -1.787), Color(0.07, 0.10, 0.16), 0.18, false, 0)
+	for tb_i in range(4):
+		var tb_col := Color(0.12, 0.56, 0.98) if tb_i == 0 else Color(0.82, 0.88, 0.95)
+		var tb_icon := _box_layered("Win11TaskbarIcon_%d" % tb_i, Vector3(0.018, 0.018, 0.006), Vector3(-2.245 + float(tb_i) * 0.03, 1.405, -1.790), tb_col, 0.15, false, 0)
+		(tb_icon.material_override as StandardMaterial3D).emission_enabled = true
+		(tb_icon.material_override as StandardMaterial3D).emission = tb_col
+
+	var win11_tray := Label3D.new()
+	win11_tray.name = "Win11SystemTray"
+	win11_tray.position = Vector3(-2.42, 1.405, -1.792)
+	win11_tray.rotation.y = PI
+	win11_tray.text = "Wi-Fi  🔊  09:49"
+	win11_tray.font_size = 9
+	win11_tray.pixel_size = 0.0013
+	win11_tray.modulate = Color(0.88, 0.92, 0.98)
+	add_child(win11_tray)
+
+	_win11_accept_btn_mesh = _box_layered("Win11AcceptOrderButton", Vector3(0.22, 0.056, 0.006), Vector3(-2.2, 1.475, -1.790), Color(0.08, 0.58, 0.34), 0.18, false, 0)
+	var acc_mat := _win11_accept_btn_mesh.material_override as StandardMaterial3D
+	acc_mat.emission_enabled = true
+	acc_mat.emission = Color(0.12, 0.76, 0.44)
+	acc_mat.emission_energy_multiplier = 0.9
+
+	_win11_status_lbl = Label3D.new()
+	_win11_status_lbl.name = "Win11AcceptButtonLabel"
+	_win11_status_lbl.position = Vector3(-2.2, 1.475, -1.796)
+	_win11_status_lbl.rotation.y = PI
+	_win11_status_lbl.text = "✓ ACCEPT ORDER"
+	_win11_status_lbl.font_size = 14
+	_win11_status_lbl.pixel_size = 0.0018
+	_win11_status_lbl.modulate = Color.WHITE
+	_win11_status_lbl.outline_size = 3
+	add_child(_win11_status_lbl)
 
 	_customer_display = Label3D.new()
 	_customer_display.name = "Customer Order Display"
@@ -607,14 +718,14 @@ func _build_service_bar() -> void:
 
 	_barista_display = Label3D.new()
 	_barista_display.name = "Barista Register Display"
-	_barista_display.position = Vector3(-2.2, 1.56, -1.796)
+	_barista_display.position = Vector3(-2.2, 1.60, -1.796)
 	_barista_display.rotation.y = PI
-	_barista_display.text = "POS 2026 • SIAP\nQRIS • NFC • TUNAI"
-	_barista_display.font_size = 19
-	_barista_display.pixel_size = 0.0021
-	_barista_display.modulate = Color(0.92, 0.98, 0.88)
-	_barista_display.outline_size = 5
-	_barista_display.outline_modulate = Color(0.04, 0.12, 0.09)
+	_barista_display.text = "Windows 11 • CoffeeOrder OS\nSTAND BY • MENUNGGU ORDER"
+	_barista_display.font_size = 15
+	_barista_display.pixel_size = 0.0017
+	_barista_display.modulate = Color(0.08, 0.14, 0.22)
+	_barista_display.outline_size = 2
+	_barista_display.outline_modulate = Color(0.95, 0.97, 0.99)
 	_barista_display.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_barista_display.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(_barista_display)
@@ -813,16 +924,21 @@ func _refresh_customer_display() -> void:
 			]
 	if is_instance_valid(_barista_display):
 		if GameManager.current_order.is_empty():
-			_barista_display.text = "POS 2026 • SIAP\nMENUNGGU PELANGGAN"
+			_barista_display.text = "Windows 11 • CoffeeOrder OS\nMENUNGGU ORDER PELANGGAN"
+			if is_instance_valid(_win11_status_lbl):
+				_win11_status_lbl.text = "STAND BY"
 		else:
 			var batch_n := int(GameManager.call("get_same_drink_batch_count")) if GameManager.has_method("get_same_drink_batch_count") else 1
 			var batch_tag := " [BATCH x%d]" % batch_n if batch_n >= 2 else ""
-			_barista_display.text = "%s%s\n%s • %s" % [
-				str(GameManager.current_order.get("customer_name", "TAMU")).to_upper(),
+			_barista_display.text = "Windows 11 • Order #%s%s\n%s — %s (Rp %d)" % [
+				str(GameManager.current_order.get("order_code", "NEW")),
 				batch_tag,
-				str(GameManager.current_order.get("drink", "KOPI")).to_upper(),
-				str(GameManager.current_order.get("payment_method", "QRIS 2026")),
+				str(GameManager.current_order.get("customer_name", "TAMU")).to_upper(),
+				str(GameManager.current_order.get("drink", "KOPI")),
+				int(GameManager.current_order.get("price", 28000)),
 			]
+			if is_instance_valid(_win11_status_lbl):
+				_win11_status_lbl.text = "✓ ACCEPT ORDER" if GameManager.stage == "waiting" else "IN PROGRESS"
 
 
 func _extract_glb_seat_anchor_offset(chair_inst: Node3D, seat_type: String) -> Vector3:

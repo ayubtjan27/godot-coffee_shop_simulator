@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const CHARACTER_VISUAL = preload("res://scripts/character_visual.gd")
+const DIALOGUE_BANK = preload("res://scripts/customer_dialogue_bank.gd")
 const STAIR_BOTTOM := Vector3(6.11, 0.0, 1.35)
 const STAIR_LANDING := Vector3(6.11, 1.6, -2.11)
 const STAIR_TOP := Vector3(2.65, 3.2, -2.11)
@@ -63,6 +64,13 @@ var _umbrella_root: Node3D
 var _umbrella_open_ratio := 1.0
 var _umbrella_folding_state := "open"
 var _customer_seed := 0
+var _greeting_wave_arm: Node3D
+var _wave_timer := 0.0
+var _wave_clock := 0.0
+var _greeting_cooldown := 0.0
+var _greeting_bubble_timer := 0.0
+var _base_bubble_text := ""
+var _ambient_comment_timer := 6.5
 
 
 func _ready() -> void:
@@ -81,6 +89,8 @@ func _ready() -> void:
 	if is_instance_valid(_animation_player):
 		_animation_player.speed_scale = _random.randf_range(0.92, 1.08)
 	_build_customer_held_cup()
+	_build_greeting_wave_arm()
+	_ambient_comment_timer = _random.randf_range(4.5, 9.0)
 	_last_progress_pos = global_position
 	GameManager.customer_served.connect(_on_customer_served)
 
@@ -160,6 +170,131 @@ func _build_customer_held_cup() -> void:
 	_visual_root.add_child(_held_cup)
 
 
+func _build_greeting_wave_arm() -> void:
+	_greeting_wave_arm = Node3D.new()
+	_greeting_wave_arm.name = "GreetingWaveArm"
+	_greeting_wave_arm.position = Vector3(0.20, 1.24, 0.06)
+	_greeting_wave_arm.visible = false
+
+	var sleeve_mat := StandardMaterial3D.new()
+	var sleeve_palette := [
+		Color(0.22, 0.34, 0.48),
+		Color(0.42, 0.24, 0.20),
+		Color(0.18, 0.36, 0.28),
+		Color(0.38, 0.32, 0.24),
+	]
+	sleeve_mat.albedo_color = sleeve_palette[absi(_customer_seed) % sleeve_palette.size()]
+	sleeve_mat.roughness = 0.68
+
+	var skin_mat := StandardMaterial3D.new()
+	skin_mat.albedo_color = Color(0.84, 0.65, 0.50)
+	skin_mat.roughness = 0.55
+
+	var arm_mesh_inst := MeshInstance3D.new()
+	arm_mesh_inst.name = "WaveForearm"
+	var arm_cyl := CylinderMesh.new()
+	arm_cyl.top_radius = 0.030
+	arm_cyl.bottom_radius = 0.036
+	arm_cyl.height = 0.28
+	arm_mesh_inst.mesh = arm_cyl
+	arm_mesh_inst.material_override = sleeve_mat
+	arm_mesh_inst.position = Vector3(0.06, 0.14, 0.08)
+	arm_mesh_inst.rotation_degrees = Vector3(-18.0, 0.0, -20.0)
+	_greeting_wave_arm.add_child(arm_mesh_inst)
+
+	var palm_inst := MeshInstance3D.new()
+	palm_inst.name = "WaveOpenHand"
+	var palm_box := BoxMesh.new()
+	palm_box.size = Vector3(0.072, 0.095, 0.026)
+	palm_inst.mesh = palm_box
+	palm_inst.material_override = skin_mat
+	palm_inst.position = Vector3(0.11, 0.29, 0.12)
+	palm_inst.rotation_degrees = Vector3(-12.0, 8.0, -16.0)
+	_greeting_wave_arm.add_child(palm_inst)
+
+	_visual_root.add_child(_greeting_wave_arm)
+
+
+func trigger_passing_greeting(custom_greeting: String = "", duration_sec: float = 1.45) -> void:
+	var short_greetings: Array[String] = ["Hai! 👋", "Halo! 👋", "Hii! 👋"]
+	var line: String = custom_greeting if not custom_greeting.is_empty() else short_greetings[_random.randi_range(0, short_greetings.size() - 1)]
+	_wave_timer = 1.35
+	_wave_clock = 0.0
+	_greeting_cooldown = 22.0
+	_greeting_bubble_timer = duration_sec
+	if is_instance_valid(_greeting_wave_arm):
+		_greeting_wave_arm.visible = true
+	_show_temporary_greeting_bubble("%s\n%s" % [customer_name, line])
+
+
+func interact_with_barista(time_phase: String) -> String:
+	var drink_name := str(order.get("drink", ""))
+	var reply := DIALOGUE_BANK.build_contextual_chat(_random, time_phase, _state, drink_name, customer_name)
+	var bubble_line := reply
+	var colon_idx := reply.find(": ")
+	if colon_idx >= 0:
+		bubble_line = reply.substr(colon_idx + 2)
+	trigger_passing_greeting(bubble_line, 4.2)
+	return reply
+
+
+func get_customer_state() -> String:
+	return _state
+
+
+func _show_temporary_greeting_bubble(greeting_text: String) -> void:
+	if not is_instance_valid(_order_bubble):
+		set_order_bubble(greeting_text)
+		_base_bubble_text = customer_name
+	else:
+		if _greeting_bubble_timer <= 0.01 or _base_bubble_text.is_empty():
+			_base_bubble_text = _order_bubble.text
+		_order_bubble.text = greeting_text
+	if is_instance_valid(_order_bubble):
+		_order_bubble.modulate = Color(0.72, 0.98, 0.84)
+
+
+func _update_social_and_dialogue(delta: float) -> void:
+	if _greeting_cooldown > 0.0:
+		_greeting_cooldown = maxf(0.0, _greeting_cooldown - delta)
+
+	if _wave_timer > 0.0:
+		_wave_timer = maxf(0.0, _wave_timer - delta)
+		_wave_clock += delta * 11.5
+		if is_instance_valid(_greeting_wave_arm):
+			_greeting_wave_arm.visible = true
+			_greeting_wave_arm.rotation_degrees = Vector3(
+				-12.0 + sin(_wave_clock * 0.5) * 6.0,
+				10.0,
+				sin(_wave_clock) * 24.0 - 12.0
+			)
+		if _wave_timer <= 0.0 and is_instance_valid(_greeting_wave_arm):
+			_greeting_wave_arm.visible = false
+			_greeting_wave_arm.rotation_degrees = Vector3.ZERO
+
+	if _greeting_bubble_timer > 0.0:
+		_greeting_bubble_timer = maxf(0.0, _greeting_bubble_timer - delta)
+		if _greeting_bubble_timer <= 0.0:
+			set_order_bubble(customer_name)
+
+	if _greeting_cooldown <= 0.0 and _state != "leaving" and is_inside_tree():
+		var scene_root := get_tree().current_scene
+		if is_instance_valid(scene_root):
+			var player := scene_root.get_node_or_null("PlayerBarista") as Node3D
+			if is_instance_valid(player):
+				var vert_gap := absf(player.global_position.y - global_position.y)
+				var flat_gap := Vector2(
+					player.global_position.x - global_position.x,
+					player.global_position.z - global_position.z
+				).length()
+				if vert_gap < 1.15 and flat_gap <= 2.35:
+					trigger_passing_greeting()
+
+
+func _refresh_stage_informative_bubble() -> void:
+	set_order_bubble(customer_name)
+
+
 func _exit_tree() -> void:
 	if GameManager.customer_served.is_connected(_on_customer_served):
 		GameManager.customer_served.disconnect(_on_customer_served)
@@ -183,7 +318,6 @@ func assign_order(next_order: Dictionary, target: Vector3, next_state: String = 
 	order = next_order
 	customer_name = str(order.get("customer_name", "Guest"))
 	set_guest_name(customer_name)
-	set_order_bubble("%s\n%s" % [customer_name, order.get("drink", "Coffee")])
 	if target.distance_to(global_position) > 0.25:
 		move_to(target, next_state)
 	else:
@@ -207,6 +341,7 @@ func set_order_bubble(text: String) -> void:
 		_order_bubble.no_depth_test = false
 		add_child(_order_bubble)
 	_order_bubble.text = text
+	_base_bubble_text = text
 	if text.contains("PICK-UP") or text.contains("PICKUP"):
 		_order_bubble.modulate = Color(1.0, 0.92, 0.50)
 	else:
@@ -570,6 +705,7 @@ func _check_stuck_and_reroute(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_update_umbrella_transition(delta)
+	_update_social_and_dialogue(delta)
 	if (
 		_state == "idle"
 		or _state == "queue_idle"
@@ -751,8 +887,7 @@ func _complete_move() -> void:
 			visual_offset = marker.get_meta("visual_offset")
 		_visual_root.position = visual_offset
 		CHARACTER_VISUAL.set_sitting(_animation_player, true, _visual_root)
-		if is_instance_valid(_order_bubble):
-			_order_bubble.text = "%s\nMENIKMATI KOPI" % customer_name
+		set_order_bubble(customer_name)
 		_state = "seated"
 		_idle_time = 0.0
 	elif _state == "seat_exit":
@@ -768,12 +903,15 @@ func _complete_move() -> void:
 		move_to(_exit_position, "leaving")
 	elif _state == "counter":
 		_state = "waiting"
+		_refresh_stage_informative_bubble()
 		GameManager.customer_at_counter.emit(self)
 	elif _state == "queue":
 		_state = "queue_idle"
 		rotation.y = PI
+		_refresh_stage_informative_bubble()
 	elif _state == "pickup_travel":
 		_state = "pickup_wait"
+		_refresh_stage_informative_bubble()
 		GameManager.customer_at_pickup.emit(self)
 	elif _state == "self_service_travel":
 		_state = "self_service_wait"

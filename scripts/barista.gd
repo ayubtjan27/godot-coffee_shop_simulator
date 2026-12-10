@@ -109,14 +109,22 @@ var _fpp_cup_ice_root: Node3D
 var _fpp_prop_root: Node3D
 var _fpp_spoon: MeshInstance3D
 var _fpp_sugar_prop: MeshInstance3D
+var _fpp_milk_jug_prop: MeshInstance3D
 var _fpp_ice_scoop: MeshInstance3D
 var _fpp_brown_bag: Node3D
+var _fpp_right_portafilter: Node3D
+var _fpp_right_grip_fingers: Array[Node3D] = []
+var _fpp_right_index_finger: Node3D
+var _fpp_body_lean_offset := Vector3.ZERO
 var _cup_appearance_key := ""
 var _action_anim_kind := ""
 var _action_anim_timer := 0.0
 var _action_anim_duration := 0.0
 var _door_gesture_timer := 0.0
 var _door_gesture_use_left := false
+var _skeleton_3d: Skeleton3D
+var _palm_r_bone_idx := -1
+var _active_tpp_pose := ""
 
 
 func _build_held_cup() -> void:
@@ -169,6 +177,29 @@ func _build_held_cup() -> void:
 
 	_held_cup_ice_root = _make_cup_ice_cubes(_held_cup, 1.0)
 	_visual_root.add_child(_held_cup)
+	_cache_arm_bones()
+
+
+func _cache_arm_bones() -> void:
+	if not is_instance_valid(_visual_root):
+		return
+	_skeleton_3d = _visual_root.find_child("Skeleton3D", true, false) as Skeleton3D
+	if not is_instance_valid(_skeleton_3d):
+		return
+	for i in range(_skeleton_3d.get_bone_count()):
+		var bname := _skeleton_3d.get_bone_name(i).to_lower()
+		if _palm_r_bone_idx < 0 and (bname == "palm.r" or bname.contains("hand.r") or bname.contains("righthand")):
+			_palm_r_bone_idx = i
+
+
+func face_station(station_pos: Vector3) -> void:
+	var target_z := -1.75 if station_pos.z < -2.0 else station_pos.z
+	var dx := station_pos.x - global_position.x
+	var dz := target_z - global_position.z
+	if absf(dx) < 0.05 and absf(dz) < 0.05:
+		rotation.y = 0.0
+	else:
+		rotation.y = atan2(dx, dz)
 
 
 func _build_fpp_hands() -> void:
@@ -192,7 +223,7 @@ func _build_fpp_hands() -> void:
 
 	_fpp_held_cup = Node3D.new()
 	_fpp_held_cup.name = "FPPHeldCup"
-	_fpp_held_cup.position = Vector3(-0.03, 0.05, -0.08)
+	_fpp_held_cup.position = Vector3(-0.042, 0.048, -0.068)
 	_fpp_held_cup.visible = false
 	var cup_mesh := MeshInstance3D.new()
 	_fpp_held_cup_mesh = cup_mesh
@@ -331,6 +362,18 @@ func _build_fpp_barista_tools() -> void:
 	_fpp_sugar_prop.visible = false
 	_fpp_prop_root.add_child(_fpp_sugar_prop)
 
+	_fpp_milk_jug_prop = MeshInstance3D.new()
+	_fpp_milk_jug_prop.name = "MilkPitcherLeftProp"
+	var mj_mesh := CylinderMesh.new()
+	mj_mesh.top_radius = 0.038
+	mj_mesh.bottom_radius = 0.044
+	mj_mesh.height = 0.115
+	_fpp_milk_jug_prop.mesh = mj_mesh
+	_fpp_milk_jug_prop.material_override = steel_mat
+	_fpp_milk_jug_prop.position = Vector3(0.04, 0.05, -0.08)
+	_fpp_milk_jug_prop.visible = false
+	_fpp_prop_root.add_child(_fpp_milk_jug_prop)
+
 	_fpp_ice_scoop = MeshInstance3D.new()
 	_fpp_ice_scoop.name = "IceScoopTool"
 	var sc_mesh := BoxMesh.new()
@@ -355,6 +398,30 @@ func _build_fpp_barista_tools() -> void:
 	bag_body.material_override = kraft_mat
 	_fpp_brown_bag.add_child(bag_body)
 	_fpp_prop_root.add_child(_fpp_brown_bag)
+
+	_fpp_right_portafilter = Node3D.new()
+	_fpp_right_portafilter.name = "FPPRightPortafilter"
+	_fpp_right_portafilter.position = Vector3(-0.02, 0.03, -0.09)
+	_fpp_right_portafilter.visible = false
+	var pf_basket := MeshInstance3D.new()
+	var pfb_mesh := CylinderMesh.new()
+	pfb_mesh.top_radius = 0.036
+	pfb_mesh.bottom_radius = 0.032
+	pfb_mesh.height = 0.034
+	pf_basket.mesh = pfb_mesh
+	pf_basket.material_override = steel_mat
+	pf_basket.position = Vector3(0.0, 0.0, -0.08)
+	_fpp_right_portafilter.add_child(pf_basket)
+	var pf_handle := MeshInstance3D.new()
+	var pfh_mesh := BoxMesh.new()
+	pfh_mesh.size = Vector3(0.022, 0.022, 0.12)
+	pf_handle.mesh = pfh_mesh
+	var pf_dark := StandardMaterial3D.new()
+	pf_dark.albedo_color = Color(0.10, 0.11, 0.12)
+	pf_handle.material_override = pf_dark
+	pf_handle.position = Vector3(0.0, 0.0, -0.01)
+	_fpp_right_portafilter.add_child(pf_handle)
+	_fpp_right_hand.add_child(_fpp_right_portafilter)
 
 
 func is_holding_cup() -> bool:
@@ -389,36 +456,66 @@ func play_barista_station_gesture(action_kind: String, duration: float = 0.75) -
 func _create_single_fpp_arm(node_name: String, side_sign: float, skin_mat: StandardMaterial3D, cuff_mat: StandardMaterial3D) -> Node3D:
 	var arm_root := Node3D.new()
 	arm_root.name = node_name
-	arm_root.position = Vector3(side_sign * 0.21, -0.23, -0.34)
+	arm_root.position = Vector3(side_sign * 0.21, -0.22, -0.34)
 
 	var sleeve := MeshInstance3D.new()
 	var smesh := BoxMesh.new()
-	smesh.size = Vector3(0.078, 0.076, 0.22)
+	smesh.size = Vector3(0.080, 0.076, 0.23)
 	sleeve.mesh = smesh
 	sleeve.material_override = cuff_mat
-	sleeve.position = Vector3(side_sign * 0.03, -0.05, 0.12)
-	sleeve.rotation_degrees = Vector3(16.0, -side_sign * 10.0, 0.0)
+	sleeve.position = Vector3(side_sign * 0.03, -0.048, 0.125)
+	sleeve.rotation_degrees = Vector3(15.0, -side_sign * 10.0, 0.0)
 	sleeve.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arm_root.add_child(sleeve)
 
+	var wrist := MeshInstance3D.new()
+	var wmesh := BoxMesh.new()
+	wmesh.size = Vector3(0.066, 0.044, 0.055)
+	wrist.mesh = wmesh
+	wrist.material_override = skin_mat
+	wrist.position = Vector3(side_sign * 0.008, -0.012, 0.015)
+	wrist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	arm_root.add_child(wrist)
+
 	var palm := MeshInstance3D.new()
 	var pmesh := BoxMesh.new()
-	pmesh.size = Vector3(0.072, 0.038, 0.095)
+	pmesh.size = Vector3(0.074, 0.036, 0.088)
 	palm.mesh = pmesh
 	palm.material_override = skin_mat
-	palm.position = Vector3(0.0, 0.0, -0.02)
+	palm.position = Vector3(0.0, 0.0, -0.025)
 	palm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arm_root.add_child(palm)
 
 	var thumb := MeshInstance3D.new()
+	thumb.name = "ThumbFinger"
 	var tmesh := BoxMesh.new()
-	tmesh.size = Vector3(0.024, 0.024, 0.048)
+	tmesh.size = Vector3(0.022, 0.022, 0.052)
 	thumb.mesh = tmesh
 	thumb.material_override = skin_mat
-	thumb.position = Vector3(-side_sign * 0.042, 0.008, -0.025)
-	thumb.rotation_degrees = Vector3(0.0, side_sign * 24.0, 0.0)
+	thumb.position = Vector3(-side_sign * 0.044, 0.012, -0.035)
+	thumb.rotation_degrees = Vector3(0.0, side_sign * 28.0, 0.0)
 	thumb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	arm_root.add_child(thumb)
+
+	for f_idx in range(4):
+		var finger_pivot := Node3D.new()
+		finger_pivot.name = "FingerPivot_%d" % f_idx
+		var fx := (-0.026 + float(f_idx) * 0.0175) * (-side_sign)
+		finger_pivot.position = Vector3(fx, 0.004, -0.068)
+		var fmesh_inst := MeshInstance3D.new()
+		var fbox := BoxMesh.new()
+		var flen := 0.046 if f_idx in [1, 2] else 0.040
+		fbox.size = Vector3(0.015, 0.016, flen)
+		fmesh_inst.mesh = fbox
+		fmesh_inst.material_override = skin_mat
+		fmesh_inst.position = Vector3(0.0, 0.0, -flen * 0.5)
+		fmesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		finger_pivot.add_child(fmesh_inst)
+		arm_root.add_child(finger_pivot)
+		if side_sign > 0.0:
+			_fpp_right_grip_fingers.append(finger_pivot)
+			if f_idx == 0:
+				_fpp_right_index_finger = finger_pivot
 	return arm_root
 
 
@@ -439,7 +536,11 @@ func _update_held_cup(delta: float) -> void:
 			var current_kind := ""
 			if current_step < recipe_steps.size():
 				current_kind = str(recipe_steps[current_step].get("kind", ""))
-			holding = not ["espresso", "milk_type", "milk"].has(current_kind)
+			holding = not ["espresso"].has(current_kind)
+			if _action_anim_kind == "beans" and _action_anim_timer < _action_anim_duration * 0.52:
+				holding = false
+			elif _action_anim_kind == "espresso" and _action_anim_timer > _action_anim_duration * 0.24:
+				holding = false
 	_update_cup_appearance(order, manager)
 
 	if is_instance_valid(_held_cup):
@@ -461,12 +562,43 @@ func _update_held_cup(delta: float) -> void:
 		if _action_anim_timer <= 0.0:
 			_action_anim_kind = ""
 
+	if not is_fpp and not _is_sitting and is_instance_valid(_animation_player):
+		var desired_pose := ""
+		var loop_pose := true
+		if _action_anim_timer > 0.0:
+			match _action_anim_kind:
+				"pos_accept":
+					desired_pose = "Cashier_Action"
+				"sugar_liquid", "sugar_cube", "syrup", "milk_type", "milk", "ice":
+					desired_pose = "Pour_Action"
+				"mix":
+					desired_pose = "Mix_Action"
+				_:
+					desired_pose = "Brew_Action"
+			loop_pose = true
+		elif holding:
+			desired_pose = "HoldCup_Walk" if _is_walking else "HoldCup_Idle"
+			loop_pose = true
+		else:
+			desired_pose = "Walk" if _is_walking else "Idle"
+			loop_pose = true
+		if desired_pose != _active_tpp_pose:
+			_active_tpp_pose = desired_pose
+			CHARACTER_VISUAL.play_barista_pose(_animation_player, desired_pose, loop_pose)
+
+	if is_instance_valid(_held_cup) and _held_cup.visible and not is_fpp and is_instance_valid(_skeleton_3d) and _palm_r_bone_idx >= 0:
+		var bone_pose := _skeleton_3d.get_bone_global_pose(_palm_r_bone_idx)
+		var world_hand_pos := _skeleton_3d.global_transform * bone_pose.origin
+		if is_inside_tree():
+			_held_cup.global_position = world_hand_pos + global_transform.basis.z * 0.05 + Vector3(0.0, 0.04, 0.0)
+
 	if is_instance_valid(_fpp_hands_root):
 		_fpp_hands_root.visible = is_fpp
+		_fpp_body_lean_offset = Vector3.ZERO
 		if is_fpp:
 			var speed_ratio := clampf(Vector2(velocity.x, velocity.z).length() / maxf(0.1, walk_speed), 0.0, 1.2)
 			_fpp_sway_clock += delta * (7.5 if speed_ratio > 0.1 else 2.2)
-			var sway_amp := 0.014 * speed_ratio + (0.012 if is_brewing else 0.003)
+			var sway_amp := 0.012 * speed_ratio + (0.008 if is_brewing else 0.003)
 			var door_phase := sin((1.0 - _door_gesture_timer / 0.55) * PI) if _door_gesture_timer > 0.0 else 0.0
 			var act_phase := (1.0 - _action_anim_timer / maxf(0.01, _action_anim_duration)) if _action_anim_timer > 0.0 else 0.0
 			var act_arc := sin(act_phase * PI)
@@ -474,24 +606,33 @@ func _update_held_cup(delta: float) -> void:
 			if is_instance_valid(_fpp_spoon):
 				_fpp_spoon.visible = _action_anim_kind == "mix"
 			if is_instance_valid(_fpp_sugar_prop):
-				_fpp_sugar_prop.visible = _action_anim_kind in ["sugar_liquid", "sugar_cube"]
+				_fpp_sugar_prop.visible = _action_anim_kind in ["sugar_liquid", "sugar_cube", "syrup"]
 				if _fpp_sugar_prop.visible:
 					var sm := _fpp_sugar_prop.material_override as StandardMaterial3D
-					if _action_anim_kind == "sugar_liquid":
-						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.032, 0.075, 0.032)
+					if _action_anim_kind in ["sugar_liquid", "syrup"]:
+						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.032, 0.078, 0.032)
 						sm.albedo_color = Color(0.52, 0.30, 0.12)
 					else:
-						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.022, 0.022, 0.022)
+						(_fpp_sugar_prop.mesh as BoxMesh).size = Vector3(0.024, 0.024, 0.024)
 						sm.albedo_color = Color(0.96, 0.94, 0.89)
+			if is_instance_valid(_fpp_milk_jug_prop):
+				_fpp_milk_jug_prop.visible = _action_anim_kind in ["milk_type", "milk"]
 			if is_instance_valid(_fpp_ice_scoop):
 				_fpp_ice_scoop.visible = _action_anim_kind == "ice"
 			if is_instance_valid(_fpp_brown_bag):
 				_fpp_brown_bag.visible = _action_anim_kind == "pack_takeaway"
+			if is_instance_valid(_fpp_right_portafilter):
+				_fpp_right_portafilter.visible = (
+					(_action_anim_kind == "beans" and act_phase >= 0.48 and act_phase <= 0.92)
+					or (_action_anim_kind == "espresso" and act_phase <= 0.36)
+				)
 
 			var left_offset := Vector3.ZERO
 			var right_offset := Vector3.ZERO
 			var left_rot := Vector3.ZERO
 			var right_rot := Vector3.ZERO
+			var pointing_touch := false
+			var releasing_cup := false
 
 			if door_phase > 0.0:
 				if _door_gesture_use_left:
@@ -501,40 +642,96 @@ func _update_held_cup(delta: float) -> void:
 					right_offset = Vector3(-0.06, 0.10, -0.18) * door_phase
 					right_rot = Vector3(-18.0, 12.0, 0.0) * door_phase
 
+			var forward_flat := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
 			match _action_anim_kind:
-				"espresso", "beans", "milk_type", "milk":
-					left_offset += Vector3(0.04, 0.06 * act_arc, -0.14 * act_arc)
-					right_offset += Vector3(-0.03, 0.05 * act_arc, -0.12 * act_arc)
-				"sugar_liquid", "sugar_cube":
-					left_offset += Vector3(0.18 * act_arc, 0.11 * act_arc, -0.07 * act_arc)
-					left_rot += Vector3(0.0, 0.0, -38.0 * act_arc)
-				"ice":
-					left_offset += Vector3(0.17 * act_arc, 0.10 * act_arc, -0.08 * act_arc)
-					left_rot += Vector3(-24.0 * act_arc, 0.0, -28.0 * act_arc)
+				"pos_accept":
+					pointing_touch = true
+					_fpp_body_lean_offset = forward_flat * (0.06 * act_arc)
+					right_offset += Vector3(-0.11 * act_arc, 0.16 * act_arc, -0.24 * act_arc)
+					right_rot += Vector3(-22.0 * act_arc, 14.0 * act_arc, 0.0)
+				"cup_pickup":
+					_fpp_body_lean_offset = forward_flat * (0.14 * act_arc) + Vector3(0.0, -0.025 * act_arc, 0.0)
+					var reach_t := sin(minf(1.0, act_phase * 1.35) * PI)
+					right_offset += Vector3(-0.04 * reach_t, 0.08 * reach_t, -0.25 * reach_t)
+					right_rot += Vector3(-16.0 * reach_t, 12.0 * reach_t, -18.0 * reach_t)
+				"beans":
+					if act_phase < 0.48:
+						var slow_t := act_phase / 0.48
+						var place_curve := sin(slow_t * PI * 0.5)
+						_fpp_body_lean_offset = forward_flat * (0.11 * place_curve)
+						right_offset += Vector3(-0.05 * place_curve, -0.03 * place_curve, -0.22 * place_curve)
+						right_rot += Vector3(10.0 * place_curve, 0.0, 26.0 * slow_t)
+						releasing_cup = slow_t > 0.68
+					else:
+						var pf_t := (act_phase - 0.48) / 0.52
+						var pf_arc := sin(pf_t * PI)
+						right_offset += Vector3(0.07 * pf_arc, 0.07 * pf_arc, -0.19 * pf_arc)
+						right_rot += Vector3(-18.0 * pf_arc, -14.0 * pf_arc, 0.0)
+						left_offset += Vector3(0.09 * pf_arc, 0.08 * pf_arc, -0.16 * pf_arc)
+				"espresso":
+					if act_phase < 0.36:
+						var lock_t := sin((act_phase / 0.36) * PI)
+						right_offset += Vector3(-0.06 * lock_t, 0.06 * lock_t, -0.20 * lock_t)
+						right_rot += Vector3(-14.0 * lock_t, 22.0 * lock_t, 0.0)
+					elif act_phase < 0.74:
+						var press_t := sin(((act_phase - 0.36) / 0.38) * PI)
+						pointing_touch = true
+						_fpp_body_lean_offset = forward_flat * (0.08 * press_t)
+						left_offset += Vector3(0.08 * press_t, 0.15 * press_t, -0.21 * press_t)
+						right_offset += Vector3(-0.08 * press_t, 0.15 * press_t, -0.21 * press_t)
+						left_rot += Vector3(-20.0 * press_t, -10.0 * press_t, 0.0)
+						right_rot += Vector3(-20.0 * press_t, 10.0 * press_t, 0.0)
+					else:
+						var pickup_t := sin(((act_phase - 0.74) / 0.26) * PI)
+						right_offset += Vector3(-0.05 * pickup_t, -0.02 * pickup_t, -0.19 * pickup_t)
+				"sugar_liquid", "sugar_cube", "syrup", "milk_type", "milk", "ice":
+					var hold_fwd := clampf(act_arc * 1.25, 0.0, 1.0)
+					right_offset += Vector3(-0.06 * hold_fwd, 0.04 * hold_fwd, -0.13 * hold_fwd)
+					left_offset += Vector3(0.20 * act_arc, 0.13 * act_arc, -0.16 * act_arc)
+					left_rot += Vector3(-20.0 * act_arc, 0.0, -42.0 * act_arc)
 				"mix":
 					var stir_angle := act_phase * TAU * 2.5
-					left_offset += Vector3(0.18 + cos(stir_angle) * 0.018, 0.12, -0.05 + sin(stir_angle) * 0.018)
-				"pack_takeaway":
-					left_offset += Vector3(0.10 * act_arc, 0.03 * act_arc, -0.08 * act_arc)
-					right_offset += Vector3(-0.08 * act_arc, 0.08 * sin(act_phase * PI), -0.08 * act_arc)
+					right_offset += Vector3(-0.05, 0.03, -0.11)
+					left_offset += Vector3(0.18 + cos(stir_angle) * 0.018, 0.12, -0.12 + sin(stir_angle) * 0.018)
+				"pack_takeaway", "place_dinein":
+					_fpp_body_lean_offset = forward_flat * (0.10 * act_arc)
+					left_offset += Vector3(0.10 * act_arc, 0.03 * act_arc, -0.12 * act_arc)
+					right_offset += Vector3(-0.08 * act_arc, 0.06 * act_arc, -0.16 * act_arc)
+
+			for f_idx in range(_fpp_right_grip_fingers.size()):
+				var fpivot := _fpp_right_grip_fingers[f_idx]
+				if not is_instance_valid(fpivot):
+					continue
+				if pointing_touch:
+					fpivot.rotation_degrees = Vector3(-4.0, 0.0, 0.0) if f_idx == 0 else Vector3(68.0, 0.0, 0.0)
+				elif releasing_cup:
+					fpivot.rotation_degrees = Vector3(8.0, -6.0, 0.0)
+				elif holding:
+					fpivot.rotation_degrees = Vector3(54.0 + float(f_idx) * 4.0, 18.0, 12.0)
+				else:
+					fpivot.rotation_degrees = Vector3(16.0 + float(f_idx) * 3.0, 0.0, 0.0)
 
 			if is_instance_valid(_fpp_left_hand):
-				var reach := sin(_fpp_sway_clock * 1.6) * (0.035 if is_brewing and _action_anim_kind.is_empty() else 0.0)
+				var reach := sin(_fpp_sway_clock * 1.6) * (0.025 if is_brewing and _action_anim_kind.is_empty() else 0.0)
 				_fpp_left_hand.position = Vector3(
 					-0.21 + sin(_fpp_sway_clock) * sway_amp * 0.5,
-					-0.23 + absf(cos(_fpp_sway_clock)) * sway_amp,
+					-0.22 + absf(cos(_fpp_sway_clock)) * sway_amp,
 					-0.34 - (0.03 if is_brewing else 0.0) - reach
 				) + left_offset
 				_fpp_left_hand.rotation_degrees = left_rot
 			if is_instance_valid(_fpp_right_hand):
+				var cup_hold_rot := Vector3(6.0, 14.0, -62.0) if (holding and not pointing_touch and not releasing_cup) else Vector3.ZERO
 				_fpp_right_hand.position = Vector3(
 					0.21 - sin(_fpp_sway_clock) * sway_amp * 0.5,
-					-0.23 + absf(sin(_fpp_sway_clock)) * sway_amp,
-					-0.34 - (0.05 if holding else 0.0)
+					-0.21 + absf(sin(_fpp_sway_clock)) * sway_amp,
+					-0.34 - (0.06 if holding else 0.0)
 				) + right_offset
-				_fpp_right_hand.rotation_degrees = right_rot
-			if is_instance_valid(_fpp_held_cup):
-				_fpp_held_cup.visible = holding
+				_fpp_right_hand.rotation_degrees = cup_hold_rot + right_rot
+				if is_instance_valid(_fpp_held_cup):
+					_fpp_held_cup.visible = holding
+					_fpp_held_cup.rotation_degrees = Vector3(-6.0, -14.0, 62.0)
+					_fpp_held_cup.position = Vector3(-0.045, 0.045, -0.055)
+			_update_camera()
 
 
 func _update_cup_appearance(order: Dictionary, manager: Node) -> void:
@@ -1008,6 +1205,8 @@ func _set_next_auto_waypoint() -> void:
 	_auto_waypoint_index += 1
 	if _auto_waypoint_index >= _auto_waypoints.size():
 		_auto_move_active = false
+		if _auto_move_target.z < -2.0 and _auto_move_target.y < 1.0:
+			face_station(_auto_move_target)
 		_finish_pending_seat()
 		return
 	navigation_agent.target_position = _auto_waypoints[_auto_waypoint_index]
@@ -1230,7 +1429,9 @@ func _set_walking(walking: bool) -> void:
 	if _is_walking == walking:
 		return
 	_is_walking = walking
-	CHARACTER_VISUAL.set_walking(_animation_player, walking)
+	if _action_anim_timer <= 0.0 and not is_holding_cup():
+		_active_tpp_pose = "Walk" if walking else "Idle"
+		CHARACTER_VISUAL.set_walking(_animation_player, walking)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1287,7 +1488,7 @@ func _update_camera() -> void:
 	if _camera_view_mode == "first_person_hands":
 		var eye_h := SITTING_PIVOT_HEIGHT if _is_sitting else 1.58
 		var forward_flat := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
-		var eye_pos := global_position + Vector3(0.0, eye_h, 0.0) + forward_flat * 0.10
+		var eye_pos := global_position + Vector3(0.0, eye_h, 0.0) + forward_flat * 0.10 + _fpp_body_lean_offset
 		if is_inside_tree():
 			_camera_pivot.global_position = eye_pos
 			_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
@@ -1303,89 +1504,38 @@ func _update_camera() -> void:
 			_camera.look_at(_camera_pivot.global_position + look_dir * 2.5, Vector3.UP)
 		return
 
-	# SPP frames waist-up (legs hidden below frame); TPP stays at a fixed rear tripod point behind the back with vertical tripod/head-level elevation & parallel horizontal gaze.
+	# SPP & TPP: Monster Hunter Outlanders style orbit camera locked to the character's face at screen center
 	var is_tpp := _camera_view_mode == "third_person_follow"
-	if is_tpp:
-		_camera.fov = 62.0
-		var base_tripod_h := SITTING_PIVOT_HEIGHT if _is_sitting else 1.18
-		var tripod_vertical_slide := clampf(-_camera_pitch * 1.15, -0.58, 0.62)
-		var tripod_h := clampf(base_tripod_h + tripod_vertical_slide, 0.52, 1.85)
-		var tripod_origin := global_position + Vector3(0.0, tripod_h, 0.0)
-		if is_inside_tree():
-			_camera_pivot.global_position = tripod_origin
-			_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
-		else:
-			_camera_pivot.position = Vector3(0.0, tripod_h, 0.0)
-			_camera_pivot.rotation = Vector3(0.0, _camera_yaw, 0.0)
-
-		var tpp_desired := _camera_distance
-		if is_instance_valid(_spring_arm):
-			_spring_arm.spring_length = tpp_desired
-		var tpp_safe := tpp_desired
-		if is_inside_tree() and is_instance_valid(_camera_shapecast) and get_world_3d() != null:
-			_camera_shapecast.target_position = Vector3(0.0, 0.0, -tpp_desired)
-			_camera_shapecast.force_shapecast_update()
-			if _camera_shapecast.is_colliding():
-				var sf := _camera_shapecast.get_closest_collision_safe_fraction()
-				tpp_safe = maxf(0.42, tpp_desired * sf - 0.05)
-		_effective_camera_distance = tpp_safe
-		_camera.position = Vector3(0.0, 0.0, -tpp_safe)
-
-		if is_inside_tree() and is_instance_valid(_ceiling_raycast) and get_world_3d() != null:
-			_ceiling_raycast.global_position = _camera.global_position
-			_ceiling_raycast.global_rotation = Vector3.ZERO
-			_ceiling_raycast.target_position = Vector3(0.0, CEILING_CHECK_HEIGHT, 0.0)
-			_ceiling_raycast.force_raycast_update()
-			if _ceiling_raycast.is_colliding():
-				var hp := _ceiling_raycast.get_collision_point()
-				if hp.y - _camera.global_position.y < 0.30:
-					_camera.global_position.y = hp.y - 0.30
-
-		var tpp_fwd := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
-		var head_nod := -sin(_camera_pitch) * 0.14
-		var tpp_look := _camera.global_position + tpp_fwd * (tpp_safe + 2.4) + Vector3(0.0, head_nod, 0.0)
-		if is_inside_tree():
-			_camera.look_at(tpp_look, Vector3.UP)
-		return
-
-	_camera.fov = 34.0
-	var pivot_height := SITTING_PIVOT_HEIGHT if _is_sitting else STANDING_PIVOT_HEIGHT
-	var shoulder_scale := clampf(1.0 - maxf(0.0, _camera_distance - 2.4) / 3.0, 0.0, 1.0)
-	var eff_shoulder := SHOULDER_RIGHT_OFFSET * shoulder_scale
-	var shoulder_world := Vector3(-eff_shoulder, 0.0, 0.0).rotated(Vector3.UP, _camera_yaw)
-	if is_inside_tree() and get_world_3d() != null:
-		var space_state := get_world_3d().direct_space_state
-		var head_origin := global_position + Vector3(0.0, pivot_height, 0.0)
-		if eff_shoulder > 0.01:
-			var shoulder_query := PhysicsRayQueryParameters3D.create(
-				head_origin,
-				head_origin + shoulder_world * 1.35,
-				CAMERA_COLLISION_MASK
-			)
-			var shoulder_hit := space_state.intersect_ray(shoulder_query)
-			if not shoulder_hit.is_empty():
-				var safe_len := maxf(0.0, head_origin.distance_to(shoulder_hit["position"]) - CAMERA_SPHERE_RADIUS)
-				shoulder_world = shoulder_world.normalized() * minf(eff_shoulder, safe_len)
-		_camera_pivot.global_position = head_origin + shoulder_world
+	_camera.fov = 60.0 if is_tpp else 38.0
+	var face_height := SITTING_PIVOT_HEIGHT if _is_sitting else STANDING_PIVOT_HEIGHT
+	var face_pivot := global_position + Vector3(0.0, face_height, 0.0)
+	if is_inside_tree():
+		_camera_pivot.global_position = face_pivot
+		_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 	else:
-		_camera_pivot.position = Vector3(shoulder_world.x, pivot_height, shoulder_world.z)
+		_camera_pivot.position = Vector3(0.0, face_height, 0.0)
+		_camera_pivot.rotation = Vector3(0.0, _camera_yaw, 0.0)
 
-	_camera_pivot.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
-
+	_auto_tilt_down = 0.0
+	_effective_camera_pitch = clampf(_camera_pitch, min_camera_pitch, deg_to_rad(44.0))
+	var orbit_dir_local := Vector3(0.0, sin(_effective_camera_pitch), -cos(_effective_camera_pitch)).normalized()
 	var desired_distance := _camera_distance
 	if is_instance_valid(_spring_arm):
 		_spring_arm.spring_length = desired_distance
 	var safe_distance := desired_distance
 	if is_inside_tree() and is_instance_valid(_camera_shapecast) and get_world_3d() != null:
-		_camera_shapecast.target_position = Vector3(0.0, 0.0, -desired_distance)
+		_camera_shapecast.target_position = orbit_dir_local * desired_distance
 		_camera_shapecast.force_shapecast_update()
 		if _camera_shapecast.is_colliding():
 			var safe_fraction := _camera_shapecast.get_closest_collision_safe_fraction()
-			safe_distance = maxf(0.36, desired_distance * safe_fraction - 0.05)
+			safe_distance = maxf(0.38, desired_distance * safe_fraction - 0.05)
 	_effective_camera_distance = safe_distance
-	_camera.position = Vector3(0.0, 0.0, -safe_distance)
+	var cam_local := orbit_dir_local * safe_distance
+	var min_local_y := (global_position.y + 0.25) - face_pivot.y
+	if cam_local.y < min_local_y:
+		cam_local.y = min_local_y
+	_camera.position = cam_local
 
-	_auto_tilt_down = 0.0
 	if is_inside_tree() and is_instance_valid(_ceiling_raycast) and get_world_3d() != null:
 		_ceiling_raycast.global_position = _camera.global_position
 		_ceiling_raycast.global_rotation = Vector3.ZERO
@@ -1394,17 +1544,8 @@ func _update_camera() -> void:
 		if _ceiling_raycast.is_colliding():
 			var hit_point := _ceiling_raycast.get_collision_point()
 			var clearance := hit_point.y - _camera.global_position.y
-			if clearance < CEILING_CHECK_HEIGHT:
-				var proximity_ratio := clampf((CEILING_CHECK_HEIGHT - clearance) / CEILING_CHECK_HEIGHT, 0.0, 1.0)
-				_auto_tilt_down = proximity_ratio * deg_to_rad(18.0)
-				if clearance < 0.30:
-					_camera.global_position.y = hit_point.y - 0.30
+			if clearance < 0.30:
+				_camera.global_position.y = hit_point.y - 0.30
 
-	_effective_camera_pitch = clampf(_camera_pitch + _auto_tilt_down, min_camera_pitch, deg_to_rad(44.0))
-	var forward_dir := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
-	var look_ahead := 2.2
-	var base_drop := 0.02
-	var pitch_vertical := -tan(_effective_camera_pitch) * (safe_distance + look_ahead)
-	var look_target := _camera_pivot.global_position + Vector3(0.0, base_drop + pitch_vertical, 0.0) + forward_dir * look_ahead
 	if is_inside_tree():
-		_camera.look_at(look_target, Vector3.UP)
+		_camera.look_at(_camera_pivot.global_position, Vector3.UP)

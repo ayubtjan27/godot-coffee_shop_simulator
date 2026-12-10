@@ -18,7 +18,7 @@ config/name="Coffee Shop Simulator"
 run/main_scene="res://ui/start_screen.tscn"
 config/icon="res://assets/branding/ayub_tjan_corporation_app_icon.png"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/version_code=1796452625
+config/version_code=1796527046
 
 [autoload]
 
@@ -32,7 +32,7 @@ window/size/window_width_override=1280
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=0
+window/handheld/orientation=4
 
 [layer_names]
 

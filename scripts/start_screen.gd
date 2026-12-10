@@ -36,7 +36,7 @@ var _shop_stock_label: Label
 
 func _ready() -> void:
 	if OS.get_name() == "Android":
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
 	_build_ui()
 	GameManager.profile_changed.connect(_refresh_profile)
 	GameManager.state_changed.connect(_refresh_shop)

@@ -23,12 +23,24 @@ var _weather_state := "Cerah"
 var _time_phase := "Pagi Hari"
 var _weather_remaining := 90.0
 var _time_accumulator := 0.0
+var _current_landscape_orient := DisplayServer.SCREEN_SENSOR_LANDSCAPE
+var _orient_check_timer := 0.0
 var _navigation_vertices := PackedVector3Array()
 var _navigation_vertex_lookup: Dictionary = {}
 var _navigation_polygons: Array[PackedInt32Array] = []
 
 
 func _process(delta: float) -> void:
+	if OS.get_name() == "Android":
+		_orient_check_timer += delta
+		if _orient_check_timer >= 0.35:
+			_orient_check_timer = 0.0
+			var accel := Input.get_accelerometer()
+			if absf(accel.x) > 4.2 and absf(accel.x) > absf(accel.y) * 1.25:
+				var desired_orient := DisplayServer.SCREEN_REVERSE_LANDSCAPE if accel.x > 0.0 else DisplayServer.SCREEN_LANDSCAPE
+				if desired_orient != _current_landscape_orient:
+					_current_landscape_orient = desired_orient
+					DisplayServer.screen_set_orientation(desired_orient)
 	_time_accumulator += delta
 	while _time_accumulator >= 1.0:
 		_time_accumulator -= 1.0
@@ -73,7 +85,9 @@ func _pick_next_weather() -> String:
 
 func _ready() -> void:
 	if OS.get_name() == "Android":
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR_LANDSCAPE)
+	if GameManager.has_method("reset_cafe_session"):
+		GameManager.call("reset_cafe_session")
 	_weather_random.randomize()
 	_build_lighting()
 	_build_cafe()
@@ -272,7 +286,10 @@ func _spawn_customer() -> void:
 			Vector3(8.4, 0.0, 5.8),
 			Vector3(8.3, 0.0, -6.5),
 		]
-		customer.position = entry_points[_weather_random.randi_range(0, entry_points.size() - 1)]
+		if not is_instance_valid(GameManager.active_customer):
+			customer.position = Vector3(0.0, 0.02, 5.25)
+		else:
+			customer.position = entry_points[_weather_random.randi_range(0, entry_points.size() - 1)]
 		customer.call(
 			"configure",
 			GameManager.seat_position,

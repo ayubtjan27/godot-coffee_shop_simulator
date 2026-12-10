@@ -418,6 +418,39 @@ var _manager_talk_button: Button
 var _pickup_callout_banner: PanelContainer
 var _pickup_callout_label: Label
 var _pickup_callout_timer := 0.0
+var _top_clock_big_label: Label
+var _top_reputation_stars_label: Label
+var _top_energy_label: Label
+var _top_energy_bar: PatienceGradientBar
+var _top_vip_badge_label: Label
+var _top_mission_progress_bar: PatienceGradientBar
+var _top_qris_label: Label
+var _station_auto_hidden := false
+var _world_context_popup: PanelContainer
+var _world_context_title: Label
+var _world_context_buttons: HBoxContainer
+var _world_popup_signature := ""
+var _bottom_right_dock: HBoxContainer
+var _dock_day_button: Button
+var _dock_ledger_badge_label: Label
+var _phone_badge_label: Label
+var _phone_nav_bar: HBoxContainer
+var _customer_chat_button: Button
+var _queue_preview_customer: Node3D
+var _queue_inline_actions: HBoxContainer
+var _queue_inline_brew_button: Button
+var _recipe_strip_row: HBoxContainer
+var _dialogue_overlay: Control
+var _dialogue_portrait_box: PanelContainer
+var _dialogue_portrait_name: Label
+var _dialogue_portrait_avatar: PanelContainer
+var _dialogue_panel: PanelContainer
+var _dialogue_speaker_label: Label
+var _dialogue_text_label: Label
+var _dialogue_choices_box: HBoxContainer
+var _dialogue_active_customer: Node3D
+var _dialogue_current_data: Dictionary = {}
+var _dialogue_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -456,8 +489,10 @@ func _process(delta: float) -> void:
 	_update_auto_direction()
 	_update_seat_button()
 	_update_manager_button()
+	_update_customer_chat_button()
 	_update_academy_proximity()
 	_update_recipe_modal_visibility()
+	_update_world_station_popup()
 	_update_pickup_list()
 	_update_clock_labels()
 	if is_instance_valid(_phone_time_label):
@@ -514,96 +549,190 @@ func _build_ui() -> void:
 	_camera_touch_area.pinch_zoom_requested.connect(_on_camera_pinch_zoom_requested)
 	_safe_area.add_child(_camera_touch_area)
 
-	# 1. Top Bar with Separate Pill Badges for Lv.1, Hari 1, and Rp 150.000
-	var header := _panel(_safe_area, 0.012, 0.015, 0.988, 0.115)
-	var header_margin := _margin(header, 14, 4, 14, 4)
+	# 1. Enhanced Top Navbar (Clock + Day/Weather, Shop Title + VIP Badge, Reputasi Stars, Energi Bar, Gold Level Box + Mission Progress, Green Cash + QRIS POS, Shop Toggle & Settings)
+	var header := _panel(_safe_area, 0.008, 0.010, 0.992, 0.116)
+	header.name = "TopNavBar"
+	header.add_theme_stylebox_override("panel", _panel_style(Color(0.048, 0.092, 0.072, 0.92), PANEL_BORDER, 16, 1))
+	var header_margin := _margin(header, 12, 4, 12, 4)
 	var header_row := HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", 10)
 	header_margin.add_child(header_row)
 
+	var clock_column := VBoxContainer.new()
+	clock_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	clock_column.add_theme_constant_override("separation", 0)
+	header_row.add_child(clock_column)
+	_top_clock_big_label = _label("09.00", 20, Color.WHITE)
+	clock_column.add_child(_top_clock_big_label)
+	_time_weather_label = _label("HARI 1 • PAGI HARI", 9, TEXT_MUTED)
+	clock_column.add_child(_time_weather_label)
+
+	_add_separator(header_row, true)
+
 	var brand_column := VBoxContainer.new()
-	brand_column.add_theme_constant_override("separation", 0)
+	brand_column.add_theme_constant_override("separation", 1)
 	brand_column.alignment = BoxContainer.ALIGNMENT_CENTER
 	header_row.add_child(brand_column)
+	var title_badge_row := HBoxContainer.new()
+	title_badge_row.add_theme_constant_override("separation", 6)
+	brand_column.add_child(title_badge_row)
 	_business_label = _label(GameManager.business_name, 17, ACCENT)
-	brand_column.add_child(_business_label)
+	title_badge_row.add_child(_business_label)
+	var vip_pill := PanelContainer.new()
+	vip_pill.name = "SupporterBadge"
+	var vip_style := _panel_style(Color(0.32, 0.22, 0.04, 0.96), Color(0.98, 0.80, 0.24, 1.0), 10, 1)
+	vip_style.content_margin_left = 7
+	vip_style.content_margin_right = 7
+	vip_style.content_margin_top = 1
+	vip_style.content_margin_bottom = 1
+	vip_pill.add_theme_stylebox_override("panel", vip_style)
+	_top_vip_badge_label = _label("👑 VIP SUPPORTER", 8, Color(1.0, 0.88, 0.36))
+	vip_pill.add_child(_top_vip_badge_label)
+	title_badge_row.add_child(vip_pill)
+
 	var sub_brand := HBoxContainer.new()
 	sub_brand.add_theme_constant_override("separation", 8)
 	brand_column.add_child(sub_brand)
-	_player_label = _label(GameManager.display_name, 11, TEXT_MUTED)
+	_player_label = _label(GameManager.display_name, 9, TEXT_MUTED)
 	sub_brand.add_child(_player_label)
-	_time_weather_label = _label("", 11, TEXT_PRIMARY)
-	sub_brand.add_child(_time_weather_label)
+	_day_pill_label = _label("Hari 1", 9, ACCENT)
+	sub_brand.add_child(_day_pill_label)
 
-	_add_separator(header_row, true)
-	_shop_button = _button("TUTUP TOKO", _on_toggle_open, false)
-	_shop_button.custom_minimum_size = Vector2(118, 42)
-	_shop_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_shop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header_row.add_child(_shop_button)
+	var rep_col := VBoxContainer.new()
+	rep_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	rep_col.add_theme_constant_override("separation", 1)
+	header_row.add_child(rep_col)
+	rep_col.add_child(_label("REPUTASI KEDAI", 8, TEXT_MUTED))
+	_top_reputation_stars_label = _label("★★★★★", 12, Color(1.0, 0.82, 0.22))
+	rep_col.add_child(_top_reputation_stars_label)
+
+	var energy_col := VBoxContainer.new()
+	energy_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	energy_col.custom_minimum_size.x = 82
+	energy_col.add_theme_constant_override("separation", 2)
+	header_row.add_child(energy_col)
+	_top_energy_label = _label("ENERGI 100%", 8, TEXT_PRIMARY)
+	energy_col.add_child(_top_energy_label)
+	_top_energy_bar = PatienceGradientBar.new()
+	_top_energy_bar.custom_minimum_size = Vector2(78, 8)
+	energy_col.add_child(_top_energy_bar)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(spacer)
 
-	# Hidden legacy summary label kept synced for compatibility + Crisp Separate Pill Badges!
-	_header_label = _label("", 12, TEXT_PRIMARY)
+	_header_label = _label("", 11, TEXT_PRIMARY)
 	_header_label.visible = false
 	header_row.add_child(_header_label)
 
-	_level_pill_label = _make_pill_badge(header_row, "Lv.1", "")
-	_day_pill_label = _make_pill_badge(header_row, "Hari 1", "")
-	_cash_pill_label = _make_pill_badge(header_row, "Rp 150.000", ICON_PATHS["coin"])
+	var level_card := PanelContainer.new()
+	level_card.name = "TopLevelMissionBox"
+	var lvl_card_style := _panel_style(Color(0.06, 0.11, 0.088, 0.94), PANEL_BORDER, 12, 1)
+	lvl_card_style.content_margin_left = 6
+	lvl_card_style.content_margin_right = 8
+	lvl_card_style.content_margin_top = 3
+	lvl_card_style.content_margin_bottom = 3
+	level_card.add_theme_stylebox_override("panel", lvl_card_style)
+	var level_row := HBoxContainer.new()
+	level_row.add_theme_constant_override("separation", 6)
+	level_card.add_child(level_row)
 
-	_mission_quick_button = _button("★ MISI 0/5", _open_missions_from_hud, false)
-	_mission_quick_button.custom_minimum_size = Vector2(132, 42)
-	_mission_quick_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_mission_quick_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_mission_quick_button.add_theme_font_size_override("font_size", 11)
-	header_row.add_child(_mission_quick_button)
+	var gold_sq := PanelContainer.new()
+	gold_sq.custom_minimum_size = Vector2(32, 34)
+	gold_sq.add_theme_stylebox_override("panel", _panel_style(Color(0.88, 0.68, 0.18, 1.0), Color(1.0, 0.88, 0.42), 8, 1))
+	_level_pill_label = _label("1", 14, Color(0.10, 0.08, 0.03))
+	_level_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_level_pill_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gold_sq.add_child(_level_pill_label)
+	level_row.add_child(gold_sq)
+
+	var level_info_col := VBoxContainer.new()
+	level_info_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	level_info_col.add_theme_constant_override("separation", 1)
+	level_row.add_child(level_info_col)
+	_mission_quick_button = _button("LEVEL KEDAI • 0/5 MISI", _open_missions_from_hud, false)
+	_mission_quick_button.custom_minimum_size = Vector2(118, 22)
+	_mission_quick_button.add_theme_font_size_override("font_size", 8)
+	level_info_col.add_child(_mission_quick_button)
+	_top_mission_progress_bar = PatienceGradientBar.new()
+	_top_mission_progress_bar.custom_minimum_size = Vector2(118, 6)
+	level_info_col.add_child(_top_mission_progress_bar)
+	header_row.add_child(level_card)
+
+	var cash_col := VBoxContainer.new()
+	cash_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	cash_col.add_theme_constant_override("separation", 0)
+	header_row.add_child(cash_col)
+	_cash_pill_label = _label("Rp 150.000", 16, Color(0.32, 0.94, 0.44))
+	_cash_pill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cash_col.add_child(_cash_pill_label)
+	_top_qris_label = _label("QRIS POS • AKTIF", 8, TEXT_MUTED)
+	_top_qris_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cash_col.add_child(_top_qris_label)
+
+	_shop_button = _button("TUTUP", _on_toggle_open, false)
+	_shop_button.custom_minimum_size = Vector2(72, 38)
+	_shop_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_shop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_shop_button.add_theme_font_size_override("font_size", 9)
+	header_row.add_child(_shop_button)
 
 	_settings_button = _button("⚙", _toggle_settings, false)
-	_settings_button.custom_minimum_size = Vector2(46, 42)
+	_settings_button.custom_minimum_size = Vector2(42, 38)
 	_settings_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_settings_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_settings_button.add_theme_font_size_override("font_size", 16)
+	_settings_button.add_theme_font_size_override("font_size", 15)
 	header_row.add_child(_settings_button)
 
-	# 2. Enlarged PESANAN AKTIF Card (~400px width, Visual Ingredient Icons & Gradient Patience Bar)
-	_order_panel = _panel(_safe_area, 0.012, 0.132, 0.272, 0.445)
-	_order_panel.custom_minimum_size.x = 400
-	var order_content := _margin(_order_panel, 14, 10, 14, 10)
+	# 2. Dynamic Expandable PESANAN AKTIF & ANTREAN Card (Left Top, expands dynamically when ANTREAN toggled ON)
+	_order_panel = _panel(_safe_area, 0.010, 0.126, 0.272, 0.375)
+	_order_panel.custom_minimum_size.x = 240
+	var order_content := _margin(_order_panel, 12, 8, 12, 8)
 	var order_column := VBoxContainer.new()
-	order_column.add_theme_constant_override("separation", 6)
+	order_column.add_theme_constant_override("separation", 4)
 	order_content.add_child(order_column)
 
 	var order_header := HBoxContainer.new()
-	order_header.add_child(_label("PESANAN AKTIF", 12, ACCENT))
+	order_header.add_child(_label("PESANAN AKTIF", 10, ACCENT))
 	var order_header_spacer := Control.new()
 	order_header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	order_header.add_child(order_header_spacer)
 	_queue_toggle = _button("ANTREAN (0) ▾", _toggle_queue, false)
-	_queue_toggle.custom_minimum_size = Vector2(114, 30)
-	_queue_toggle.add_theme_font_size_override("font_size", 11)
+	_queue_toggle.custom_minimum_size = Vector2(108, 28)
+	_queue_toggle.add_theme_font_size_override("font_size", 10)
 	_queue_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	order_header.add_child(_queue_toggle)
 	order_column.add_child(order_header)
 
-	_order_name = _label("Menunggu pelanggan", 18, TEXT_PRIMARY)
+	_order_name = _label("Menunggu pelanggan", 14, TEXT_PRIMARY)
 	order_column.add_child(_order_name)
-	_order_detail = _label("Pelanggan berikutnya.", 12, TEXT_MUTED)
+	_order_detail = _label("Pelanggan berikutnya.", 10, TEXT_MUTED)
 	_order_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	order_column.add_child(_order_detail)
-	_order_price_label = _label("", 14, ACCENT)
+	_order_price_label = _label("", 11, ACCENT)
 	order_column.add_child(_order_price_label)
 
 	_order_icons_row = HBoxContainer.new()
-	_order_icons_row.add_theme_constant_override("separation", 8)
+	_order_icons_row.add_theme_constant_override("separation", 6)
 	order_column.add_child(_order_icons_row)
+
+	_queue_inline_actions = HBoxContainer.new()
+	_queue_inline_actions.name = "QueuePreviewActions"
+	_queue_inline_actions.add_theme_constant_override("separation", 6)
+	_queue_inline_actions.visible = false
+	_queue_inline_brew_button = _button("RACIK INI", _on_queue_brew_next_pressed, true)
+	_queue_inline_brew_button.custom_minimum_size = Vector2(0, 30)
+	_queue_inline_brew_button.add_theme_font_size_override("font_size", 9)
+	_queue_inline_actions.add_child(_queue_inline_brew_button)
+	var reset_preview_btn := _button("RESET", _clear_queue_preview, false)
+	reset_preview_btn.custom_minimum_size = Vector2(62, 30)
+	reset_preview_btn.add_theme_font_size_override("font_size", 9)
+	_queue_inline_actions.add_child(reset_preview_btn)
+	order_column.add_child(_queue_inline_actions)
 
 	_patience_bar = PatienceGradientBar.new()
 	_patience_bar.name = "CustomerPatienceBar"
-	_patience_bar.custom_minimum_size = Vector2(0, 12)
+	_patience_bar.custom_minimum_size = Vector2(0, 8)
 	order_column.add_child(_patience_bar)
 
 	var queue_scroll := ScrollContainer.new()
@@ -616,57 +745,57 @@ func _build_ui() -> void:
 	_queue_list.add_theme_constant_override("separation", 4)
 	queue_scroll.add_child(_queue_list)
 
-	# 3. Enlarged Bottom-Right DUDUK & PICKUP Buttons (220px x 64px with icons & Soft Gold border)
+	# 3. Contextual Action Buttons (DUDUK, KEPALA TOKO, NGOBROL PELANGGAN) & Bottom-Right 5-Button Iconic Quick Menu Dock
 	_sit_button = _button("DUDUK", _on_sit_button_pressed, false)
-	_sit_button.anchor_left = 0.835
-	_sit_button.anchor_top = 0.805
+	_sit_button.anchor_left = 0.845
+	_sit_button.anchor_top = 0.780
 	_sit_button.anchor_right = 0.988
-	_sit_button.anchor_bottom = 0.885
-	_sit_button.custom_minimum_size = Vector2(220, 64)
-	_sit_button.add_theme_font_size_override("font_size", 16)
-	_apply_button_icon(_sit_button, ICON_PATHS["chair"], Vector2(28, 28))
+	_sit_button.anchor_bottom = 0.852
+	_sit_button.custom_minimum_size = Vector2(150, 48)
+	_sit_button.add_theme_font_size_override("font_size", 12)
+	_apply_button_icon(_sit_button, ICON_PATHS["chair"], Vector2(22, 22))
 	_sit_button.visible = false
 	_safe_area.add_child(_sit_button)
 
 	_manager_talk_button = _button("KEPALA TOKO", _open_missions_from_hud, true)
-	_manager_talk_button.anchor_left = 0.680
-	_manager_talk_button.anchor_top = 0.805
-	_manager_talk_button.anchor_right = 0.828
-	_manager_talk_button.anchor_bottom = 0.885
-	_manager_talk_button.custom_minimum_size = Vector2(190, 64)
-	_manager_talk_button.add_theme_font_size_override("font_size", 13)
+	_manager_talk_button.anchor_left = 0.695
+	_manager_talk_button.anchor_top = 0.780
+	_manager_talk_button.anchor_right = 0.838
+	_manager_talk_button.anchor_bottom = 0.852
+	_manager_talk_button.custom_minimum_size = Vector2(150, 48)
+	_manager_talk_button.add_theme_font_size_override("font_size", 11)
 	_manager_talk_button.visible = false
 	_safe_area.add_child(_manager_talk_button)
 
-	_pickup_callout_banner = _panel(_safe_area, 0.295, 0.132, 0.705, 0.215)
+	_customer_chat_button = _button("💬 Ajak Bicara", _on_customer_chat_pressed, true)
+	_customer_chat_button.name = "CustomerChatButton"
+	_customer_chat_button.custom_minimum_size = Vector2(132, 38)
+	_customer_chat_button.size = Vector2(136, 38)
+	_customer_chat_button.add_theme_font_size_override("font_size", 11)
+	_customer_chat_button.visible = false
+	_safe_area.add_child(_customer_chat_button)
+
+	_pickup_callout_banner = _panel(_safe_area, 0.280, 0.204, 0.688, 0.276)
 	_pickup_callout_banner.name = "PickupCalloutBannerHUD"
 	_pickup_callout_banner.add_theme_stylebox_override("panel", _panel_style(Color(0.08, 0.20, 0.14, 0.96), ACCENT, 14, 2))
 	_pickup_callout_banner.visible = false
-	var callout_margin := _margin(_pickup_callout_banner, 14, 6, 14, 6)
-	_pickup_callout_label = _label("", 13, ACCENT)
+	var callout_margin := _margin(_pickup_callout_banner, 12, 4, 12, 4)
+	_pickup_callout_label = _label("", 11, ACCENT)
 	_pickup_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pickup_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_pickup_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	callout_margin.add_child(_pickup_callout_label)
 
-	_pickup_toggle = _button("PICKUP · 0  ▾", _toggle_pickup, false)
-	_pickup_toggle.anchor_left = 0.835
-	_pickup_toggle.anchor_top = 0.898
-	_pickup_toggle.anchor_right = 0.988
-	_pickup_toggle.anchor_bottom = 0.978
-	_pickup_toggle.custom_minimum_size = Vector2(220, 64)
-	_pickup_toggle.add_theme_font_size_override("font_size", 16)
-	_apply_button_icon(_pickup_toggle, ICON_PATHS["pickup"], Vector2(28, 28))
-	_safe_area.add_child(_pickup_toggle)
+	_build_bottom_right_quick_dock()
 
-	_pickup_panel = _panel(_safe_area, 0.66, 0.64, 0.988, 0.88)
+	_pickup_panel = _panel(_safe_area, 0.640, 0.625, 0.988, 0.855)
 	_pickup_panel.visible = false
 	var pickup_content := _margin(_pickup_panel, 10, 6, 10, 6)
 	var pickup_column := VBoxContainer.new()
 	pickup_column.add_theme_constant_override("separation", 4)
 	pickup_content.add_child(pickup_column)
 	var pickup_header := HBoxContainer.new()
-	pickup_header.add_child(_label("PESANAN PICKUP", 11, ACCENT))
+	pickup_header.add_child(_label("BUKU ORDER & MEJA PICK-UP", 10, ACCENT))
 	var pickup_spacer := Control.new()
 	pickup_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pickup_header.add_child(pickup_spacer)
@@ -679,55 +808,46 @@ func _build_ui() -> void:
 	_pickup_list.add_theme_constant_override("separation", 3)
 	pickup_column.add_child(_pickup_list)
 
-	# 4. Bottom-Left HP Shortcut
-	_phone_button = _button("▯\nHP", _toggle_phone, false)
-	_phone_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_phone_button.offset_left = 18
-	_phone_button.offset_top = -76
-	_phone_button.offset_right = 80
-	_phone_button.offset_bottom = -12
-	_phone_button.custom_minimum_size = Vector2(56, 64)
-	_phone_button.add_theme_font_size_override("font_size", 14)
-	_safe_area.add_child(_phone_button)
+	# 4. Samsung-Style Smartphone HUD Shortcut (aligned precisely below the Joystick)
+	_build_samsung_hud_shortcut()
 
-	# 5. Large Center-Right Recipe Pop-up Modal (with 64x64px Visual Ingredient Icons)
+	# 5. Compact Always-Visible Recipe Task Strip (above top-right station box)
 	_build_large_recipe_modal()
 
-	# 6. Station Action Card with 72px Gold-Bordered Primary Button & Quick Zone Selector
-	_station_panel = _panel(_safe_area, 0.72, 0.38, 0.988, 0.68)
-	var station_content := _margin(_station_panel, 14, 10, 14, 10)
+	# 6. Top-Right Station Action Card (directly under Top Navbar / Compact Recipe Strip) + Floating 3D World Context Popup
+	_station_panel = _panel(_safe_area, 0.696, 0.126, 0.990, 0.426)
+	var station_content := _margin(_station_panel, 12, 8, 12, 8)
 	var station_column := VBoxContainer.new()
-	station_column.add_theme_constant_override("separation", 6)
+	station_column.add_theme_constant_override("separation", 5)
 	station_content.add_child(station_column)
 
 	var station_header := HBoxContainer.new()
-	_station_label = _label("TUJUAN - KASIR", 14, ACCENT)
+	_station_label = _label("TUJUAN - KASIR", 12, ACCENT)
 	station_header.add_child(_station_label)
 	var station_spacer := Control.new()
 	station_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	station_header.add_child(station_spacer)
 	_auto_direction_button = _button("AUTO ARAH", _toggle_auto_direction, false)
-	_auto_direction_button.custom_minimum_size = Vector2(108, 36)
+	_auto_direction_button.custom_minimum_size = Vector2(96, 32)
 	_auto_direction_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_auto_direction_button.add_theme_font_size_override("font_size", 11)
+	_auto_direction_button.add_theme_font_size_override("font_size", 10)
 	station_header.add_child(_auto_direction_button)
 	_utility_button = _button("⋯", _toggle_utility, false)
-	_utility_button.custom_minimum_size = Vector2(40, 36)
+	_utility_button.custom_minimum_size = Vector2(36, 32)
 	_utility_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	station_header.add_child(_utility_button)
 	station_column.add_child(station_header)
 
 	_station_body = VBoxContainer.new()
-	_station_body.add_theme_constant_override("separation", 6)
+	_station_body.add_theme_constant_override("separation", 5)
 	station_column.add_child(_station_body)
 
-	_station_detail = _label("", 12, TEXT_PRIMARY)
+	_station_detail = _label("", 10, TEXT_PRIMARY)
 	_station_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_station_body.add_child(_station_detail)
 
-	# Quick Zone Navigation Strip (Bartender zones & Kepala Toko)
 	_quick_zone_row = HBoxContainer.new()
-	_quick_zone_row.add_theme_constant_override("separation", 4)
+	_quick_zone_row.add_theme_constant_override("separation", 3)
 	_station_body.add_child(_quick_zone_row)
 	for qz in [
 		["", "STASIUN"],
@@ -739,59 +859,60 @@ func _build_ui() -> void:
 	]:
 		var qz_id: String = qz[0]
 		var qz_btn := _button(qz[1], Callable(self, "_select_quick_zone").bind(qz_id), false)
-		qz_btn.custom_minimum_size = Vector2(0, 28)
-		qz_btn.add_theme_font_size_override("font_size", 9)
+		qz_btn.custom_minimum_size = Vector2(0, 26)
+		qz_btn.add_theme_font_size_override("font_size", 8)
 		_quick_zone_row.add_child(qz_btn)
 
 	_primary_button = _button("JALAN KE KASIR", _on_primary_action, true)
-	_primary_button.custom_minimum_size.y = 72
-	_primary_button.add_theme_font_size_override("font_size", 18)
+	_primary_button.custom_minimum_size.y = 54
+	_primary_button.add_theme_font_size_override("font_size", 14)
 	_station_body.add_child(_primary_button)
 
 	_take_another_button = _button("+ AMBIL ORDER LAGI", _on_take_another_order_pressed, false)
-	_take_another_button.custom_minimum_size.y = 42
-	_take_another_button.add_theme_font_size_override("font_size", 12)
+	_take_another_button.custom_minimum_size.y = 38
+	_take_another_button.add_theme_font_size_override("font_size", 10)
 	_take_another_button.visible = false
 	_station_body.add_child(_take_another_button)
 
 	_return_cashier_button = _button("KEMBALI KE MESIN KASIR", _on_return_to_cashier_pressed, false)
 	_return_cashier_button.name = "ReturnToCashierButton"
-	_return_cashier_button.custom_minimum_size.y = 44
-	_return_cashier_button.add_theme_font_size_override("font_size", 12)
+	_return_cashier_button.custom_minimum_size.y = 38
+	_return_cashier_button.add_theme_font_size_override("font_size", 10)
 	_return_cashier_button.visible = false
 	_station_body.add_child(_return_cashier_button)
 
 	_academy_hud_button = _button("RACIK 5 TAHAP • AKADEMI / MANDIRI", _open_academy_modal, true)
-	_academy_hud_button.custom_minimum_size.y = 46
-	_academy_hud_button.add_theme_font_size_override("font_size", 13)
+	_academy_hud_button.custom_minimum_size.y = 42
+	_academy_hud_button.add_theme_font_size_override("font_size", 11)
 	_academy_hud_button.visible = false
 	_station_body.add_child(_academy_hud_button)
 
-	# Choice Selector Card (docked cleanly below Recipe Modal / Station Panel during active step choice)
-	_choice_card = _panel(_safe_area, 0.525, 0.695, 0.988, 0.79)
+	_choice_card = _panel(_safe_area, 0.696, 0.436, 0.990, 0.516)
 	_choice_card.name = "RecipeChoiceCard"
 	_choice_card.visible = false
-	var choice_content := _margin(_choice_card, 12, 7, 12, 7)
+	var choice_content := _margin(_choice_card, 10, 5, 10, 5)
 	_choice_row = HBoxContainer.new()
-	_choice_row.add_theme_constant_override("separation", 8)
+	_choice_row.add_theme_constant_override("separation", 6)
 	choice_content.add_child(_choice_row)
-	_choice_label = _label("", 12, ACCENT)
-	_choice_label.custom_minimum_size.x = 92
+	_choice_label = _label("", 10, ACCENT)
+	_choice_label.custom_minimum_size.x = 76
 	_choice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_choice_row.add_child(_choice_label)
 	_choice_options = HBoxContainer.new()
 	_choice_options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_choice_options.add_theme_constant_override("separation", 6)
+	_choice_options.add_theme_constant_override("separation", 5)
 	_choice_row.add_child(_choice_options)
 
-	# 7. Phase 2 Step 2.3: Interactive 5-Step Coffee Brewing Modal (AKADEMI KOPI / SELF-SERVICE)
+	_build_world_station_popup()
+
+	# 7. Interactive 5-Step Coffee Brewing Modal (AKADEMI KOPI / SELF-SERVICE)
 	_build_academy_five_step_modal()
 
-	# 8. Bottom-Center Feedback Toast Bar
-	var feedback_panel := _panel(_safe_area, 0.30, 0.885, 0.69, 0.972)
+	# 8. Top-Left Information Feedback Box (immediately to the right of _order_panel, aligned under Top Navbar)
+	var feedback_panel := _panel(_safe_area, 0.280, 0.126, 0.688, 0.198)
 	feedback_panel.name = "FeedbackPanel"
-	var feedback_margin := _margin(feedback_panel, 12, 6, 12, 6)
-	_feedback_label = _label("", 13, TEXT_PRIMARY)
+	var feedback_margin := _margin(feedback_panel, 12, 5, 12, 5)
+	_feedback_label = _label("", 11, TEXT_PRIMARY)
 	_feedback_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	feedback_margin.add_child(_feedback_label)
@@ -799,6 +920,8 @@ func _build_ui() -> void:
 	_build_phone_overlay()
 	_build_settings_overlay()
 	_build_queue_detail_modal()
+	_build_customer_dialogue_ui()
+	_dialogue_rng.randomize()
 	_scale_font_overrides(_safe_area)
 	_font_scale_applied = true
 
@@ -840,26 +963,246 @@ func _make_pill_badge(parent: HBoxContainer, initial_text: String, icon_path: St
 	return lbl
 
 
+func _build_samsung_hud_shortcut() -> void:
+	_phone_button = Button.new()
+	_phone_button.name = "SamsungPhoneButton"
+	_phone_button.text = ""
+	_phone_button.focus_mode = Control.FOCUS_NONE
+	_phone_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_phone_button.offset_left = 104
+	_phone_button.offset_top = -78
+	_phone_button.offset_right = 158
+	_phone_button.offset_bottom = -8
+	_phone_button.custom_minimum_size = Vector2(54, 70)
+	_phone_button.add_theme_stylebox_override("normal", _panel_style(Color(0.06, 0.08, 0.09, 0.96), Color(0.86, 0.74, 0.30, 0.95), 11, 2))
+	_phone_button.add_theme_stylebox_override("hover", _panel_style(Color(0.11, 0.16, 0.17, 0.98), ACCENT, 11, 2))
+	_phone_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.15, 0.24, 0.20, 0.98), ACCENT, 11, 2))
+	_phone_button.pressed.connect(_toggle_phone)
+
+	var screen_inset := PanelContainer.new()
+	screen_inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen_inset.offset_left = 4
+	screen_inset.offset_top = 4
+	screen_inset.offset_right = -4
+	screen_inset.offset_bottom = -4
+	screen_inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_inset.add_theme_stylebox_override("panel", _panel_style(Color(0.11, 0.27, 0.21, 0.98), Color(0.24, 0.56, 0.42, 0.8), 8, 1))
+	_phone_button.add_child(screen_inset)
+
+	var screen_vbox := VBoxContainer.new()
+	screen_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	screen_vbox.add_theme_constant_override("separation", 2)
+	screen_inset.add_child(screen_vbox)
+
+	var cam_dot := _label("●", 6, Color(0.03, 0.04, 0.05))
+	cam_dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cam_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_vbox.add_child(cam_dot)
+
+	var mini_icons := _label("⊞ ✦\n☕ ★", 8, Color(0.95, 0.98, 0.92))
+	mini_icons.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mini_icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_vbox.add_child(mini_icons)
+
+	var hp_lbl := _label("HP", 8, ACCENT)
+	hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen_vbox.add_child(hp_lbl)
+
+	var badge_box := PanelContainer.new()
+	badge_box.name = "PhoneNotifBadge"
+	badge_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge_box.offset_left = -16
+	badge_box.offset_top = -6
+	badge_box.offset_right = 6
+	badge_box.offset_bottom = 16
+	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_theme_stylebox_override("panel", _panel_style(Color(0.88, 0.18, 0.18, 1.0), Color.WHITE, 11, 1))
+	_phone_badge_label = _label("3", 8, Color.WHITE)
+	_phone_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_phone_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_phone_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_child(_phone_badge_label)
+	_phone_button.add_child(badge_box)
+
+	_safe_area.add_child(_phone_button)
+
+
+func _build_bottom_right_quick_dock() -> void:
+	_bottom_right_dock = HBoxContainer.new()
+	_bottom_right_dock.name = "BottomRightMenuDock"
+	_bottom_right_dock.anchor_left = 0.575
+	_bottom_right_dock.anchor_top = 0.865
+	_bottom_right_dock.anchor_right = 0.990
+	_bottom_right_dock.anchor_bottom = 0.988
+	_bottom_right_dock.alignment = BoxContainer.ALIGNMENT_END
+	_bottom_right_dock.add_theme_constant_override("separation", 6)
+	_safe_area.add_child(_bottom_right_dock)
+
+	_add_dock_icon_button(
+		_bottom_right_dock,
+		"DockExitShopButton",
+		"🗺",
+		"KELUAR KEDAI",
+		Color(0.16, 0.36, 0.24, 0.96),
+		_on_dock_keluar_kedai_pressed
+	)
+	_dock_day_button = _add_dock_icon_button(
+		_bottom_right_dock,
+		"DockDayPromoButton",
+		"📣",
+		"1 HARI",
+		Color(0.46, 0.18, 0.16, 0.96),
+		_on_dock_day_promo_pressed
+	)
+	_add_dock_icon_button(
+		_bottom_right_dock,
+		"DockStockButton",
+		"📦",
+		"STOK",
+		Color(0.44, 0.30, 0.14, 0.96),
+		func(): GameManager.buy_supplies()
+	)
+	_add_dock_icon_button(
+		_bottom_right_dock,
+		"DockUpgradeButton",
+		"🏪⬆",
+		"UPGRADE",
+		Color(0.18, 0.34, 0.20, 0.96),
+		func(): GameManager.upgrade_coffee_shop()
+	)
+	_pickup_toggle = _add_dock_icon_button(
+		_bottom_right_dock,
+		"DockOrderBookButton",
+		"📒",
+		"BUKU ORDER",
+		Color(0.36, 0.28, 0.14, 0.96),
+		_toggle_pickup,
+		true
+	)
+
+
+func _add_dock_icon_button(
+	parent: HBoxContainer,
+	btn_name: String,
+	glyph: String,
+	caption_text: String,
+	bg_col: Color,
+	callback: Callable,
+	with_badge: bool = false
+) -> Button:
+	var btn := Button.new()
+	btn.name = btn_name
+	btn.text = "%s\n%s" % [glyph, caption_text]
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(72, 58)
+	btn.add_theme_stylebox_override("normal", _panel_style(bg_col, PANEL_BORDER, 14, 2))
+	btn.add_theme_stylebox_override("hover", _panel_style(bg_col.lightened(0.12), ACCENT, 14, 2))
+	btn.add_theme_stylebox_override("pressed", _panel_style(bg_col.darkened(0.12), ACCENT, 14, 2))
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.04, 0.95))
+	btn.add_theme_constant_override("outline_size", 4)
+	btn.add_theme_font_size_override("font_size", 9)
+	if callback.is_valid():
+		btn.pressed.connect(callback)
+	if with_badge:
+		var badge := PanelContainer.new()
+		badge.name = "LedgerCountBadge"
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.offset_left = -20
+		badge.offset_top = -6
+		badge.offset_right = 4
+		badge.offset_bottom = 18
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_theme_stylebox_override("panel", _panel_style(Color(0.86, 0.20, 0.20, 1.0), Color.WHITE, 12, 2))
+		_dock_ledger_badge_label = _label("0", 8, Color.WHITE)
+		_dock_ledger_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_dock_ledger_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_dock_ledger_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.add_child(_dock_ledger_badge_label)
+		btn.add_child(badge)
+	parent.add_child(btn)
+	return btn
+
+
+func _on_dock_keluar_kedai_pressed() -> void:
+	if not is_instance_valid(_barista):
+		return
+	var is_outdoor := _barista.global_position.z > 5.0 or _barista.global_position.z < -7.0 or _barista.global_position.x > 7.0
+	if is_outdoor:
+		_select_quick_zone("main_hall")
+	else:
+		_select_quick_zone("patio")
+
+
+func _on_dock_day_promo_pressed() -> void:
+	if bool(GameManager.get("awaiting_pickup_call")) and GameManager.has_method("announce_ready_pickup_names"):
+		GameManager.call("announce_ready_pickup_names")
+		return
+	_set_feedback("Hari ke-%d (%s • %s) • Terjual %d cup • Stok Kopi %d, Susu %d, Gula %d, Es %d." % [
+		GameManager.day_count,
+		_current_time_phase_name(),
+		_weather_state,
+		GameManager.cups_sold,
+		GameManager.coffee_stock,
+		GameManager.milk_stock,
+		GameManager.sugar_stock,
+		GameManager.ice_stock,
+	])
+
+
 func _build_large_recipe_modal() -> void:
-	_recipe_modal_panel = _panel(_safe_area, 0.525, 0.38, 0.712, 0.68)
-	_recipe_modal_panel.name = "LargeRecipeModal"
+	_recipe_modal_panel = _panel(_safe_area, 0.696, 0.126, 0.990, 0.198)
+	_recipe_modal_panel.name = "CompactRecipeStrip"
+	_recipe_modal_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.055, 0.115, 0.088, 0.94), ACCENT, 11, 1))
 	_recipe_modal_panel.visible = false
-	var margin := _margin(_recipe_modal_panel, 12, 10, 12, 10)
+	var margin := _margin(_recipe_modal_panel, 8, 4, 8, 4)
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 2)
 	margin.add_child(col)
-	_recipe_modal_title = _label("Resep Aktif", 15, ACCENT)
-	_recipe_modal_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(_recipe_modal_title)
+
+	var top_line := HBoxContainer.new()
+	top_line.add_theme_constant_override("separation", 5)
+	top_line.alignment = BoxContainer.ALIGNMENT_BEGIN
+	top_line.add_child(_icon_rect(ICON_PATHS["beans"], Vector2(18, 18)))
+	_recipe_modal_title = _label("Resep Aktif", 9, ACCENT)
+	_recipe_modal_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_recipe_modal_title.clip_text = true
+	top_line.add_child(_recipe_modal_title)
+	col.add_child(top_line)
+
+	_recipe_strip_row = HBoxContainer.new()
+	_recipe_strip_row.add_theme_constant_override("separation", 6)
+	col.add_child(_recipe_strip_row)
+
 	_recipe_modal_icons = GridContainer.new()
-	_recipe_modal_icons.columns = 3
-	_recipe_modal_icons.add_theme_constant_override("h_separation", 8)
-	_recipe_modal_icons.add_theme_constant_override("v_separation", 8)
-	_recipe_modal_icons.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_recipe_modal_icons.columns = 6
+	_recipe_modal_icons.visible = false
 	col.add_child(_recipe_modal_icons)
-	_recipe_modal_bullets = _label("", 11, TEXT_PRIMARY)
-	_recipe_modal_bullets.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recipe_modal_bullets = _label("", 8, TEXT_MUTED)
+	_recipe_modal_bullets.visible = false
 	col.add_child(_recipe_modal_bullets)
+
+
+func _build_world_station_popup() -> void:
+	_world_context_popup = PanelContainer.new()
+	_world_context_popup.name = "WorldStationPopup"
+	_world_context_popup.visible = false
+	_world_context_popup.add_theme_stylebox_override("panel", _panel_style(Color(0.05, 0.12, 0.09, 0.95), ACCENT, 12, 2))
+	var wm := _margin(_world_context_popup, 8, 5, 8, 5)
+	var wcol := VBoxContainer.new()
+	wcol.add_theme_constant_override("separation", 4)
+	wm.add_child(wcol)
+	_world_context_title = _label("AKSI STASIUN", 8, ACCENT)
+	_world_context_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wcol.add_child(_world_context_title)
+	_world_context_buttons = HBoxContainer.new()
+	_world_context_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	_world_context_buttons.add_theme_constant_override("separation", 5)
+	wcol.add_child(_world_context_buttons)
+	_safe_area.add_child(_world_context_popup)
 
 
 func _build_academy_five_step_modal() -> void:
@@ -993,21 +1336,10 @@ func _update_academy_proximity() -> void:
 func _update_recipe_modal_visibility() -> void:
 	if not is_instance_valid(_recipe_modal_panel):
 		return
-	if _academy_modal.visible or GameManager.current_order.is_empty():
-		_recipe_modal_panel.visible = false
-		return
-	var near_any_bar: bool = (
-		_is_near_station("cashier", 2.6)
-		or _is_near_station("espresso", 2.6)
-		or _is_near_station("milk", 2.6)
-		or _is_near_station("syrup", 2.6)
-		or _is_near_station("sugar", 2.6)
-		or _is_near_station("ice", 2.6)
-		or _is_near_station("mixing", 2.6)
-		or _is_near_station("cup_rack", 2.6)
-		or GameManager.stage in ["accepted", "brewing"]
-	)
-	_recipe_modal_panel.visible = near_any_bar
+	var should_show := not _academy_modal.visible and not GameManager.current_order.is_empty()
+	if _recipe_modal_panel.visible != should_show:
+		_recipe_modal_panel.visible = should_show
+		_layout_ui()
 
 
 func _icon_rect(path: String, min_size: Vector2) -> TextureRect:
@@ -1062,36 +1394,52 @@ func _layout_ui() -> void:
 	if not is_instance_valid(_safe_area):
 		return
 	var screen_size := get_viewport().get_visible_rect().size
-	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.31 if _utility_expanded else 0.16)
+	var has_recipe_strip := is_instance_valid(_recipe_modal_panel) and _recipe_modal_panel.visible
 	if is_instance_valid(_recipe_modal_panel):
-		_recipe_modal_panel.anchor_top = _station_panel.anchor_top
-		_recipe_modal_panel.anchor_bottom = _station_panel.anchor_top + 0.31
-	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
-	if is_instance_valid(joystick):
-		# Outer radius 95px => diameter >= 190px (clamped 190..208px)
-		var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.38, 190.0, 208.0)
-		joystick.offset_left = 18
-		joystick.offset_top = -diameter - 84
-		joystick.offset_right = diameter + 18
-		joystick.offset_bottom = -84
-		if screen_size.y < 440.0:
-			joystick.offset_left = 12
-			joystick.offset_right = diameter + 12
-	_phone_button.offset_left = 18 if screen_size.y >= 440.0 else 12
-	_phone_button.offset_right = _phone_button.offset_left + 62
-	_phone_button.offset_top = -74
-	_phone_button.offset_bottom = -10
-	if screen_size.y < 440.0:
-		_order_panel.anchor_bottom = 0.45
-		_pickup_panel.anchor_top = 0.72
-		_pickup_panel.anchor_bottom = 0.89
-		_choice_card.anchor_top = 0.68
-		_choice_card.anchor_bottom = 0.81
-		feedback_panel_layout(0.30, 0.87, 0.69, 0.96)
+		_recipe_modal_panel.anchor_left = 0.696
+		_recipe_modal_panel.anchor_right = 0.990
+		_recipe_modal_panel.anchor_top = 0.126
+		_recipe_modal_panel.anchor_bottom = 0.198
+	var station_top := 0.204 if has_recipe_strip else 0.126
+	_station_panel.anchor_left = 0.696
+	_station_panel.anchor_right = 0.990
+	_station_panel.anchor_top = station_top
+	_station_panel.anchor_bottom = station_top + (0.295 if _utility_expanded else 0.085)
+
+	if is_instance_valid(_choice_card):
+		_choice_card.anchor_left = 0.696
+		_choice_card.anchor_right = 0.990
+		_choice_card.anchor_top = _station_panel.anchor_bottom + 0.010
+		_choice_card.anchor_bottom = _choice_card.anchor_top + 0.085
+
+	var base_order_bottom := 0.425 if screen_size.y < 440.0 else 0.375
+	if _queue_expanded:
+		var q_rows := maxi(1, GameManager.queued_customers.size())
+		_order_panel.anchor_bottom = clampf(0.425 + float(q_rows) * 0.068, 0.480, 0.720)
 	else:
-		_pickup_panel.anchor_top = 0.76
-		_pickup_panel.anchor_bottom = 0.89
+		_order_panel.anchor_bottom = base_order_bottom
+
+	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
+	var joy_left := 52.0 if screen_size.y >= 440.0 else 36.0
+	var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 184.0, 204.0)
+	var joy_bottom := -82.0 if screen_size.y >= 440.0 else -74.0
+	if is_instance_valid(joystick):
+		joystick.offset_left = joy_left
+		joystick.offset_top = joy_bottom - diameter
+		joystick.offset_right = joy_left + diameter
+		joystick.offset_bottom = joy_bottom
+
+	if is_instance_valid(_phone_button):
+		var phone_w := 54.0
+		var joy_visual_center_x := joy_left + diameter * 0.42
+		_phone_button.offset_left = roundf(joy_visual_center_x - phone_w * 0.5)
+		_phone_button.offset_right = _phone_button.offset_left + phone_w
+		_phone_button.offset_top = joy_bottom + 4.0
+		_phone_button.offset_bottom = -8.0
+
+	feedback_panel_layout(0.280, 0.126, 0.688, 0.198)
+	_pickup_panel.anchor_top = 0.625
+	_pickup_panel.anchor_bottom = 0.855
 
 
 func feedback_panel_layout(left: float, top: float, right: float, bottom: float) -> void:
@@ -1117,25 +1465,31 @@ func _toggle_queue() -> void:
 	_queue_expanded = not _queue_expanded
 	_queue_list.get_parent().visible = _queue_expanded
 	_queue_toggle.text = "ANTREAN (%d) %s" % [GameManager.queued_customers.size(), "▴" if _queue_expanded else "▾"]
+	if not _queue_expanded:
+		_clear_queue_preview()
+	_layout_ui()
+
+
+func _set_station_expanded(expanded: bool, auto_triggered: bool = false) -> void:
+	_utility_expanded = expanded
+	_station_auto_hidden = (not expanded) and auto_triggered
+	if is_instance_valid(_station_body):
+		_station_body.visible = _utility_expanded
+	if is_instance_valid(_station_detail):
+		_station_detail.visible = _utility_expanded
+	if is_instance_valid(_utility_button):
+		_utility_button.text = "⋯" if _utility_expanded else "＋"
+	_layout_ui()
 
 
 func _toggle_utility() -> void:
-	_utility_expanded = not _utility_expanded
-	_station_body.visible = _utility_expanded
-	_station_detail.visible = _utility_expanded
-	_utility_button.text = "⋯" if _utility_expanded else "＋"
-	var screen_size := get_viewport().get_visible_rect().size
-	_station_panel.anchor_top = 0.35 if screen_size.y < 440.0 else 0.38
-	_station_panel.anchor_bottom = _station_panel.anchor_top + (0.31 if _utility_expanded else 0.16)
+	_set_station_expanded(not _utility_expanded, false)
 
 
 func _toggle_pickup() -> void:
 	_pickup_expanded = not _pickup_expanded
 	_pickup_panel.visible = _pickup_expanded
-	_pickup_toggle.text = "PICKUP · %d  %s" % [
-		GameManager.pickup_orders.size(),
-		"▴" if _pickup_expanded else "▾",
-	]
+	_update_dock_badges()
 
 
 func _toggle_phone() -> void:
@@ -1226,9 +1580,16 @@ func _current_time_phase_name() -> String:
 
 
 func _update_clock_labels() -> void:
+	var clock_str := _format_game_time()
+	if is_instance_valid(_top_clock_big_label):
+		_top_clock_big_label.text = clock_str.replace(":", ".")
 	if is_instance_valid(_time_weather_label):
 		var phase_txt := _current_time_phase_name()
-		_time_weather_label.text = "%s (%s)  •  %s" % [_format_game_time(), phase_txt.to_upper(), _weather_state.to_upper()]
+		_time_weather_label.text = "HARI %d • %s • %s" % [
+			GameManager.day_count,
+			phase_txt.to_upper(),
+			_weather_state.to_upper(),
+		]
 
 
 func _format_game_time() -> String:
@@ -1645,42 +2006,69 @@ func _build_phone_overlay() -> void:
 	_phone_backdrop.gui_input.connect(_on_phone_backdrop_input)
 	_phone_overlay.add_child(_phone_backdrop)
 
-	_phone_frame = _panel(_phone_overlay, 0.28, 0.075, 0.72, 0.925)
-	_phone_frame.add_theme_stylebox_override("panel", _panel_style(PANEL_SOLID, ACCENT, 24, 2))
-	var phone_margin := _margin(_phone_frame, 14, 10, 14, 12)
+	_phone_frame = _panel(_phone_overlay, 0.28, 0.035, 0.72, 0.965)
+	_phone_frame.add_theme_stylebox_override("panel", _panel_style(Color(0.045, 0.060, 0.055, 0.98), Color(0.18, 0.22, 0.20, 1.0), 30, 4))
+	var phone_margin := _margin(_phone_frame, 14, 8, 14, 10)
 	var phone_column := VBoxContainer.new()
-	phone_column.add_theme_constant_override("separation", 8)
+	phone_column.add_theme_constant_override("separation", 6)
 	phone_margin.add_child(phone_column)
 
 	var status_row := HBoxContainer.new()
-	status_row.add_theme_constant_override("separation", 4)
+	status_row.add_theme_constant_override("separation", 6)
 	_phone_back_button = _button("‹", _show_phone_apps, false)
-	_phone_back_button.custom_minimum_size = Vector2(32, 30)
+	_phone_back_button.custom_minimum_size = Vector2(28, 24)
 	_phone_back_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_phone_back_button.visible = false
 	status_row.add_child(_phone_back_button)
-	_phone_title = _label("Semua aplikasi", 15, TEXT_PRIMARY)
-	_phone_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_row.add_child(_phone_title)
-	_phone_time_label = _label("09:00", 11, TEXT_MUTED)
+	_phone_time_label = _label("09.00", 10, Color.WHITE)
 	_phone_time_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	status_row.add_child(_phone_time_label)
-	var phone_signal := _label("● ▰", 9, ACCENT)
+	var left_sp := Control.new()
+	left_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_child(left_sp)
+	var punch_hole := _label("●", 13, Color(0.01, 0.01, 0.01))
+	punch_hole.name = "SamsungPunchHoleCamera"
+	punch_hole.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_row.add_child(punch_hole)
+	var right_sp := Control.new()
+	right_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_child(right_sp)
+	_phone_title = _label("Semua aplikasi", 9, TEXT_MUTED)
+	_phone_title.visible = false
+	status_row.add_child(_phone_title)
+	var phone_signal := _label("5G ▰", 9, Color.WHITE)
 	phone_signal.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	status_row.add_child(phone_signal)
-	var close_phone_button := _button("×", _close_phone, false)
-	close_phone_button.custom_minimum_size = Vector2(32, 30)
-	close_phone_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	status_row.add_child(close_phone_button)
 	phone_column.add_child(status_row)
 
-	var separator := HSeparator.new()
-	separator.add_theme_color_override("separator", PANEL_BORDER)
-	phone_column.add_child(separator)
 	_phone_body = VBoxContainer.new()
 	_phone_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_phone_body.add_theme_constant_override("separation", 8)
+	_phone_body.add_theme_constant_override("separation", 6)
 	phone_column.add_child(_phone_body)
+
+	_phone_nav_bar = HBoxContainer.new()
+	_phone_nav_bar.name = "SamsungBottomNavBar"
+	_phone_nav_bar.add_theme_constant_override("separation", 6)
+	var nav_back := _button("KEMBALI", func():
+		if _phone_page != "apps":
+			_show_phone_apps()
+		else:
+			_close_phone(), false)
+	nav_back.custom_minimum_size.y = 36
+	nav_back.add_theme_font_size_override("font_size", 9)
+	_phone_nav_bar.add_child(nav_back)
+
+	var nav_home := _button("BERANDA", _show_phone_apps, false)
+	nav_home.custom_minimum_size.y = 36
+	nav_home.add_theme_font_size_override("font_size", 9)
+	_phone_nav_bar.add_child(nav_home)
+
+	var nav_close := _button("TUTUP HP", _close_phone, false)
+	nav_close.custom_minimum_size.y = 36
+	nav_close.add_theme_font_size_override("font_size", 9)
+	_phone_nav_bar.add_child(nav_close)
+	phone_column.add_child(_phone_nav_bar)
+
 	_phone_overlay.resized.connect(_layout_overlays)
 
 
@@ -1697,10 +2085,10 @@ func _layout_overlays() -> void:
 		_phone_frame.offset_right = -10
 		_phone_frame.offset_bottom = -10
 	else:
-		_phone_frame.anchor_left = 0.35
-		_phone_frame.anchor_top = 0.04
-		_phone_frame.anchor_right = 0.65
-		_phone_frame.anchor_bottom = 0.96
+		_phone_frame.anchor_left = 0.30
+		_phone_frame.anchor_top = 0.03
+		_phone_frame.anchor_right = 0.70
+		_phone_frame.anchor_bottom = 0.97
 		_phone_frame.offset_left = 0
 		_phone_frame.offset_top = 0
 		_phone_frame.offset_right = 0
@@ -1719,56 +2107,147 @@ func _clear_phone_body() -> void:
 func _show_phone_apps() -> void:
 	_phone_page = "apps"
 	_layout_overlays()
-	_phone_frame.add_theme_stylebox_override("panel", _panel_style(PANEL_SOLID, ACCENT, 24, 2))
+	_phone_frame.add_theme_stylebox_override("panel", _panel_style(Color(0.045, 0.060, 0.055, 0.98), Color(0.22, 0.28, 0.24, 1.0), 30, 4))
 	_phone_backdrop.color = Color(0.015, 0.025, 0.02, 0.78)
 	_phone_back_button.visible = false
 	_phone_title.text = "Semua aplikasi"
 	_clear_phone_body()
-	_phone_body.add_child(_label("RINGKASAN HARI INI", 10, ACCENT))
+
+	# Child 0: Samsung OneUI Top Subtitle
+	var top_tag := _label("%s • SAMSUNG ONE UI" % GameManager.business_name.to_upper(), 8, TEXT_MUTED)
+	top_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_phone_body.add_child(top_tag)
+
+	# Child 1: Scenic Hero Banner Card (Date/Time, Large Green Balance, Shop Level)
 	var summary := PanelContainer.new()
-	summary.custom_minimum_size.y = 68
-	summary.add_theme_stylebox_override("panel", _panel_style(Color(0.10, 0.18, 0.14), PANEL_BORDER, 12, 1))
-	var summary_margin := _margin(summary, 10, 7, 10, 7)
+	summary.name = "SamsungHeroSummaryCard"
+	summary.custom_minimum_size.y = 74
+	summary.add_theme_stylebox_override("panel", _panel_style(Color(0.11, 0.24, 0.16, 0.96), Color(0.38, 0.72, 0.46, 0.85), 16, 1))
+	var summary_margin := _margin(summary, 12, 7, 12, 7)
 	var summary_column := VBoxContainer.new()
-	summary_column.add_theme_constant_override("separation", 2)
-	summary_column.add_child(_label("%s  •  KEDAI AKTIF" % GameManager.business_name, 10, TEXT_MUTED))
-	summary_column.add_child(_label("Rp %s     ★ %d" % [_format_money(GameManager.cash), GameManager.reputation], 16, TEXT_PRIMARY))
+	summary_column.add_theme_constant_override("separation", 1)
+	summary_column.add_child(_label("HARI KE-%d • %s • %s" % [
+		GameManager.day_count,
+		_format_game_time().replace(":", "."),
+		_current_time_phase_name().to_upper(),
+	], 8, Color(0.90, 0.96, 0.92)))
+	summary_column.add_child(_label("RP %s" % _format_money(GameManager.cash), 18, Color(0.34, 0.98, 0.46)))
+	summary_column.add_child(_label("LEVEL KEDAI %d  •  ★ %d REPUTASI" % [
+		GameManager.business_level,
+		GameManager.reputation,
+	], 9, Color(1.0, 0.84, 0.28)))
 	summary_margin.add_child(summary_column)
 	_phone_body.add_child(summary)
-	_phone_body.add_child(_label("APLIKASI", 10, ACCENT))
+
+	# Child 2: All Applications Section Header
+	_phone_body.add_child(_label("SEMUA APLIKASI COFFEE SHOP", 8, ACCENT))
+
+	# Child 3: 4-Column All Applications Grid (Slot 0 = Peta Kedai for full-screen map compatibility)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.name = "PhoneAppGrid"
+	grid.columns = 4
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
 	_phone_body.add_child(grid)
-	_add_phone_app(grid, "Peta", "⌖", EMERALD, _show_full_map)
-	_add_phone_app(grid, "POS 2026", "🧾", Color(0.16, 0.38, 0.34), _open_pos_2026_app)
-	_add_phone_app(grid, "Misi Toko", "★", Color(0.52, 0.38, 0.14), _open_missions_app)
-	_add_phone_app(grid, "Persediaan", "▦", Color(0.42, 0.33, 0.2), _open_stock_app)
-	_add_phone_app(grid, "Kedai", "☕", Color(0.35, 0.25, 0.18), _open_shop_app)
-	_add_phone_app(grid, "Antrean", "≡", Color(0.24, 0.34, 0.45), _open_queue_app)
-	_add_phone_app(grid, "Ulasan", "✦", Color(0.48, 0.34, 0.18), _open_reviews_app)
-	_add_phone_app(grid, "Kamera", "📷", Color(0.20, 0.32, 0.42), func(): _close_phone(); _settings_overlay.visible = true; _show_camera_settings())
-	_add_phone_app(grid, "Laporan", "▤", Color(0.25, 0.34, 0.32), _open_phone_report)
-	var hint := _label("Pilih aplikasi untuk mengelola 4 zona kedai.", 10, TEXT_MUTED)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_phone_body.add_child(hint)
+
+	var claimable_cnt := 1 if (GameManager.has_method("has_unclaimed_completed_mission") and bool(GameManager.call("has_unclaimed_completed_mission"))) else 0
+	var queue_cnt := GameManager.queued_customers.size()
+	var pickup_cnt := GameManager.pickup_orders.size()
+
+	_add_phone_app(grid, "Peta Kedai", "🗺", Color(0.24, 0.64, 0.34), _show_full_map)
+	_add_phone_app(grid, "Chat Tamu", "💬", Color(0.18, 0.72, 0.38), _open_customer_messages_app, maxi(1, queue_cnt))
+	_add_phone_app(grid, "Belanja Stok", "🧺", Color(0.90, 0.52, 0.16), _open_stock_app)
+	_add_phone_app(grid, "Menu Kopi", "🏷", Color(0.84, 0.38, 0.34), _open_menu_prices_app)
+	_add_phone_app(grid, "Upgrade", "🏪", Color(0.54, 0.34, 0.18), func(): GameManager.upgrade_coffee_shop(); _show_phone_apps(), 1)
+	_add_phone_app(grid, "Dompet POS", "👛", Color(0.58, 0.40, 0.18), _open_pos_2026_app, pickup_cnt)
+	_add_phone_app(grid, "Buku Kas", "📊", Color(0.24, 0.62, 0.44), _open_phone_report)
+	_add_phone_app(grid, "Misi Harian", "🚩", Color(0.82, 0.28, 0.28), _open_missions_app, claimable_cnt)
+	_add_phone_app(grid, "Antrean", "👥", Color(0.20, 0.58, 0.58), _open_queue_app, queue_cnt)
+	_add_phone_app(grid, "Ulasan", "⭐", Color(0.86, 0.64, 0.18), _open_reviews_app)
+	_add_phone_app(grid, "Kalender", "📅", Color(0.84, 0.38, 0.26), _open_calendar_weather_app)
+	_add_phone_app(grid, "Panduan", "📖", Color(0.24, 0.48, 0.76), func(): _close_phone(); _settings_overlay.visible = true; _show_help_page())
 
 
-func _add_phone_app(grid: GridContainer, app_name: String, glyph: String, tile_color: Color, callback: Callable) -> void:
+func _add_phone_app(grid: GridContainer, app_name: String, glyph: String, tile_color: Color, callback: Callable, badge_count: int = 0) -> void:
 	var app_column := VBoxContainer.new()
-	app_column.add_theme_constant_override("separation", 4)
+	app_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	app_column.add_theme_constant_override("separation", 3)
 	var icon := _button(glyph, callback, false)
-	icon.custom_minimum_size = Vector2(64, 62)
-	icon.add_theme_stylebox_override("normal", _panel_style(tile_color, PANEL_BORDER, 16, 1))
-	icon.add_theme_stylebox_override("hover", _panel_style(tile_color.lightened(0.12), ACCENT, 16, 2))
-	icon.add_theme_font_size_override("font_size", 21)
+	icon.custom_minimum_size = Vector2(66, 62)
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	icon.add_theme_stylebox_override("normal", _panel_style(tile_color, Color(1.0, 1.0, 1.0, 0.28), 16, 1))
+	icon.add_theme_stylebox_override("hover", _panel_style(tile_color.lightened(0.14), ACCENT, 16, 2))
+	icon.add_theme_stylebox_override("pressed", _panel_style(tile_color.darkened(0.10), ACCENT, 16, 2))
+	icon.add_theme_font_size_override("font_size", 22)
+	if badge_count > 0:
+		var b_pill := PanelContainer.new()
+		b_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		b_pill.offset_left = -18
+		b_pill.offset_top = -5
+		b_pill.offset_right = 5
+		b_pill.offset_bottom = 17
+		b_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b_pill.add_theme_stylebox_override("panel", _panel_style(Color(0.88, 0.18, 0.18, 1.0), Color.WHITE, 11, 2))
+		var b_lbl := _label(str(badge_count), 8, Color.WHITE)
+		b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		b_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b_pill.add_child(b_lbl)
+		icon.add_child(b_pill)
 	app_column.add_child(icon)
-	var caption := _label(app_name, 10, TEXT_PRIMARY)
+	var caption := _label(app_name, 8, Color.WHITE)
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	app_column.add_child(caption)
 	grid.add_child(app_column)
+
+
+func _open_customer_messages_app() -> void:
+	_phone_page = "chat"
+	_phone_title.text = "Pesan & Komentar Pelanggan"
+	_phone_back_button.visible = true
+	_clear_phone_body()
+	_phone_body.add_child(_label("PESAN PELANGGAN HARI INI", 10, ACCENT))
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var bank := load("res://scripts/customer_dialogue_bank.gd")
+	if bank != null:
+		for _i in range(4):
+			var msg_card := PanelContainer.new()
+			msg_card.add_theme_stylebox_override("panel", _panel_style(Color(0.08, 0.16, 0.12, 0.95), PANEL_BORDER, 10, 1))
+			var mm := _margin(msg_card, 10, 6, 10, 6)
+			var ml := _label("💬 \"%s\"" % str(bank.call("pick_dine_in_review", rng, "Kopi Signature")), 9, TEXT_PRIMARY)
+			ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			mm.add_child(ml)
+			_phone_body.add_child(msg_card)
+
+
+func _open_menu_prices_app() -> void:
+	_phone_page = "menu_prices"
+	_phone_title.text = "Daftar Menu & Harga Kopi"
+	_phone_back_button.visible = true
+	_clear_phone_body()
+	_phone_body.add_child(_label("DAFTAR RESEP KOPI AKTIF", 10, ACCENT))
+	for recipe in GameManager.DRINKS:
+		if recipe is Dictionary:
+			_phone_body.add_child(_label("• %s — Rp %s" % [
+				str(recipe.get("name", "Kopi")),
+				_format_money(int(recipe.get("base_price", 25000))),
+			], 10, TEXT_PRIMARY))
+
+
+func _open_calendar_weather_app() -> void:
+	_phone_page = "calendar"
+	_phone_title.text = "Waktu, Siklus & Cuaca"
+	_phone_back_button.visible = true
+	_clear_phone_body()
+	_phone_body.add_child(_label("HARI KE-%d • %s" % [GameManager.day_count, _format_game_time()], 14, ACCENT))
+	_phone_body.add_child(_label("Fase Waktu: %s\nCuaca Luar Ruangan: %s\nSiklus Aktif: Subuh • Pagi Hari • Siang Hari • Sore Hari • Malam Hari" % [
+		_current_time_phase_name(),
+		_weather_state,
+	], 10, TEXT_PRIMARY))
 
 
 func _open_phone_report() -> void:
@@ -2105,6 +2584,8 @@ func _on_joystick_sprint_changed(pressed: bool) -> void:
 func _on_joystick_input_changed(value: Vector2) -> void:
 	if value.length_squared() > 0.01:
 		_quick_zone_override = ""
+		if _station_auto_hidden and not _is_near_station(_required_station(), INTERACT_DISTANCE + 0.50):
+			_set_station_expanded(true, false)
 		if _auto_direction_enabled:
 			_auto_direction_enabled = false
 			_auto_direction_station = ""
@@ -2146,10 +2627,258 @@ func _update_manager_button() -> void:
 	_manager_talk_button.text = "★ KLAIM MISI!" if claimable else "KEPALA TOKO"
 
 
+func _find_nearest_customer(max_dist: float = 2.45) -> Node3D:
+	if not is_instance_valid(_barista) or not is_inside_tree():
+		return null
+	var scene_root := get_tree().current_scene
+	if not is_instance_valid(scene_root):
+		return null
+	var best: Node3D = null
+	var best_dist := max_dist
+	for child in scene_root.get_children():
+		if not (child is Node3D) or not child.has_method("interact_with_barista"):
+			continue
+		var cnode := child as Node3D
+		if absf(cnode.global_position.y - _barista.global_position.y) > 1.15:
+			continue
+		var d := Vector2(
+			cnode.global_position.x - _barista.global_position.x,
+			cnode.global_position.z - _barista.global_position.z
+		).length()
+		if d <= best_dist:
+			best_dist = d
+			best = cnode
+	return best
+
+
+func _update_customer_chat_button() -> void:
+	if not is_instance_valid(_customer_chat_button):
+		return
+	if _phone_overlay.visible or _settings_overlay.visible or _academy_modal.visible:
+		_customer_chat_button.visible = false
+		return
+	var nearest := _find_nearest_customer(2.65)
+	if not is_instance_valid(nearest):
+		_customer_chat_button.visible = false
+		return
+	var viewport := get_viewport()
+	var cam := viewport.get_camera_3d() if viewport != null else null
+	var screen_size := viewport.get_visible_rect().size if viewport != null else Vector2(1280, 720)
+	var world_anchor := nearest.global_position + Vector3(0.0, 1.55, 0.0)
+	if is_instance_valid(cam):
+		if cam.is_position_behind(world_anchor):
+			_customer_chat_button.visible = false
+			return
+		var screen_pt := cam.unproject_position(world_anchor)
+		_customer_chat_button.reset_size()
+		var btn_size := _customer_chat_button.size
+		_customer_chat_button.position = Vector2(
+			clampf(screen_pt.x - btn_size.x * 0.5, 16.0, maxf(16.0, screen_size.x - btn_size.x - 16.0)),
+			clampf(screen_pt.y - btn_size.y * 0.5, screen_size.y * 0.14, screen_size.y * 0.82)
+		)
+	_customer_chat_button.text = "💬 Ajak Bicara"
+	_customer_chat_button.visible = true
+
+
+func _build_customer_dialogue_ui() -> void:
+	_dialogue_overlay = Control.new()
+	_dialogue_overlay.name = "CustomerDialogueOverlay"
+	_dialogue_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dialogue_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dialogue_overlay.visible = false
+	add_child(_dialogue_overlay)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.0, 0.0, 0.0, 0.25)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dialogue_overlay.add_child(dim)
+
+	# Customer Portrait Box positioned at bottom-left right above the full-width dialogue box
+	_dialogue_portrait_box = _panel(_dialogue_overlay, 0.012, 0.545, 0.145, 0.728)
+	_dialogue_portrait_box.name = "CustomerPortraitBox"
+	_dialogue_portrait_box.add_theme_stylebox_override("panel", _panel_style(Color(0.07, 0.14, 0.11, 0.96), ACCENT, 14, 2))
+	var pm := _margin(_dialogue_portrait_box, 8, 8, 8, 6)
+	var pcol := VBoxContainer.new()
+	pcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	pcol.add_theme_constant_override("separation", 4)
+	pm.add_child(pcol)
+
+	_dialogue_portrait_avatar = PanelContainer.new()
+	_dialogue_portrait_avatar.custom_minimum_size = Vector2(68, 68)
+	_dialogue_portrait_avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_dialogue_portrait_avatar.add_theme_stylebox_override("panel", _panel_style(Color(0.18, 0.36, 0.28, 1.0), ACCENT, 34, 2))
+	var avatar_emoji := _label("🧑", 26, Color.WHITE)
+	avatar_emoji.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	avatar_emoji.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dialogue_portrait_avatar.add_child(avatar_emoji)
+	pcol.add_child(_dialogue_portrait_avatar)
+
+	_dialogue_portrait_name = _label("Pelanggan", 11, ACCENT)
+	_dialogue_portrait_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pcol.add_child(_dialogue_portrait_name)
+
+	# Full-Width Horizontal Bottom Dialogue Box (left edge to right edge)
+	_dialogue_panel = _panel(_dialogue_overlay, 0.010, 0.735, 0.990, 0.985)
+	_dialogue_panel.name = "CustomerDialoguePanel"
+	_dialogue_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.055, 0.110, 0.085, 0.97), ACCENT, 16, 2))
+	var dm := _margin(_dialogue_panel, 18, 10, 18, 10)
+	var dcol := VBoxContainer.new()
+	dcol.add_theme_constant_override("separation", 8)
+	dm.add_child(dcol)
+
+	var dheader := HBoxContainer.new()
+	_dialogue_speaker_label = _label("PELANGGAN", 13, ACCENT)
+	_dialogue_speaker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dheader.add_child(_dialogue_speaker_label)
+	var dclose := _button("✕ Tutup", _close_customer_dialogue, false)
+	dclose.custom_minimum_size = Vector2(88, 30)
+	dclose.size_flags_horizontal = Control.SIZE_SHRINK_END
+	dclose.add_theme_font_size_override("font_size", 10)
+	dheader.add_child(dclose)
+	dcol.add_child(dheader)
+
+	_dialogue_text_label = _label("", 14, Color.WHITE)
+	_dialogue_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialogue_text_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dcol.add_child(_dialogue_text_label)
+
+	_dialogue_choices_box = HBoxContainer.new()
+	_dialogue_choices_box.name = "DialogueChoicesBox"
+	_dialogue_choices_box.add_theme_constant_override("separation", 8)
+	dcol.add_child(_dialogue_choices_box)
+
+
+func _close_customer_dialogue() -> void:
+	if is_instance_valid(_dialogue_overlay):
+		_dialogue_overlay.visible = false
+	_dialogue_active_customer = null
+	_dialogue_current_data.clear()
+
+
+func _on_customer_chat_pressed() -> void:
+	var nearest := _find_nearest_customer(2.65)
+	if not is_instance_valid(nearest):
+		return
+	_open_customer_dialogue(nearest)
+
+
+func _open_customer_dialogue(customer: Node3D) -> void:
+	if not is_instance_valid(_dialogue_overlay) or not is_instance_valid(customer):
+		return
+	_dialogue_active_customer = customer
+	var cname := str(customer.get("customer_name"))
+	if cname.is_empty():
+		cname = "Pelanggan"
+	var cstate := str(customer.call("get_customer_state")) if customer.has_method("get_customer_state") else "santai"
+	var bank := load("res://scripts/customer_dialogue_bank.gd")
+	var dlg: Dictionary = {}
+	if bank != null:
+		dlg = bank.call("pick_interactive_dialogue", _dialogue_rng, _current_time_phase_name(), cstate, _weather_state)
+	_dialogue_current_data = dlg
+	_dialogue_portrait_name.text = cname
+	_dialogue_speaker_label.text = "%s  •  %s" % [cname.to_upper(), _current_time_phase_name().to_upper()]
+	var opening_text := str(dlg.get("opening", "Halo Kak Barista!"))
+	_dialogue_text_label.text = "\"%s\"" % opening_text
+	if customer.has_method("trigger_passing_greeting"):
+		customer.call("trigger_passing_greeting", opening_text, 4.5)
+
+	for child in _dialogue_choices_box.get_children():
+		child.queue_free()
+	var choices: Array = dlg.get("choices", [])
+	for idx in range(choices.size()):
+		var ch: Dictionary = choices[idx]
+		var btn := _button(str(ch.get("player", "Lanjutkan")), Callable(self, "_on_dialogue_choice_selected").bind(idx), true)
+		btn.custom_minimum_size.y = 42
+		btn.add_theme_font_size_override("font_size", 11)
+		_dialogue_choices_box.add_child(btn)
+	_dialogue_overlay.visible = true
+
+
+func _on_dialogue_choice_selected(choice_idx: int) -> void:
+	var choices: Array = _dialogue_current_data.get("choices", [])
+	if choice_idx < 0 or choice_idx >= choices.size():
+		_close_customer_dialogue()
+		return
+	var chosen: Dictionary = choices[choice_idx]
+	var reply_text := str(chosen.get("reply", "Terima kasih Kak Barista!"))
+	var closing_btn_text := str(chosen.get("closing", "Sama-sama, selamat menikmati!"))
+	_dialogue_text_label.text = "\"%s\"" % reply_text
+	if is_instance_valid(_dialogue_active_customer) and _dialogue_active_customer.has_method("trigger_passing_greeting"):
+		_dialogue_active_customer.call("trigger_passing_greeting", reply_text, 4.0)
+	for child in _dialogue_choices_box.get_children():
+		child.queue_free()
+	var finish_btn := _button("✓ %s" % closing_btn_text, _close_customer_dialogue, true)
+	finish_btn.custom_minimum_size.y = 42
+	finish_btn.add_theme_font_size_override("font_size", 11)
+	_dialogue_choices_box.add_child(finish_btn)
+	var another_btn := _button("💬 Tanya Topik Lain", func():
+		if is_instance_valid(_dialogue_active_customer):
+			_open_customer_dialogue(_dialogue_active_customer)
+		else:
+			_close_customer_dialogue(), false)
+	another_btn.custom_minimum_size = Vector2(180, 42)
+	another_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	another_btn.add_theme_font_size_override("font_size", 11)
+	_dialogue_choices_box.add_child(another_btn)
+
+
+func _clear_queue_preview() -> void:
+	_queue_preview_customer = null
+	if is_instance_valid(_queue_inline_actions):
+		_queue_inline_actions.visible = false
+	_refresh_active_order_card_header()
+
+
+func _refresh_active_order_card_header() -> void:
+	if is_instance_valid(_queue_preview_customer) and _queue_expanded:
+		var q_order: Dictionary = GameManager.call("get_customer_preview_order", _queue_preview_customer) if GameManager.has_method("get_customer_preview_order") else _queue_preview_customer.get("order")
+		var q_name := str(_queue_preview_customer.get("customer_name"))
+		if q_name.is_empty():
+			q_name = "Pelanggan"
+		_order_name.text = "[ANTREAN] %s • %s" % [q_name, q_order.get("drink", "Kopi")]
+		_order_detail.text = "%s • %d Shot • Gula %d • Es %d • %s" % [
+			str(q_order.get("coffee_bean", "House Blend")),
+			int(q_order.get("shots", 1)),
+			int(q_order.get("sugar_level", 0)),
+			int(q_order.get("ice_level", 0)),
+			"Dine-in" if str(q_order.get("serving", "dine_in")) == "dine_in" else "Takeaway",
+		]
+		_order_price_label.text = "Rp %s" % _format_money(int(q_order.get("price", 28000)))
+		_rebuild_order_visual_icons(q_order)
+		if is_instance_valid(_queue_inline_actions):
+			_queue_inline_actions.visible = true
+			if is_instance_valid(_queue_inline_brew_button):
+				var busy := GameManager.stage in ["brewing", "ready"]
+				_queue_inline_brew_button.disabled = busy
+				_queue_inline_brew_button.text = "TUNGGU RACIKAN" if busy else "LANGSUNG RACIK"
+		return
+
+	if is_instance_valid(_queue_inline_actions):
+		_queue_inline_actions.visible = false
+	if GameManager.current_order.is_empty():
+		_order_name.text = "Menunggu pelanggan"
+		_order_detail.text = "Jaga area kasir; pesanan berikutnya muncul otomatis."
+		_order_price_label.text = ""
+		_rebuild_order_visual_icons({})
+	else:
+		var order: Dictionary = GameManager.current_order
+		_order_name.text = "%s • %s" % [
+			order.get("customer_name", "Pelanggan"),
+			order.get("drink", "Kopi"),
+		]
+		_order_detail.text = str(order.get("notes", ""))
+		_order_price_label.text = "Rp %s" % _format_money(int(order.get("price", 0)))
+		_rebuild_order_visual_icons(order)
+		_refresh_large_recipe_modal(order)
+
+
 func _show_queued_task(customer: Node3D) -> void:
 	if not is_instance_valid(customer):
 		return
 	_selected_queue_customer = customer
+	_queue_preview_customer = customer
+	_refresh_active_order_card_header()
 	var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
 	var customer_name := str(customer.get("customer_name"))
 	if customer_name.is_empty():
@@ -2179,17 +2908,17 @@ func _show_queued_task(customer: Node3D) -> void:
 
 
 func _build_queue_detail_modal() -> void:
-	_queue_detail_modal = _panel(_safe_area, 0.285, 0.22, 0.715, 0.72)
+	_queue_detail_modal = _panel(_safe_area, 0.30, 0.24, 0.70, 0.64)
 	_queue_detail_modal.name = "QueueOrderDetailModal"
 	_queue_detail_modal.add_theme_stylebox_override("panel", _panel_style(PANEL_SOLID, ACCENT, 16, 2))
 	_queue_detail_modal.visible = false
-	var qm := _margin(_queue_detail_modal, 16, 14, 16, 14)
+	var qm := _margin(_queue_detail_modal, 14, 12, 14, 12)
 	var qcol := VBoxContainer.new()
-	qcol.add_theme_constant_override("separation", 8)
+	qcol.add_theme_constant_override("separation", 6)
 	qm.add_child(qcol)
 
 	var qhdr := HBoxContainer.new()
-	_queue_detail_title = _label("DETAIL ANTREAN", 15, ACCENT)
+	_queue_detail_title = _label("DETAIL ANTREAN", 16, ACCENT)
 	_queue_detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	qhdr.add_child(_queue_detail_title)
 	var qclose := _button("×", func(): _queue_detail_modal.visible = false, false)
@@ -2199,20 +2928,22 @@ func _build_queue_detail_modal() -> void:
 	qcol.add_child(qhdr)
 	_add_separator(qcol, false)
 
-	_queue_detail_body = _label("", 12, TEXT_PRIMARY)
+	_queue_detail_body = _label("", 15, TEXT_PRIMARY)
 	_queue_detail_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_queue_detail_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	qcol.add_child(_queue_detail_body)
 
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 8)
-	_queue_return_cashier_button = _button("KEMBALI KE MESIN KASIR", _on_queue_return_cashier_pressed, false)
+	_queue_return_cashier_button = _button("KEMBALI KE KASIR", _on_queue_return_cashier_pressed, false)
 	_queue_return_cashier_button.name = "QueueReturnCashierButton"
-	_queue_return_cashier_button.custom_minimum_size.y = 46
+	_queue_return_cashier_button.custom_minimum_size.y = 44
+	_queue_return_cashier_button.add_theme_font_size_override("font_size", 13)
 	action_row.add_child(_queue_return_cashier_button)
-	_queue_brew_next_button = _button("LANGSUNG RACIK PESANAN INI", _on_queue_brew_next_pressed, true)
+	_queue_brew_next_button = _button("LANGSUNG RACIK", _on_queue_brew_next_pressed, true)
 	_queue_brew_next_button.name = "QueueDirectBrewButton"
-	_queue_brew_next_button.custom_minimum_size.y = 46
+	_queue_brew_next_button.custom_minimum_size.y = 44
+	_queue_brew_next_button.add_theme_font_size_override("font_size", 13)
 	action_row.add_child(_queue_brew_next_button)
 	qcol.add_child(action_row)
 
@@ -2248,7 +2979,7 @@ func _on_return_to_cashier_pressed() -> void:
 	if is_instance_valid(_barista):
 		var cashier_pos: Vector3 = GameManager.STATION_POSITIONS.get("cashier", Vector3.ZERO)
 		_barista.call("set_move_target", cashier_pos, AUTO_DIRECTION_STOP_DISTANCE)
-		_set_feedback("Berjalan kembali ke Mesin Kasir POS 2026.")
+		_set_feedback("Berjalan kembali ke Mesin Kasir.")
 	_update_action_state()
 
 
@@ -2396,6 +3127,10 @@ func _update_action_state() -> void:
 	var station_name: String = GameManager.STATION_LABELS.get(station_id, "Stasiun")
 	var near := _is_near_station(station_id)
 	if near:
+		_station_auto_hidden = true
+	elif _station_auto_hidden and is_instance_valid(_barista) and not bool(_barista.get("_auto_move_active")) and _has_action():
+		_set_station_expanded(true, false)
+	if near:
 		_station_label.text = "ANDA DI • %s" % station_name.to_upper()
 	else:
 		var target: Vector3 = GameManager.STATION_POSITIONS.get(station_id, Vector3.ZERO)
@@ -2476,6 +3211,8 @@ func _update_action_state() -> void:
 	if not near and _has_action():
 		_primary_button.text = "JALAN KE %s" % station_name.to_upper()
 	var needs_choice := near and not _selector_key.is_empty()
+	if is_instance_valid(_choice_card):
+		_choice_card.visible = (not _selector_key.is_empty()) and _utility_expanded
 	if needs_choice:
 		if _selected_choice_index < 0:
 			_primary_button.text = "PILIH %s DULU" % _choice_label.text.to_upper()
@@ -2485,6 +3222,149 @@ func _update_action_state() -> void:
 			_primary_button.text = "KONFIRMASI • %s" % selected_option.to_upper()
 	_primary_button.disabled = not _has_action() or (needs_choice and _selected_choice_index < 0)
 	_update_auto_direction_button()
+	_update_world_station_popup()
+
+
+func _station_world_popup_anchor(station_id: String) -> Vector3:
+	match station_id:
+		"cashier":
+			return Vector3(-2.20, 1.46, -1.80)
+		"cup_rack":
+			return Vector3(-1.32, 1.32, -1.80)
+		"espresso":
+			return Vector3(-0.35, 1.44, -1.82)
+		"syrup":
+			return Vector3(0.58, 1.38, -1.80)
+		"sugar":
+			return Vector3(1.22, 1.32, -1.80)
+		"milk":
+			return Vector3(1.98, 1.38, -1.82)
+		"ice":
+			return Vector3(2.74, 1.32, -1.80)
+		"mixing":
+			return Vector3(3.45, 1.32, -1.80)
+		"pickup":
+			return Vector3(4.55, 1.28, -1.78)
+	return Vector3.ZERO
+
+
+func _on_world_choice_and_execute(choice_idx: int) -> void:
+	var prev_station := _required_station()
+	_select_choice(choice_idx)
+	_execute_current_station_step(prev_station)
+
+
+func _execute_current_station_step(prev_station: String) -> void:
+	if is_instance_valid(_barista) and GameManager.STATION_POSITIONS.has(prev_station):
+		if _barista.has_method("face_station"):
+			_barista.call("face_station", GameManager.STATION_POSITIONS[prev_station])
+	match GameManager.stage:
+		"waiting":
+			GameManager.accept_customer()
+			_set_station_expanded(false, true)
+		"accepted":
+			GameManager.start_brewing()
+			_set_station_expanded(false, true)
+		"brewing":
+			var choices: Dictionary = {}
+			if not _selector_key.is_empty() and not _selector_values.is_empty() and _selected_choice_index >= 0:
+				choices[_selector_key] = _selector_values[_selected_choice_index]
+			GameManager.perform_next_step(choices)
+			_set_station_expanded(false, true)
+		"ready":
+			if not _selector_key.is_empty() and not _selector_values.is_empty() and _selected_choice_index >= 0:
+				GameManager.serve_order(str(_selector_values[_selected_choice_index]), true)
+				_set_station_expanded(false, true)
+		"pickup_call":
+			GameManager.announce_ready_pickup_names()
+			_set_station_expanded(true, false)
+
+	var next_station := _required_station()
+	if (
+		GameManager.stage in ["accepted", "brewing", "ready"]
+		and next_station != prev_station
+		and is_instance_valid(_barista)
+		and GameManager.STATION_POSITIONS.has(next_station)
+		and not _is_near_station(next_station, 0.75)
+	):
+		_barista.call("set_move_target", GameManager.STATION_POSITIONS[next_station], AUTO_DIRECTION_STOP_DISTANCE)
+		_set_feedback("Berjalan otomatis ke %s." % GameManager.STATION_LABELS.get(next_station, "stasiun berikutnya"))
+
+
+func _update_world_station_popup() -> void:
+	if not is_instance_valid(_world_context_popup) or not is_instance_valid(_barista):
+		return
+	if _phone_overlay.visible or _settings_overlay.visible or _academy_modal.visible:
+		_world_context_popup.visible = false
+		return
+	var station_id := _required_station()
+	var near := _is_near_station(station_id)
+	if not near or not _has_action():
+		_world_context_popup.visible = false
+		return
+
+	var sig := "%s|%s|%d|%s|%d" % [
+		GameManager.stage,
+		station_id,
+		GameManager.current_step,
+		_selector_key,
+		_choice_options.get_child_count(),
+	]
+	if sig != _world_popup_signature:
+		_world_popup_signature = sig
+		for child in _world_context_buttons.get_children():
+			child.queue_free()
+
+		if not _selector_key.is_empty() and _choice_options.get_child_count() > 0:
+			_world_context_title.text = _choice_label.text
+			for idx in range(_choice_options.get_child_count()):
+				var src_btn := _choice_options.get_child(idx) as Button
+				var opt_btn := _button(src_btn.text, Callable(self, "_on_world_choice_and_execute").bind(idx), true)
+				opt_btn.custom_minimum_size = Vector2(76, 34)
+				opt_btn.add_theme_font_size_override("font_size", 10)
+				_world_context_buttons.add_child(opt_btn)
+		else:
+			var btn_caption := "Lanjutkan"
+			match GameManager.stage:
+				"waiting":
+					_world_context_title.text = "LAYAR KASIR"
+					btn_caption = "✓ Ambil Pesanan"
+				"accepted":
+					_world_context_title.text = "TEMPAT GELAS"
+					btn_caption = "☕ Ambil Gelas"
+				"brewing":
+					if station_id == "cup_rack":
+						_world_context_title.text = "TEMPAT GELAS"
+						btn_caption = "☕ Ambil Gelas"
+					elif station_id == "mixing":
+						_world_context_title.text = "FINISHING BAR"
+						btn_caption = "🥄 Aduk & Selesai"
+					else:
+						_world_context_title.text = str(GameManager.STATION_LABELS.get(station_id, "STASIUN")).to_upper()
+						btn_caption = "✓ Proses"
+				"pickup_call":
+					_world_context_title.text = "MEJA PICK-UP"
+					btn_caption = "🔔 Panggil Pelanggan"
+			var act_btn := _button(btn_caption, func(): _execute_current_station_step(station_id), true)
+			act_btn.custom_minimum_size = Vector2(124, 34)
+			act_btn.add_theme_font_size_override("font_size", 10)
+			_world_context_buttons.add_child(act_btn)
+
+	_world_context_popup.visible = true
+	_world_context_popup.reset_size()
+	var viewport := get_viewport()
+	var cam := viewport.get_camera_3d() if viewport != null else null
+	var screen_size := viewport.get_visible_rect().size if viewport != null else Vector2(1280, 720)
+	var popup_size := _world_context_popup.size
+	var screen_pt := screen_size * Vector2(0.48, 0.50)
+	if is_instance_valid(cam):
+		var anchor_3d := _station_world_popup_anchor(station_id)
+		if not cam.is_position_behind(anchor_3d):
+			screen_pt = cam.unproject_position(anchor_3d)
+	_world_context_popup.position = Vector2(
+		clampf(screen_pt.x - popup_size.x * 0.5, screen_size.x * 0.28, maxf(screen_size.x * 0.29, screen_size.x * 0.68 - popup_size.x)),
+		clampf(screen_pt.y - popup_size.y - 12.0, screen_size.y * 0.22, screen_size.y * 0.72)
+	)
 
 
 func _has_action() -> bool:
@@ -2501,6 +3381,7 @@ func _on_primary_action() -> void:
 		if is_instance_valid(_barista):
 			var ztarget: Vector3 = GameManager.ZONE_DESTINATIONS[_quick_zone_override]
 			_barista.call("set_move_target", ztarget, 0.75)
+			_set_station_expanded(false, true)
 			_set_feedback("Berjalan menuju %s." % GameManager.ZONE_LABELS.get(_quick_zone_override, "area"))
 		return
 	var station_id := _required_station()
@@ -2508,26 +3389,13 @@ func _on_primary_action() -> void:
 		if is_instance_valid(_barista):
 			var target: Vector3 = GameManager.STATION_POSITIONS.get(station_id, Vector3.ZERO)
 			_barista.call("set_move_target", target, AUTO_DIRECTION_STOP_DISTANCE)
+			_set_station_expanded(false, true)
 			_set_feedback("Berjalan otomatis ke %s." % GameManager.STATION_LABELS.get(station_id, "stasiun"))
 		return
 	if not _selector_key.is_empty() and _selected_choice_index < 0:
 		_set_feedback("Pilih opsi racikan sebelum melanjutkan.")
 		return
-	match GameManager.stage:
-		"waiting":
-			GameManager.accept_customer()
-		"accepted":
-			GameManager.start_brewing()
-		"brewing":
-			var choices: Dictionary = {}
-			if not _selector_key.is_empty() and not _selector_values.is_empty():
-				choices[_selector_key] = _selector_values[_selected_choice_index]
-			GameManager.perform_next_step(choices)
-		"ready":
-			if not _selector_key.is_empty() and not _selector_values.is_empty():
-				GameManager.serve_order(str(_selector_values[_selected_choice_index]), true)
-		"pickup_call":
-			GameManager.announce_ready_pickup_names()
+	_execute_current_station_step(station_id)
 
 
 func _on_take_another_order_pressed() -> void:
@@ -2535,7 +3403,7 @@ func _on_take_another_order_pressed() -> void:
 		if is_instance_valid(_barista):
 			var cashier_pos: Vector3 = GameManager.STATION_POSITIONS.get("cashier", Vector3.ZERO)
 			_barista.call("set_move_target", cashier_pos, AUTO_DIRECTION_STOP_DISTANCE)
-			_set_feedback("Kembali ke Kasir POS 2026 untuk mengambil pesanan berikutnya.")
+			_set_feedback("Kembali ke Kasir untuk mengambil pesanan berikutnya.")
 		return
 	if GameManager.has_method("take_another_order"):
 		GameManager.call("take_another_order")
@@ -2612,64 +3480,86 @@ func _set_feedback(message: String) -> void:
 		_feedback_label.text = message
 
 
+func _update_dock_badges() -> void:
+	if is_instance_valid(_dock_day_button):
+		_dock_day_button.text = "📣\n%d HARI" % maxi(1, GameManager.day_count)
+	var active_orders_cnt := GameManager.pickup_orders.size() + (1 if not GameManager.current_order.is_empty() else 0) + GameManager.queued_customers.size()
+	if is_instance_valid(_dock_ledger_badge_label):
+		_dock_ledger_badge_label.text = str(active_orders_cnt)
+		(_dock_ledger_badge_label.get_parent() as Control).visible = active_orders_cnt > 0
+	if is_instance_valid(_pickup_toggle):
+		_pickup_toggle.text = "📒\nBUKU ORDER"
+	if is_instance_valid(_phone_badge_label):
+		var claim_n := 1 if (GameManager.has_method("has_unclaimed_completed_mission") and bool(GameManager.call("has_unclaimed_completed_mission"))) else 0
+		var p_cnt := maxi(1, claim_n + GameManager.queued_customers.size())
+		_phone_badge_label.text = str(p_cnt)
+
+
 func _refresh() -> void:
 	if not is_instance_valid(_header_label):
 		return
 	_business_label.text = GameManager.business_name
 	_player_label.text = GameManager.display_name
 	_update_clock_labels()
-	_shop_button.text = "TUTUP TOKO" if GameManager.shop_is_open else "BUKA TOKO"
+	_shop_button.text = "TUTUP" if GameManager.shop_is_open else "BUKA"
 	_header_label.text = "Lv.%d • Hari %d • Rp %s" % [
 		GameManager.player_level,
 		GameManager.day_count,
 		_format_money(GameManager.cash),
 	]
+	if is_instance_valid(_top_vip_badge_label):
+		var tier_txt := str(GameManager.get("supporter_tier_label"))
+		if tier_txt.is_empty():
+			tier_txt = "VIP SUPPORTER"
+		_top_vip_badge_label.text = "👑 %s" % tier_txt
+	if is_instance_valid(_top_reputation_stars_label):
+		var filled_stars := clampi(int(round(float(GameManager.reputation) / 20.0)), 1, 5)
+		var star_txt := ""
+		for s_idx in range(5):
+			star_txt += "★" if s_idx < filled_stars else "☆"
+		_top_reputation_stars_label.text = "%s %d" % [star_txt, GameManager.reputation]
+	if is_instance_valid(_top_energy_label) and is_instance_valid(_top_energy_bar):
+		var max_st := maxi(1, GameManager.max_stamina)
+		var pct := clampi(roundi(float(GameManager.stamina) * 100.0 / float(max_st)), 0, 100)
+		_top_energy_label.text = "ENERGI %d%%" % pct
+		_top_energy_bar.ratio = float(pct) / 100.0
+		_top_energy_bar.queue_redraw()
 	if is_instance_valid(_level_pill_label):
-		_level_pill_label.text = "Lv.%d" % GameManager.player_level
+		_level_pill_label.text = str(maxi(GameManager.business_level, GameManager.player_level))
 	if is_instance_valid(_day_pill_label):
 		_day_pill_label.text = "Hari %d" % GameManager.day_count
 	if is_instance_valid(_cash_pill_label):
-		_cash_pill_label.text = "Rp %s" % _format_money(GameManager.cash)
+		_cash_pill_label.text = "Rp%s" % _format_money(GameManager.cash)
+	if is_instance_valid(_top_qris_label):
+		_top_qris_label.text = "QRIS Rp%s" % _format_money(int(GameManager.gross_revenue))
 	if is_instance_valid(_mission_quick_button):
 		var claim_ready := GameManager.has_method("has_unclaimed_completed_mission") and bool(GameManager.call("has_unclaimed_completed_mission"))
+		var m_prog := int(GameManager.get("mission_progress"))
+		var m_targ := maxi(1, int(GameManager.get("mission_target")))
 		if claim_ready:
 			_mission_quick_button.text = "★ KLAIM MISI!"
 		else:
-			_mission_quick_button.text = "★ MISI %d/%d" % [
-				int(GameManager.get("mission_progress")),
-				maxi(1, int(GameManager.get("mission_target"))),
-			]
+			_mission_quick_button.text = "LEVEL KEDAI • %d/%d MISI" % [m_prog, m_targ]
+		if is_instance_valid(_top_mission_progress_bar):
+			_top_mission_progress_bar.ratio = clampf(float(m_prog) / float(m_targ), 0.0, 1.0)
+			_top_mission_progress_bar.queue_redraw()
 
+	var accepted_queue_cnt := GameManager.batch_orders.size()
 	_queue_toggle.text = "ANTREAN (%d) %s" % [
-		GameManager.queued_customers.size(),
+		accepted_queue_cnt,
 		"▴" if _queue_expanded else "▾",
 	]
-	_pickup_toggle.text = "PICKUP · %d  %s" % [
-		GameManager.pickup_orders.size(),
-		"▴" if _pickup_expanded else "▾",
-	]
-
-	if GameManager.current_order.is_empty():
-		_order_name.text = "Menunggu pelanggan"
-		_order_detail.text = "Jaga area kasir; pesanan berikutnya muncul otomatis."
-		_order_price_label.text = ""
-		_rebuild_order_visual_icons({})
-	else:
-		var order: Dictionary = GameManager.current_order
-		_order_name.text = "%s • %s" % [
-			order.get("customer_name", "Pelanggan"),
-			order.get("drink", "Kopi"),
-		]
-		_order_detail.text = str(order.get("notes", ""))
-		_order_price_label.text = "Rp %s" % _format_money(int(order.get("price", 0)))
-		_rebuild_order_visual_icons(order)
-		_refresh_large_recipe_modal(order)
+	_update_dock_badges()
+	_refresh_active_order_card_header()
+	if not GameManager.current_order.is_empty():
+		_refresh_large_recipe_modal(GameManager.current_order)
 
 	_configure_choice()
 	_update_queue_list()
 	_update_pickup_list()
 	_update_action_state()
 	_update_recipe_modal_visibility()
+	_layout_ui()
 
 
 func _rebuild_order_visual_icons(order: Dictionary) -> void:
@@ -2699,84 +3589,70 @@ func _rebuild_order_visual_icons(order: Dictionary) -> void:
 		_order_icons_row.add_child(_framed_icon_tile(ICON_PATHS["ice"], Vector2(38, 38)))
 
 
+func _make_compact_task_chip(icon_path: String, text_str: String) -> HBoxContainer:
+	var item := HBoxContainer.new()
+	item.add_theme_constant_override("separation", 3)
+	item.alignment = BoxContainer.ALIGNMENT_CENTER
+	item.add_child(_icon_rect(icon_path, Vector2(14, 14)))
+	var lbl := _label(text_str, 7, TEXT_PRIMARY)
+	item.add_child(lbl)
+	return item
+
+
 func _refresh_large_recipe_modal(order: Dictionary) -> void:
 	if not is_instance_valid(_recipe_modal_panel) or order.is_empty():
 		return
-	_recipe_modal_title.text = "%s • %s" % [
-		order.get("customer_name", "Pelanggan"),
+	var serving_short := "Dine-in" if str(order.get("serving", "dine_in")) == "dine_in" else "Takeaway"
+	_recipe_modal_title.text = "%s • %s (%s)" % [
 		order.get("drink", "Kopi"),
+		order.get("customer_name", "Tamu"),
+		serving_short,
 	]
-	for child in _recipe_modal_icons.get_children():
-		child.queue_free()
-	# 64x64px ingredient icons inside crisp Gold-bordered frames!
-	_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["beans"], Vector2(64, 64)))
-	if int(order.get("syrup_pumps", 0)) > 0:
-		_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["syrup"], Vector2(64, 64)))
-	if int(order.get("milk_temp", 0)) > 0:
-		_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["milk"], Vector2(64, 64)))
-	_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["sugar"], Vector2(64, 64)))
-	if int(order.get("ice_level", 0)) > 0:
-		_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["ice"], Vector2(64, 64)))
-	else:
-		_recipe_modal_icons.add_child(_framed_icon_tile(ICON_PATHS["espresso"], Vector2(64, 64)))
-
-	var lines: PackedStringArray = [
-		"• %s, %d shot" % [order.get("coffee_bean", "House Blend"), int(order.get("shots", 1))],
-	]
-	if int(order.get("syrup_pumps", 0)) > 0 or int(order.get("milk_temp", 0)) > 0:
-		lines.append("• %d pump sirup, %s %d°C" % [
-			int(order.get("syrup_pumps", 0)),
-			str(order.get("milk_type", "Full cream")),
-			int(order.get("milk_temp", 60)),
-		])
-	lines.append("• Gula %d, Es %d • %s" % [
-		int(order.get("sugar_level", 0)),
-		int(order.get("ice_level", 0)),
-		"Dine-in" if order.get("serving", "dine_in") == "dine_in" else "Take-away",
-	])
-	_recipe_modal_bullets.text = "\n".join(lines)
+	if is_instance_valid(_recipe_strip_row):
+		for child in _recipe_strip_row.get_children():
+			child.queue_free()
+		_recipe_strip_row.add_child(_make_compact_task_chip(
+			ICON_PATHS["espresso"],
+			"%s %dx" % ["SO" if str(order.get("coffee_bean", "")).contains("Single") else "HB", int(order.get("shots", 1))]
+		))
+		if int(order.get("syrup_pumps", 0)) > 0:
+			_recipe_strip_row.add_child(_make_compact_task_chip(ICON_PATHS["syrup"], "Syr %d" % int(order.get("syrup_pumps", 0))))
+		_recipe_strip_row.add_child(_make_compact_task_chip(ICON_PATHS["sugar"], "Gula %d" % int(order.get("sugar_level", 0))))
+		if int(order.get("milk_temp", 0)) > 0:
+			_recipe_strip_row.add_child(_make_compact_task_chip(
+				ICON_PATHS["milk"],
+				"%s %d°" % [str(order.get("milk_type", "FC")).substr(0, 3), int(order.get("milk_temp", 60))]
+			))
+		_recipe_strip_row.add_child(_make_compact_task_chip(ICON_PATHS["ice"], "Es %d" % int(order.get("ice_level", 0))))
 
 
 func _update_queue_list() -> void:
 	if not is_instance_valid(_queue_list):
 		return
 	var signature_parts: PackedStringArray = []
-	for customer in GameManager.queued_customers:
-		if is_instance_valid(customer):
-			var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
-			var customer_name := str(customer.get("customer_name"))
-			if customer_name.is_empty():
-				customer_name = "Pelanggan"
-			signature_parts.append("%d:%s:%s" % [
-				customer.get_instance_id(),
-				customer_name,
-				order.get("drink", "Menunggu pesanan"),
-			])
+	for entry in GameManager.batch_orders:
+		var order: Dictionary = entry.get("order", {})
+		var customer_name := str(order.get("customer_name", "Pelanggan"))
+		signature_parts.append("B:%s:%s" % [customer_name, order.get("drink", "Kopi")])
 	var signature := "|".join(signature_parts)
 	if signature == _queue_signature and _queue_list.get_child_count() > 0:
 		return
 	_queue_signature = signature
 	for child in _queue_list.get_children():
 		child.queue_free()
-	if GameManager.queued_customers.is_empty():
-		_queue_list.add_child(_label("Belum ada pesanan lain.", 11, TEXT_MUTED))
+	if GameManager.batch_orders.is_empty():
+		_queue_list.add_child(_label("Belum ada pesanan diterima. Klik Ambil Pesanan di kasir.", 11, TEXT_MUTED))
 		return
-	for customer in GameManager.queued_customers:
-		if not is_instance_valid(customer):
-			continue
-		var order: Dictionary = GameManager.call("get_customer_preview_order", customer) if GameManager.has_method("get_customer_preview_order") else customer.get("order")
-		var customer_name := str(customer.get("customer_name"))
-		if customer_name.is_empty():
-			customer_name = "Pelanggan"
+	for entry in GameManager.batch_orders:
+		var order: Dictionary = entry.get("order", {})
+		var customer: Node3D = entry.get("customer", null)
+		var customer_name := str(order.get("customer_name", "Pelanggan"))
 		var task_button := _button(
-			"%s • %s" % [
-				customer_name,
-				order.get("drink", "Menunggu pesanan"),
-			],
-			Callable(self, "_show_queued_task").bind(customer),
+			"%s • %s" % [customer_name, order.get("drink", "Kopi")],
+			Callable(self, "_show_queued_task").bind(customer) if is_instance_valid(customer) else Callable(),
 			false
 		)
-		task_button.custom_minimum_size.y = 46
+		task_button.custom_minimum_size.y = 42
 		_queue_list.add_child(task_button)
 
 
@@ -2830,7 +3706,7 @@ func _configure_choice() -> void:
 	_choice_label.text = "PILIH %s" % str(option_data.get("label", "")).to_upper()
 	for child in _choice_options.get_children():
 		child.free()
-	_choice_card.visible = not config_key.is_empty()
+	_choice_card.visible = (not config_key.is_empty()) and _utility_expanded
 	_choice_options.visible = not config_key.is_empty()
 	_choice_label.visible = not config_key.is_empty()
 	for index in range(option_data.get("options", []).size()):

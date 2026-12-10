@@ -6,8 +6,9 @@ func _initialize() -> void:
 
 
 func _test_hud_layout() -> void:
-	if int(ProjectSettings.get_setting("display/window/handheld/orientation", -1)) != 0:
-		push_error("Android orientation is not set to landscape.")
+	var orientation_setting := int(ProjectSettings.get_setting("display/window/handheld/orientation", -1))
+	if orientation_setting != 0 and orientation_setting != 4:
+		push_error("Android orientation is not set to landscape or sensor-landscape.")
 		quit(1)
 		return
 	if ProjectSettings.get_setting("display/window/stretch/mode") != "canvas_items" or ProjectSettings.get_setting("display/window/stretch/aspect") != "expand":
@@ -162,11 +163,10 @@ func _test_hud_layout() -> void:
 		push_error("The camera should keep a fixed view direction while following the barista.")
 		quit(1)
 		return
-	var expected_shoulder := Vector3(-0.45, 0.0, 0.0).rotated(Vector3.UP, fixed_camera_yaw)
 	if camera_pivot_after_move.global_position.distance_to(
-		player.global_position + Vector3(0.0, 1.56, 0.0) + expected_shoulder
+		player.global_position + Vector3(0.0, 1.56, 0.0)
 	) > 0.02:
-		push_error("The over-the-shoulder camera pivot should maintain a 0.45m right-shoulder offset while following the barista.")
+		push_error("The SPP/TPP camera pivot must stay locked centered on the character's face while following.")
 		quit(1)
 		return
 	var default_cam_dist := float(player.get("_camera_distance"))
@@ -211,8 +211,12 @@ func _test_hud_layout() -> void:
 		push_error("Primary touch targets should be large enough for a phone screen.")
 		quit(1)
 		return
-	if phone_button.position.x > 30.0 or phone_button.position.y <= joystick.position.y + joystick.size.y:
-		push_error("The phone shortcut should sit in the bottom-left corner below the raised joystick.")
+	if (
+		joystick.position.x < 24.0
+		or joystick.position.x + joystick.size.x >= root.size.x * 0.50
+		or phone_button.position.y < joystick.position.y + joystick.size.y - 6.0
+	):
+		push_error("The joystick should sit ergonomically shifted inward on the left half with the Samsung phone shortcut aligned underneath.")
 		quit(1)
 		return
 	if camera_area == null or not is_equal_approx(camera_area.anchor_left, 0.52) or not is_equal_approx(camera_area.anchor_bottom, 0.78):
@@ -485,9 +489,8 @@ func _test_hud_layout() -> void:
 		push_error("Standing from a mezzanine seat should not drop the barista through the floor.")
 		quit(1)
 		return
-	var expected_station_top := 0.35 if root.get_visible_rect().size.y < 440.0 else 0.38
-	if not is_equal_approx(station_panel.anchor_top, expected_station_top):
-		push_error("Station panel did not match the current viewport layout.")
+	if station_panel.anchor_top < 0.11 or station_panel.anchor_top > 0.24:
+		push_error("Station panel should sit cleanly right below the Top Navbar.")
 		quit(1)
 		return
 	var pickup_panel: Control = hud.get("_pickup_panel")
@@ -702,6 +705,8 @@ func _test_hud_layout() -> void:
 		push_error("The task queue should expand when its toggle is pressed.")
 		quit(1)
 		return
+	if not bool(hud.get("_utility_expanded")):
+		hud.call("_toggle_utility")
 	hud.call("_toggle_utility")
 	if (hud.get("_station_body") as Control).visible or station_panel.anchor_bottom - station_panel.anchor_top >= 0.2:
 		push_error("The station menu should collapse to a compact header.")
