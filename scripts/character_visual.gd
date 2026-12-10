@@ -67,7 +67,7 @@ static func build_manager(root: Node3D) -> AnimationPlayer:
 static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPlayer:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed if seed != 0 else randi()
-	var scene_path := BARISTA_ANIMATED_SCENE if (is_barista and ResourceLoader.exists(BARISTA_ANIMATED_SCENE)) else BARISTA_SCENE
+	var scene_path := BARISTA_SCENE
 	if not is_barista:
 		scene_path = CUSTOMER_SCENES[rng.randi_range(0, CUSTOMER_SCENES.size() - 1)]
 	var character_scene := load(scene_path) as PackedScene
@@ -90,8 +90,76 @@ static func build(root: Node3D, is_barista: bool, seed: int = 0) -> AnimationPla
 	if animation_player == null:
 		push_error("Character model has no AnimationPlayer: %s" % scene_path)
 		return null
+	if is_barista:
+		_merge_blender_barista_animations(animation_player)
 	_play_action(animation_player, "Idle", true)
 	return animation_player
+
+
+static func _merge_blender_barista_animations(target_player: AnimationPlayer) -> void:
+	if not is_instance_valid(target_player) or not ResourceLoader.exists(BARISTA_ANIMATED_SCENE):
+		return
+	var packed := load(BARISTA_ANIMATED_SCENE) as PackedScene
+	if packed == null:
+		return
+	var temp_root := packed.instantiate() as Node3D
+	if temp_root == null:
+		return
+	var src_player := temp_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if is_instance_valid(src_player):
+		var target_lib: AnimationLibrary = target_player.get_animation_library("")
+		if target_lib == null:
+			target_lib = AnimationLibrary.new()
+			target_player.add_animation_library("", target_lib)
+		var base_idle := target_player.get_animation("HumanArmature|Man_Idle") if target_player.has_animation("HumanArmature|Man_Idle") else null
+		var base_walk := target_player.get_animation("HumanArmature|Man_Walk") if target_player.has_animation("HumanArmature|Man_Walk") else base_idle
+		if base_idle != null:
+			var arm_bones := [
+				"Shoulder.L", "UpperArm.L", "LowerArm.L", "Palm.L", "Fingers.L",
+				"Shoulder.R", "UpperArm.R", "LowerArm.R", "Palm.R", "Fingers.R",
+			]
+			var custom_defs := [
+				["HumanArmature|Man_HoldCup_Idle", base_idle],
+				["HumanArmature|Man_HoldCup_Walk", base_walk],
+				["HumanArmature|Man_Cashier_Action", base_idle],
+				["HumanArmature|Man_Brew_Action", base_idle],
+				["HumanArmature|Man_Pour_Action", base_idle],
+				["HumanArmature|Man_Mix_Action", base_idle],
+			]
+			for item in custom_defs:
+				var anim_name: String = item[0]
+				var base_anim: Animation = item[1]
+				if not src_player.has_animation(anim_name) or target_lib.has_animation(anim_name):
+					continue
+				var src_anim := src_player.get_animation(anim_name)
+				var merged := base_anim.duplicate(true) as Animation
+				merged.length = maxf(0.4, src_anim.length)
+				for ti in range(src_anim.get_track_count()):
+					if src_anim.track_get_type(ti) != Animation.TYPE_ROTATION_3D:
+						continue
+					var tpath := str(src_anim.track_get_path(ti))
+					var is_arm := false
+					for bname in arm_bones:
+						if tpath.ends_with(":" + bname):
+							is_arm = true
+							break
+					if not is_arm:
+						continue
+					var dst_idx := merged.find_track(NodePath(tpath), Animation.TYPE_ROTATION_3D)
+					if dst_idx < 0:
+						dst_idx = merged.add_track(Animation.TYPE_ROTATION_3D)
+						merged.track_set_path(dst_idx, NodePath(tpath))
+					else:
+						for ki in range(merged.track_get_key_count(dst_idx) - 1, -1, -1):
+							merged.track_remove_key(dst_idx, ki)
+					for ki in range(src_anim.track_get_key_count(ti)):
+						merged.rotation_track_insert_key(
+							dst_idx,
+							src_anim.track_get_key_time(ti, ki),
+							src_anim.track_get_key_value(ti, ki)
+						)
+				target_lib.add_animation(anim_name, merged)
+	temp_root.free()
 
 
 static func set_walking(animation_player: AnimationPlayer, walking: bool) -> void:

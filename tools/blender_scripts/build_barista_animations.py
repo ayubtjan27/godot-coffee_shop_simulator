@@ -59,10 +59,36 @@ def apply_front_pose(arm_obj, fwd, right_vec, up_vec, l_upper, l_lower, r_upper,
         aim_bone_world(arm_obj, lr, fwd * r_lower[0] + right_vec * r_lower[1] + up_vec * r_lower[2])
 
 
+ARM_BONE_NAMES = {
+    "Shoulder.L", "UpperArm.L", "LowerArm.L", "Palm.L", "Fingers.L",
+    "Shoulder.R", "UpperArm.R", "LowerArm.R", "Palm.R", "Fingers.R",
+}
+
+
+def clear_arm_fcurves(act):
+    if hasattr(act, "layers") and hasattr(act, "slots"):
+        for layer in act.layers:
+            for strip in layer.strips:
+                for slot in act.slots:
+                    cbag = strip.channelbag(slot) if hasattr(strip, "channelbag") else None
+                    if cbag is None:
+                        continue
+                    for fc in list(cbag.fcurves):
+                        if any(f'pose.bones["{b}"]' in fc.data_path for b in ARM_BONE_NAMES):
+                            cbag.fcurves.remove(fc)
+    elif hasattr(act, "fcurves"):
+        for fc in list(act.fcurves):
+            if any(f'pose.bones["{b}"]' in fc.data_path for b in ARM_BONE_NAMES):
+                act.fcurves.remove(fc)
+
+
 def create_barista_action(arm_obj, base_action, new_name, frames_spec, fwd, right_vec, up_vec):
     act = base_action.copy()
     act.name = new_name
+    clear_arm_fcurves(act)
     arm_obj.animation_data.action = act
+    if hasattr(arm_obj.animation_data, "action_slot") and hasattr(act, "slots") and len(act.slots) > 0:
+        arm_obj.animation_data.action_slot = act.slots[0]
     for frame, l_u, l_l, r_u, r_l in frames_spec:
         bpy.context.scene.frame_set(frame)
         apply_front_pose(arm_obj, fwd, right_vec, up_vec, l_u, l_l, r_u, r_l)
@@ -175,12 +201,20 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, check_existing=False)
 
     os.makedirs(os.path.dirname(OUT_GLB), exist_ok=True)
+    bpy.ops.object.select_all(action="DESELECT")
+    arm_obj.select_set(True)
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.name == "BaseHuman":
+            obj.select_set(True)
     bpy.ops.export_scene.gltf(
         filepath=OUT_GLB,
         export_format="GLB",
+        use_selection=True,
         export_animations=True,
         export_nla_strips=True,
         export_nla_strips_merged_animation_name="",
+        export_all_influences=False,
+        export_draco_mesh_compression_enable=False,
         export_yup=True,
     )
     print(f"Exported Barista_Animated.glb with {len(existing_actions) + len(new_actions)} actions.")

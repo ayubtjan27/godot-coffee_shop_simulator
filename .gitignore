@@ -5,4 +5,4 @@ build/
 assets/models/*.glb
 assets/models/*.blend
 legacy_flutter/
-releases/
+releases/downloads/

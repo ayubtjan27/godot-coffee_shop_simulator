@@ -120,6 +120,7 @@ var _cup_appearance_key := ""
 var _action_anim_kind := ""
 var _action_anim_timer := 0.0
 var _action_anim_duration := 0.0
+var _action_anim_repeats := 1
 var _door_gesture_timer := 0.0
 var _door_gesture_use_left := false
 var _skeleton_3d: Skeleton3D
@@ -447,8 +448,9 @@ func trigger_door_hand_gesture() -> void:
 	_door_gesture_timer = 0.55
 
 
-func play_barista_station_gesture(action_kind: String, duration: float = 0.75) -> void:
+func play_barista_station_gesture(action_kind: String, duration: float = 0.75, repeats: int = 1) -> void:
 	_action_anim_kind = action_kind
+	_action_anim_repeats = maxi(1, repeats)
 	_action_anim_duration = maxf(0.25, duration)
 	_action_anim_timer = _action_anim_duration
 
@@ -600,7 +602,8 @@ func _update_held_cup(delta: float) -> void:
 			_fpp_sway_clock += delta * (7.5 if speed_ratio > 0.1 else 2.2)
 			var sway_amp := 0.012 * speed_ratio + (0.008 if is_brewing else 0.003)
 			var door_phase := sin((1.0 - _door_gesture_timer / 0.55) * PI) if _door_gesture_timer > 0.0 else 0.0
-			var act_phase := (1.0 - _action_anim_timer / maxf(0.01, _action_anim_duration)) if _action_anim_timer > 0.0 else 0.0
+			var raw_act_phase := (1.0 - _action_anim_timer / maxf(0.01, _action_anim_duration)) if _action_anim_timer > 0.0 else 0.0
+			var act_phase := fmod(raw_act_phase * float(maxi(1, _action_anim_repeats)), 1.0) if _action_anim_timer > 0.0 else 0.0
 			var act_arc := sin(act_phase * PI)
 
 			if is_instance_valid(_fpp_spoon):

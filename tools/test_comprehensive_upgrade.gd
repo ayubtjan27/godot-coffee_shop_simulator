@@ -152,12 +152,12 @@ func _run_verification() -> void:
 		_fail("New arriving customer during brewing must wait in queue without interrupting active brew.")
 		return
 
-	# Complete brewing steps and repeat espresso extraction for double shots.
+	# Complete brewing steps in 1 click per step (multi-count shots/sugar/ice loop automatically without second click).
 	var steps: Array = manager.get("current_order").get("steps", [])
 	var step_attempts := 0
 	var espresso_attempts := 0
 	var espresso_stock_before := -1
-	while int(manager.get("current_step")) < steps.size() and step_attempts < steps.size() + 6:
+	while int(manager.get("current_step")) < steps.size() and step_attempts < steps.size() + 2:
 		var current_step_index := int(manager.get("current_step"))
 		var step: Dictionary = steps[current_step_index]
 		var ch: Dictionary = {}
@@ -169,20 +169,16 @@ func _run_verification() -> void:
 				espresso_stock_before = int(manager.get("coffee_stock"))
 			espresso_attempts += 1
 		manager.call("perform_next_step", ch)
-		if str(step.get("kind", "")) == "espresso" and int(manager.get("current_espresso_shot")) > 0:
-			if int(manager.get("current_step")) != current_step_index:
-				_fail("A double espresso should keep the espresso step active for its second extraction.")
-				return
 		step_attempts += 1
 	if manager.get("stage") != "ready":
 		_fail("Completing all recipe steps should reach stage 'ready'.")
 		return
 	var expected_shots := int(manager.get("current_order").get("shots", 1))
-	if espresso_attempts != expected_shots:
-		_fail("Each espresso shot should require its own extraction action.")
+	if espresso_attempts != 1:
+		_fail("Selecting Single or Double shot should complete in 1 click without requiring a second click.")
 		return
 	if espresso_stock_before - int(manager.get("coffee_stock")) < expected_shots * 2:
-		_fail("Each extracted espresso shot should consume coffee for every matching batch order.")
+		_fail("Multi-shot espresso should consume full coffee stock for every matching batch order in 1 click.")
 		return
 
 	var signal_box := {"names": PackedStringArray(), "drink": ""}
@@ -224,21 +220,13 @@ func _run_verification() -> void:
 	})
 	var sugar_before := int(manager.get("sugar_stock"))
 	manager.call("perform_next_step", {"sugar_level": 2})
-	if int(manager.get("current_step")) != 0 or int(manager.get("sugar_stock")) != sugar_before - 1:
-		_fail("A two-dose sugar choice should perform one pour per action.")
-		return
-	manager.call("perform_next_step", {"sugar_level": 2})
 	if int(manager.get("current_step")) != 1 or int(manager.get("sugar_stock")) != sugar_before - 2:
-		_fail("A two-dose sugar choice should finish only after the second pour.")
+		_fail("A two-dose sugar choice should complete in 1 click and consume 2 sugar stock.")
 		return
 	var ice_before := int(manager.get("ice_stock"))
 	manager.call("perform_next_step", {"ice_level": 2})
-	if int(manager.get("current_step")) != 1 or int(manager.get("ice_stock")) != ice_before - 1:
-		_fail("A two-dose ice choice should perform one scoop per action.")
-		return
-	manager.call("perform_next_step", {"ice_level": 2})
 	if int(manager.get("current_step")) != 2 or int(manager.get("ice_stock")) != ice_before - 2:
-		_fail("A two-dose ice choice should finish only after the second scoop.")
+		_fail("A two-dose ice choice should complete in 1 click and consume 2 ice stock.")
 		return
 	manager.get("active_batch_indices").clear()
 	manager.set("stage", "brewing")

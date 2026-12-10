@@ -2991,7 +2991,8 @@ func _on_station_mechanic_triggered(kind: String, payload: Dictionary) -> void:
 			anim_key = "sugar_liquid" if int(ord.get("ice_level", 0)) > 0 else "sugar_cube"
 		elif kind == "serve_pack":
 			anim_key = "pack_takeaway" if str(payload.get("serving", "")) == "takeaway" else "place_dinein"
-		_barista.call("play_barista_station_gesture", anim_key, 0.85)
+		var repeat_count := maxi(1, int(payload.get("repeat_count", 1)))
+		_barista.call("play_barista_station_gesture", anim_key, 0.85 * float(repeat_count), repeat_count)
 
 
 func _panel(parent: Control, left: float, top: float, right: float, bottom: float) -> PanelContainer:

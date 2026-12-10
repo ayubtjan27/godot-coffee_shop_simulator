@@ -278,11 +278,11 @@ function Write-TextFileWithRetry {
         try {
             [System.IO.File]::WriteAllText($FilePath, $Content, $Encoding)
             return
-        } catch [System.IO.IOException] {
+        } catch {
             if ($attempt -eq 12) {
                 throw
             }
-            Start-Sleep -Milliseconds 300
+            Start-Sleep -Milliseconds 400
         }
     }
 }

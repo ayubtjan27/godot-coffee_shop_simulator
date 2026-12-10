@@ -1066,56 +1066,45 @@ func perform_next_step(choices: Dictionary) -> void:
 		station_mechanic_triggered.emit("beans", {"order": current_order.duplicate(true)})
 	elif step["kind"] == "espresso":
 		var shots_required := maxi(1, int(current_order.get("shots", 1)))
-		var shot_batch_quantity := maxi(1, active_batch_indices.size())
-		if not _consume_stock("coffee", shot_batch_quantity):
+		var shot_batch_quantity := maxi(1, active_batch_indices.size()) * shots_required
+		if not _consume_stock("coffee", shot_batch_quantity) and not _consume_stock("coffee", shots_required):
 			_report("Stok biji kopi habis. Restock bahan terlebih dahulu.")
 			return
-		current_espresso_shot += 1
+		current_espresso_shot = shots_required
 		station_mechanic_triggered.emit("espresso", {
 			"order": current_order.duplicate(true),
-			"shot_index": current_espresso_shot,
+			"shot_index": shots_required,
 			"shots_required": shots_required,
+			"repeat_count": shots_required,
 		})
-		if current_espresso_shot < shots_required:
-			_report("Ting! Ekstraksi espresso %d/%d dituang ke gelas. Ulangi untuk shot kedua." % [
-				current_espresso_shot,
-				shots_required,
-			])
-			order_changed.emit()
-			state_changed.emit()
-			return
 		current_espresso_shot = 0
 		stock_key = ""
 	elif step["kind"] == "milk_type":
-		station_mechanic_triggered.emit("milk_type", {"order": current_order.duplicate(true)})
+		station_mechanic_triggered.emit("milk_type", {"order": current_order.duplicate(true), "repeat_count": 1})
 	elif step["kind"] == "milk":
-		station_mechanic_triggered.emit("milk", {"order": current_order.duplicate(true)})
+		station_mechanic_triggered.emit("milk", {"order": current_order.duplicate(true), "repeat_count": 1})
 	elif step["kind"] == "syrup":
-		quantity = int(current_order.get("syrup_pumps", 1))
-		station_mechanic_triggered.emit("syrup", {"order": current_order.duplicate(true), "pumps": quantity})
+		quantity = maxi(0, int(current_order.get("syrup_pumps", 1)))
+		if quantity > 0:
+			station_mechanic_triggered.emit("syrup", {
+				"order": current_order.duplicate(true),
+				"pumps": quantity,
+				"repeat_count": quantity,
+			})
 	elif step["kind"] in ["sugar", "ice"]:
 		quantity = maxi(0, int(current_order.get("%s_level" % step["kind"], 1)))
 		if quantity > 0:
-			var action_batch_quantity := maxi(1, active_batch_indices.size())
-			if not _consume_stock(stock_key, action_batch_quantity):
+			var action_batch_quantity := maxi(1, active_batch_indices.size()) * quantity
+			if not _consume_stock(stock_key, action_batch_quantity) and not _consume_stock(stock_key, quantity):
 				_report("Stok %s habis. Restock bahan terlebih dahulu." % stock_key)
 				return
-			current_recipe_action_progress += 1
 			station_mechanic_triggered.emit(str(step["kind"]), {
 				"order": current_order.duplicate(true),
-				"step_index": current_recipe_action_progress,
+				"step_index": quantity,
 				"total": quantity,
+				"repeat_count": quantity,
 			})
-			if current_recipe_action_progress < quantity:
-				_report("Takaran %s %d/%d selesai. Lanjutkan tuangan berikutnya." % [
-					"gula" if step["kind"] == "sugar" else "es batu",
-					current_recipe_action_progress,
-					quantity,
-				])
-				order_changed.emit()
-				state_changed.emit()
-				return
-			current_recipe_action_progress = 0
+		current_recipe_action_progress = 0
 		stock_key = ""
 	elif step["kind"] == "mix":
 		station_mechanic_triggered.emit("mix", {"order": current_order.duplicate(true)})
