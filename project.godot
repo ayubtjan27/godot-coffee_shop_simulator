@@ -1,0 +1,59 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="Roleplay"
+run/main_scene="res://interface/main_menu.tscn"
+config/icon="res://modules/coffee_shop/assets/branding/ayub_tjan_corporation_app_icon.png"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/version_code=1796894946
+
+[autoload]
+
+PlayerState="*res://global/player_state.gd"
+GameManager="*res://modules/coffee_shop/scripts/game_manager.gd"
+WorldManager="*res://global/world_manager.gd"
+RoleplayCloud="*res://global/roleplay_cloud.gd"
+
+[roleplay]
+
+cloud/profile_endpoint="https://backend-coffeeshopsimulator.vercel.app/api/roleplay/profile"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[layer_names]
+
+3d_physics/layer_1="Player"
+3d_physics/layer_2="Customers"
+3d_physics/layer_3="Walls"
+3d_physics/layer_4="CeilingRoof"
+3d_physics/layer_5="Furniture"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_lights_per_object=4
+limits/opengl/max_renderable_lights=8
+environment/defaults/default_clear_color=Color(0.055, 0.075, 0.065, 1)
+textures/vram_compression/import_etc2_astc=true

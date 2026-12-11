@@ -1,0 +1,17 @@
+/.godot/
+/.artifacts/
+/releases/
+.source-audit-*.json
+.emulator*.log
+*.blend1
+*.blend2
+
+
+database/pgAdmin 4/
+.godot/
+.cache/
+.import/
+*.apk
+*.aab
+*.log
+nul

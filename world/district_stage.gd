@@ -1,0 +1,80 @@
+extends Node3D
+
+const DISTRICT := preload("res://world/assets/district.glb")
+const SKY_SHADER := preload("res://world/district_sky.gdshader")
+
+@export var menu_lighting: bool = false
+var _coffee_light: OmniLight3D
+var _clock: float = 0.0
+
+
+func _ready() -> void:
+	var district: Node3D = DISTRICT.instantiate()
+	district.name = "BlenderDistrict"
+	add_child(district)
+	for child: Node in district.find_children("*", "StaticBody3D", true, false):
+		var body: StaticBody3D = child as StaticBody3D
+		body.collision_layer = 4
+		body.collision_mask = 0
+		if menu_lighting:
+			body.collision_layer = 0
+	_build_lighting()
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	_coffee_light.light_energy = 1.7 + sin(_clock * 1.12) * 0.06
+
+
+func _build_lighting() -> void:
+	var world := WorldEnvironment.new()
+	world.name = "DistrictEnvironment"
+	var environment := Environment.new()
+	var sky := Sky.new()
+	var material := ShaderMaterial.new()
+	material.shader = SKY_SHADER
+	sky.sky_material = material
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	environment.sky = sky
+	environment.background_mode = Environment.BG_SKY
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#a9bfde")
+	environment.ambient_light_energy = 0.62
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.fog_enabled = true
+	environment.fog_light_color = Color("#af9e93")
+	environment.fog_density = 0.0026
+	environment.fog_sky_affect = 0.08
+	environment.glow_enabled = true
+	environment.glow_intensity = 0.24
+	environment.glow_hdr_threshold = 1.2
+	world.environment = environment
+	add_child(world)
+	var sun := DirectionalLight3D.new()
+	sun.name = "DuskSun"
+	sun.rotation_degrees = Vector3(-22, 148, 0)
+	sun.light_color = Color("#ffca99")
+	sun.light_energy = 1.18
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 65.0 if not menu_lighting else 38.0
+	add_child(sun)
+	_coffee_light = _add_light(Vector3(28, 3.0, -11.6), Color("#ffb978"), 1.7, 10)
+	_add_light(Vector3(28, 3.2, -16.2), Color("#ffd19b"), 2.4, 9)
+	if menu_lighting:
+		_add_light(Vector3(25.4, 2.9, -4.8), Color("#ffcfac"), 1.22, 8)
+		_add_light(Vector3(31.2, 2.6, -8.6), Color("#a1c5e9"), 1.0, 7)
+	else:
+		_add_light(Vector3(0, 3.7, -0.1), Color("#ffd5a5"), 2.0, 8)
+
+
+func _add_light(at: Vector3, tint: Color, energy: float, radius: float) -> OmniLight3D:
+	var light := OmniLight3D.new()
+	light.position = at
+	light.light_color = tint
+	light.light_energy = energy
+	light.omni_range = radius
+	light.omni_attenuation = 1.35
+	add_child(light)
+	return light
+
