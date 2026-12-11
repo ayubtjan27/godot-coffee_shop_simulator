@@ -1,37 +1,63 @@
 ---
 name: android-export-and-cloud-sync
 description: >-
-  Work on Android APK build configuration, GitHub Actions export workflow, or Cloud
-  profile API synchronization. Use when editing export_presets.cfg, build scripts,
-  start_screen.gd Cloud menu, or GameManager/PostgresDataBridge API calls.
+  Work on Android APK build configuration, emulator run, Vercel backend endpoints,
+  Neon PostgreSQL databases (roleplay & game_db), or Cloud profile synchronization.
+  Use when editing export_presets.cfg, build_android.ps1, cloud sync scripts,
+  or backend bridge files (index.js, roleplay.js, roleplay_coffee_shop.js).
 ---
 
-# Android Export & Cloud Sync
+# Android Export, Vercel Backend & Neon Cloud Sync
 
-Gunakan skill ini saat mengubah alur build APK Android, workflow CI, atau integrasi backend Cloud REST API (`https://backend-coffeeshopsimulator.vercel.app/api`).
+Gunakan skill ini saat mengubah build APK Roleplay, integrasi backend Vercel (`https://backend-coffeeshopsimulator.vercel.app`), atau sinkronisasi data ke Neon PostgreSQL.
 
-## Aturan Cloud Profile & Backend API
+## 1. Peta Neon PostgreSQL (`winter-silence-02390110` — Branch `production`)
+Owner semua database: `neondb_owner`.
 
-1. **Pola Asinkron Wajib**:
-   - Seluruh pemanggilan HTTP harus asinkron memakai `HTTPRequest` di `scripts/game_manager.gd` / `scripts/postgres_data_bridge.gd` — **dilarang** memblokir UI thread.
-2. **Batasan Profil Publik (Tanpa Auth)**:
-   - Endpoint saat ini (`GET /api/biodata?category=coffee_shop`, `GET /api/businesses`, `GET /api/biodata/{id}`, `POST /api/biodata`, `POST /api/businesses`, `PUT /api/biodata/{id}`) belum memiliki autentikasi Google/email.
-   - **DILARANG** menambahkan input password atau token Google ke form Cloud di `scripts/start_screen.gd`.
-3. **Pemetaan Field Keuangan**:
-   - Petakan uang game ke field `cash`. **DILARANG** menimpa field `balance` milik backend.
+### A. Database `roleplay` (Env Vercel: `ROLEPLAY_DATABASE_URL`)
+Digunakan untuk progres global Roleplay, kontrak pekerjaan, dan checkpoint lokasi. Semua tabel berada di dalam schema **`roleplay`**:
+- **`roleplay.players`**: `id`, `token_hash` (SHA-256 dari Bearer token 64 hex), `sync_revision`, `player_level`, `player_xp`, `camera_mode` (`first_person_hands` | `second_person_back` | `third_person_follow`), `updated_at`.
+- **`roleplay.player_job_contracts`**: `player_id`, `job_code` (contoh: `bartender`), `job_level`, `job_xp`.
+- **`roleplay.player_checkpoints`**: `player_id`, `zone_id` (`starter_hub` | `city_district` | `coffee_shop_district`), `pos_x`, `pos_y`, `pos_z`, `rotation_y`, `updated_at`.
 
-## Aturan Build & Export Android
+### B. Database `game_db` (Pool Utama `db.js` di Vercel)
+Digunakan untuk profil kedai, daftar bisnis, dan keuangan Coffee Shop. Semua tabel berada di schema default (`public`):
+- **`biodata`**: `id`, `player_code`, `display_name`, `business_name`, `game_category_id`, `bio`, `level`, `exp`, `cash`, `reputation`, `active_avatar_id`, `skin_tone`, `custom_hair_color`, `custom_shirt_color`, `status`, `created_at`, `updated_at`.
+- **`game_categories`**: `id`, `code` (contoh: `coffee_shop`), `name`, `default_business_label`.
+- **`avatar_presets`**: `id`, `code`, `name`, `sprite_key`, `sprite_asset_key`.
+- **`business_listings`**: `id`, `biodata_id`, `game_category_id`, `business_name`, `tagline`, `district_zone`, `seating_capacity`, `is_open`, `popularity`, `created_at`, `updated_at`.
+- **`coffee_shop_profiles`**: `id`, `biodata_id`, `business_listing_id`, `player_exp`, `business_exp`, `gross_revenue`, `total_buyers`, `cups_sold`, `likes_count`, `reputation`, `business_level`, `player_level`, `house_level`, `balance`, `current_mission`, `active_mission_code`, `mission_progress`, `mission_target`, `review_stars`, `rating_count`, `day_count`, `stamina`, `max_stamina`, `updated_at`.
 
-1. **Identitas & Konfigurasi Tetap**:
-   - Jangan mengubah `package/unique_name` (`com.example.coffee_shop_simulator`), `config/features` (`4.7`, `GL Compatibility`), atau orientasi landscape (`orientation=4`) tanpa instruksi eksplisit.
-   - Pertahankan pengecualian `legacy_flutter/` di `.gitignore` dan `.github/workflows/godot-android.yml`.
-2. **Keamanan Signing & Kredensial**:
-   - **DILARANG** meng-commit file `*.jks`, `*.keystore`, atau mencetak secret `RELEASE_KEYSTORE_*` / `GODOT_ANDROID_RELEASE_*` ke log.
-   - Build Linux/CI dijalankan via `build_android.ps1` dan `build_android.ps1` (output: `releases/Roleplay.apk`).
+### C. Database `neondb`
+- Database default bawaan Neon. **DILARANG dipakai** untuk menyimpan data Roleplay maupun Coffee Shop.
 
-## Validasi
+## 2. Kontrak Endpoint Backend Vercel (`ayubtjan27/backend-coffee_shop_simulator`)
+Base URL Production: `https://backend-coffeeshopsimulator.vercel.app`
 
+### Endpoint Roleplay (`roleplay.js` -> DB `roleplay`)
+- **Auth wajib:** Header `Authorization: Bearer <64-char-hex-token>` (di-hash SHA-256 ke `token_hash`), `Cache-Control: no-store`.
+- `GET /api/roleplay/profile` : Mengambil snapshot profil (`schema_version: 1`, `revision`, `fields`). Mengembalikan `404` (`roleplay_profile_missing`) jika belum pernah sync.
+- `PUT /api/roleplay/profile` : Menyimpan snapshot secara atomik.
+  - Validasi ketat: `revision` tidak boleh mundur (HTTP `409`), `is_bartender_contract_signed` dan `has_checkpoint` tidak boleh di-downgrade dari `true` ke `false` (HTTP `409`), batas koordinat zona `coffee_shop_district` (`|x| < 80`, `|z| < 80`, `-1 < y < 9`) dan distrik kota (`|x| <= 598`, `|z| <= 598`, `-1 < y < 30`).
+  - Jika `ROLEPLAY_DATABASE_URL` belum di-set di Vercel, semua route `/api/roleplay` mengembalikan HTTP `503` (`roleplay_database_not_configured`).
+
+### Endpoint Coffee Shop (`index.js` -> DB `game_db`)
+- **Tanpa auth Google/email** (publik berdasarkan `biodata.id` / `business_listings.id`). **DILARANG** menambahkan form password atau login Google ke UI Cloud.
+- `GET /health` : Cek koneksi ke `game_db` (wajib HTTP `200`).
+- `GET /api/biodata?category=coffee_shop`, `GET /api/biodata/:id`, `POST /api/biodata`, `PUT /api/biodata/:id`, `DELETE /api/biodata/:id`.
+- `GET /api/businesses?category=coffee_shop`, `GET /api/businesses/:id`, `POST /api/businesses`, `PUT /api/businesses/:id`, `DELETE /api/businesses/:id`.
+- **Perilaku `cash` vs `balance` di `PUT /api/biodata/:id`:**
+  - Di backend `index.js`, jika `body.balance` dikirim, backend meng-update `coffee_shop_profiles.balance` sekaligus menimpa `biodata.cash = Math.round(Number(body.balance))`. Jika hanya `body.cash` dikirim, hanya `biodata.cash` yang berubah.
+  - Pastikan pemetaan field uang konsisten agar saldo `coffee_shop_profiles.balance` dan `biodata.cash` tidak saling menimpa secara salah saat bridge aktif.
+
+## 3. Aturan Client Godot & Build Android Roleplay
+1. **Asinkron Wajib:** Semua request HTTP di Godot wajib memakai `HTTPRequest` secara asinkron (dilarang memblokir UI thread) dengan fallback aman ke save lokal `user://`.
+2. **Identitas Paket Roleplay:**
+   - Package Android aktif: **`com.ayubtjan.roleplay`** (output APK: `releases/Roleplay.apk`).
+   - Jangan ubah `package/unique_name`, `config/features` (`4.7`, `GL Compatibility`), atau orientasi landscape (`orientation=4`) tanpa instruksi eksplisit.
+3. **Keamanan Secret & Signing:**
+   - **DILARANG** meng-commit file `.env`, `*.jks`, `*.keystore`, atau mencetak connection string Neon / `ROLEPLAY_DATABASE_URL` / secret signing ke log atau kode.
+4. **Perintah Verifikasi & Build Wajib:**
 ```powershell
-& "C:\Data\Project\Game\godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path . --script res://verification/coffee_shop/test_start_screen.gd
-& "C:\Data\Project\Game\godot\Godot_v4.7.2-stable_win64_console.exe" --headless --path . --script res://verification/coffee_shop/test_cloud_api.gd
-```
+.\verify.ps1 -CheckCloud
+.\build_android.ps1 -Install
