@@ -1,10 +1,14 @@
 """Refine the licensed, existing character rigs for Roleplay's outdoor scenes."""
 from pathlib import Path
+import runpy
+import sys
+
 import bpy
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "avatar/assets"
 OUT.mkdir(parents=True, exist_ok=True)
+RPG = runpy.run_path(str(Path(__file__).with_name("build_rpg.py")))
 
 
 def polish(mesh, colors, subdivision):
@@ -70,7 +74,11 @@ polish(mesh, {
     "Eyes": ((.058, .041, .032), .16),
     "Hair": ((.031, .023, .019), .54),
 }, subdivision=2)
+RPG["add_actions"](next(node for node in bpy.context.scene.objects if node.type == "ARMATURE"))
 export("player.glb")
+RPG["props"]()
+if "--player-only" in sys.argv:
+    sys.exit(0)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(

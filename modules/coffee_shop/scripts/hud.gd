@@ -1,6 +1,10 @@
 extends CanvasLayer
 
-const JOYSTICK_SCRIPT = preload("res://modules/coffee_shop/scripts/virtual_joystick.gd")
+const JOYSTICK_SCRIPT = preload("res://interface/virtual_joystick.gd")
+const CAMERA_TOUCH := preload("res://interface/camera_touch_area.gd")
+const RPG_CONTROLS := preload("res://interface/rpg_controls.gd")
+const GLOBAL_SETTINGS := preload("res://interface/global_settings.gd")
+const GLOBAL_NAV := preload("res://interface/gameplay_nav.gd")
 const INTERACT_DISTANCE := 1.55
 const AUTO_DIRECTION_STOP_DISTANCE := 0.45
 const UI_FONT_SCALE := 1.2
@@ -61,55 +65,6 @@ class PatienceGradientBar extends Control:
 			var col: Color = stops[idx].lerp(stops[idx + 1], scaled - float(idx))
 			draw_rect(Rect2(Vector2(x0, 2.0), Vector2(seg_w, r.size.y - 4.0)), col, true)
 		draw_rect(r, Color(0.831, 0.686, 0.216, 0.55), false, 1.0)
-
-
-class CameraTouchArea extends Control:
-	signal orbit_requested(relative: Vector2)
-	signal pinch_zoom_requested(pinch_delta: float)
-
-	var _pointer_index := -1
-	var _touches: Dictionary = {}
-	var _last_pinch_distance := 0.0
-
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventScreenTouch:
-			if event.pressed:
-				_touches[event.index] = event.position
-				if _pointer_index == -1:
-					_pointer_index = event.index
-				if _touches.size() >= 2:
-					_last_pinch_distance = _current_pinch_distance()
-				accept_event()
-			else:
-				_touches.erase(event.index)
-				if event.index == _pointer_index:
-					_pointer_index = -1
-					for remaining_idx in _touches.keys():
-						_pointer_index = int(remaining_idx)
-						break
-				if _touches.size() < 2:
-					_last_pinch_distance = 0.0
-				accept_event()
-		elif event is InputEventScreenDrag:
-			if _touches.has(event.index):
-				_touches[event.index] = event.position
-			if _touches.size() >= 2:
-				var next_dist := _current_pinch_distance()
-				if _last_pinch_distance > 0.01 and next_dist > 0.01:
-					pinch_zoom_requested.emit(next_dist - _last_pinch_distance)
-				_last_pinch_distance = next_dist
-				accept_event()
-			elif event.index == _pointer_index:
-				orbit_requested.emit(event.relative)
-				accept_event()
-
-	func _current_pinch_distance() -> float:
-		var keys := _touches.keys()
-		if keys.size() < 2:
-			return 0.0
-		var p0: Vector2 = _touches[keys[0]]
-		var p1: Vector2 = _touches[keys[1]]
-		return p0.distance_to(p1)
 
 
 class CafeMap extends Control:
@@ -317,7 +272,7 @@ var _barista: CharacterBody3D
 var _cafe: CafeEnvironment
 var _font_scale_applied := false
 var _safe_area: Control
-var _camera_touch_area: CameraTouchArea
+var _camera_touch_area: Control
 var _header_label: Label
 var _level_pill_label: Label
 var _day_pill_label: Label
@@ -402,9 +357,9 @@ var _phone_time_label: Label
 var _settings_overlay: Control
 var _settings_frame: PanelContainer
 var _settings_content: VBoxContainer
-var _settings_active_page := ""
-var _settings_nav_busy := false
-var _pending_camera_draft: Dictionary = {}
+var _settings_active_page: String:
+	get:
+		return _settings_overlay._settings_active_page if is_instance_valid(_settings_overlay) else ""
 var _return_cashier_button: Button
 var _queue_detail_modal: PanelContainer
 var _queue_detail_title: Label
@@ -521,6 +476,14 @@ func _input(event: InputEvent) -> void:
 
 
 func set_barista(barista: CharacterBody3D) -> void:
+	_settings_overlay.avatar = barista
+	if WorldManager.active_zone == PlayerState.CAFE_ZONE:
+		var controls: Control = RPG_CONTROLS.new()
+		controls.avatar = barista
+		controls.cafe = true
+		_safe_area.add_child(controls)
+		_settings_overlay.visibility_changed.connect(func() -> void: barista.set_controls_blocked(_settings_overlay.visible))
+		_phone_overlay.visibility_changed.connect(func() -> void: barista.set_controls_blocked(_phone_overlay.visible))
 	_barista = barista
 	_cafe = get_parent().get_node_or_null("CafeInterior") as CafeEnvironment
 	if not _barista.is_connected("sat_down", Callable(self, "_on_player_sat_down")):
@@ -538,7 +501,7 @@ func _build_ui() -> void:
 	_safe_area.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_safe_area)
 
-	_camera_touch_area = CameraTouchArea.new()
+	_camera_touch_area = CAMERA_TOUCH.new()
 	_camera_touch_area.name = "CameraTouchArea"
 	_camera_touch_area.anchor_left = 0.52
 	_camera_touch_area.anchor_top = 0.16
@@ -550,13 +513,7 @@ func _build_ui() -> void:
 	_safe_area.add_child(_camera_touch_area)
 
 	# 1. Enhanced Top Navbar (Clock + Day/Weather, Shop Title + VIP Badge, Reputasi Stars, Energi Bar, Gold Level Box + Mission Progress, Green Cash + QRIS POS, Shop Toggle & Settings)
-	var header := _panel(_safe_area, 0.008, 0.010, 0.992, 0.116)
-	header.name = "TopNavBar"
-	header.add_theme_stylebox_override("panel", _panel_style(Color(0.048, 0.092, 0.072, 0.92), PANEL_BORDER, 16, 1))
-	var header_margin := _margin(header, 12, 4, 12, 4)
-	var header_row := HBoxContainer.new()
-	header_row.add_theme_constant_override("separation", 10)
-	header_margin.add_child(header_row)
+	var header_row: HBoxContainer = GLOBAL_NAV.top_row(_safe_area)
 
 	var clock_column := VBoxContainer.new()
 	clock_column.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -677,7 +634,8 @@ func _build_ui() -> void:
 	_shop_button.add_theme_font_size_override("font_size", 9)
 	header_row.add_child(_shop_button)
 
-	_settings_button = _button("⚙", _toggle_settings, false)
+	_settings_button = GLOBAL_NAV.button("", _toggle_settings, "settings")
+	_settings_button.tooltip_text = "Pengaturan"
 	_settings_button.custom_minimum_size = Vector2(42, 38)
 	_settings_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_settings_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -964,81 +922,13 @@ func _make_pill_badge(parent: HBoxContainer, initial_text: String, icon_path: St
 
 
 func _build_samsung_hud_shortcut() -> void:
-	_phone_button = Button.new()
-	_phone_button.name = "SamsungPhoneButton"
-	_phone_button.text = ""
-	_phone_button.focus_mode = Control.FOCUS_NONE
-	_phone_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_phone_button.offset_left = 104
-	_phone_button.offset_top = -78
-	_phone_button.offset_right = 158
-	_phone_button.offset_bottom = -8
-	_phone_button.custom_minimum_size = Vector2(54, 70)
-	_phone_button.add_theme_stylebox_override("normal", _panel_style(Color(0.06, 0.08, 0.09, 0.96), Color(0.86, 0.74, 0.30, 0.95), 11, 2))
-	_phone_button.add_theme_stylebox_override("hover", _panel_style(Color(0.11, 0.16, 0.17, 0.98), ACCENT, 11, 2))
-	_phone_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.15, 0.24, 0.20, 0.98), ACCENT, 11, 2))
-	_phone_button.pressed.connect(_toggle_phone)
-
-	var screen_inset := PanelContainer.new()
-	screen_inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	screen_inset.offset_left = 4
-	screen_inset.offset_top = 4
-	screen_inset.offset_right = -4
-	screen_inset.offset_bottom = -4
-	screen_inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_inset.add_theme_stylebox_override("panel", _panel_style(Color(0.11, 0.27, 0.21, 0.98), Color(0.24, 0.56, 0.42, 0.8), 8, 1))
-	_phone_button.add_child(screen_inset)
-
-	var screen_vbox := VBoxContainer.new()
-	screen_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	screen_vbox.add_theme_constant_override("separation", 2)
-	screen_inset.add_child(screen_vbox)
-
-	var cam_dot := _label("●", 6, Color(0.03, 0.04, 0.05))
-	cam_dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cam_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_vbox.add_child(cam_dot)
-
-	var mini_icons := _label("⊞ ✦\n☕ ★", 8, Color(0.95, 0.98, 0.92))
-	mini_icons.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mini_icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_vbox.add_child(mini_icons)
-
-	var hp_lbl := _label("HP", 8, ACCENT)
-	hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hp_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	screen_vbox.add_child(hp_lbl)
-
-	var badge_box := PanelContainer.new()
-	badge_box.name = "PhoneNotifBadge"
-	badge_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	badge_box.offset_left = -16
-	badge_box.offset_top = -6
-	badge_box.offset_right = 6
-	badge_box.offset_bottom = 16
-	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_box.add_theme_stylebox_override("panel", _panel_style(Color(0.88, 0.18, 0.18, 1.0), Color.WHITE, 11, 1))
-	_phone_badge_label = _label("3", 8, Color.WHITE)
-	_phone_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_phone_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_phone_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge_box.add_child(_phone_badge_label)
-	_phone_button.add_child(badge_box)
-
+	_phone_button = GLOBAL_NAV.phone_button(_toggle_phone)
 	_safe_area.add_child(_phone_button)
+	GLOBAL_NAV.position_phone(_phone_button)
 
 
 func _build_bottom_right_quick_dock() -> void:
-	_bottom_right_dock = HBoxContainer.new()
-	_bottom_right_dock.name = "BottomRightMenuDock"
-	_bottom_right_dock.anchor_left = 0.575
-	_bottom_right_dock.anchor_top = 0.865
-	_bottom_right_dock.anchor_right = 0.990
-	_bottom_right_dock.anchor_bottom = 0.988
-	_bottom_right_dock.alignment = BoxContainer.ALIGNMENT_END
-	_bottom_right_dock.add_theme_constant_override("separation", 6)
-	_safe_area.add_child(_bottom_right_dock)
+	_bottom_right_dock = GLOBAL_NAV.bottom_dock(_safe_area)
 
 	_add_dock_icon_button(
 		_bottom_right_dock,
@@ -1422,20 +1312,21 @@ func _layout_ui() -> void:
 	var joystick := _safe_area.get_node_or_null("MovementJoystick") as Control
 	var joy_left := 52.0 if screen_size.y >= 440.0 else 36.0
 	var diameter := clampf(minf(screen_size.x, screen_size.y) * 0.36, 184.0, 204.0)
-	var joy_bottom := -82.0 if screen_size.y >= 440.0 else -74.0
+	var joy_bottom: float = -104.0
 	if is_instance_valid(joystick):
 		joystick.offset_left = joy_left
 		joystick.offset_top = joy_bottom - diameter
 		joystick.offset_right = joy_left + diameter
 		joystick.offset_bottom = joy_bottom
 
+	var insets: Vector4 = GLOBAL_NAV.safe_insets(get_viewport())
+	_safe_area.set_offsets_preset(Control.PRESET_FULL_RECT)
+	_safe_area.offset_left = insets.x
+	_safe_area.offset_top = insets.y
+	_safe_area.offset_right = -insets.z
+	_safe_area.offset_bottom = -insets.w
 	if is_instance_valid(_phone_button):
-		var phone_w := 54.0
-		var joy_visual_center_x := joy_left + diameter * 0.42
-		_phone_button.offset_left = roundf(joy_visual_center_x - phone_w * 0.5)
-		_phone_button.offset_right = _phone_button.offset_left + phone_w
-		_phone_button.offset_top = joy_bottom + 4.0
-		_phone_button.offset_bottom = -8.0
+		GLOBAL_NAV.position_phone(_phone_button, joy_left, diameter)
 
 	feedback_panel_layout(0.280, 0.126, 0.688, 0.198)
 	_pickup_panel.anchor_top = 0.625
@@ -1582,7 +1473,7 @@ func _current_time_phase_name() -> String:
 func _update_clock_labels() -> void:
 	var clock_str := _format_game_time()
 	if is_instance_valid(_top_clock_big_label):
-		_top_clock_big_label.text = clock_str.replace(":", ".")
+		_top_clock_big_label.text = clock_str
 	if is_instance_valid(_time_weather_label):
 		var phase_txt := _current_time_phase_name()
 		_time_weather_label.text = "HARI %d • %s • %s" % [
@@ -1601,399 +1492,41 @@ func _format_game_time() -> String:
 func _toggle_settings() -> void:
 	if _phone_overlay.visible:
 		_close_phone()
-	if _settings_overlay.visible:
-		_close_settings()
-	else:
-		_settings_overlay.visible = true
-		_settings_active_page = ""
-		_show_settings_menu()
+	_settings_overlay._toggle_settings()
 
 
 func _close_settings() -> void:
-	_settings_overlay.visible = false
-	_settings_active_page = ""
-	_settings_nav_busy = false
+	_settings_overlay._close_settings()
 
 
 func _build_settings_overlay() -> void:
-	_settings_overlay = Control.new()
-	_settings_overlay.name = "SettingsOverlay"
-	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_settings_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_settings_overlay.visible = false
+	_settings_overlay = GLOBAL_SETTINGS.new()
+	_settings_overlay.cafe = true
+	_settings_overlay.avatar = _barista
+	_settings_overlay.feedback.connect(_set_feedback)
 	add_child(_settings_overlay)
-	var backdrop := ColorRect.new()
-	backdrop.name = "SettingsBackdrop"
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.012, 0.022, 0.018, 0.82)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	_settings_overlay.add_child(backdrop)
-	_settings_frame = _panel(_settings_overlay, 0.22, 0.06, 0.78, 0.94)
-	_settings_frame.clip_contents = true
-	_settings_frame.add_theme_stylebox_override(
-		"panel",
-		_panel_style(PANEL_SOLID, ACCENT, 18, 2)
-	)
-	var content_margin := _margin(_settings_frame, 20, 16, 20, 16)
-	_settings_content = VBoxContainer.new()
-	_settings_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_settings_content.add_theme_constant_override("separation", 10)
-	content_margin.add_child(_settings_content)
-
-
-func _navigate_settings_to(page_id: String) -> void:
-	if _settings_nav_busy:
-		return
-	if _settings_active_page == page_id and _settings_content.get_child_count() > 0:
-		return
-	_settings_nav_busy = true
-	call_deferred("_apply_settings_page_navigation", page_id)
-
-
-func _apply_settings_page_navigation(page_id: String) -> void:
-	_settings_nav_busy = false
-	if not is_instance_valid(_settings_content):
-		return
-	match page_id:
-		"menu":
-			_show_settings_menu()
-		"camera":
-			_show_camera_settings()
-		"controls":
-			_show_control_settings()
-		"help":
-			_show_help_page()
-		"support":
-			_show_support_page()
+	_settings_frame = _settings_overlay._settings_frame
+	_settings_content = _settings_overlay._settings_content
 
 
 func _show_settings_menu() -> void:
-	_settings_active_page = "menu"
-	_clear_settings_content()
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 10)
-	var heading := _label("PENGATURAN", 16, ACCENT)
-	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(heading)
-	var close_button := _button("✕ Close", _close_settings, false)
-	close_button.name = "SettingsCloseButton"
-	close_button.custom_minimum_size = Vector2(96, 38)
-	close_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	header.add_child(close_button)
-	_settings_content.add_child(header)
-	_add_separator(_settings_content, false)
-
-	var menu_scroll := ScrollContainer.new()
-	menu_scroll.name = "SettingsMainScroll"
-	menu_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	menu_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	menu_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_settings_content.add_child(menu_scroll)
-
-	var menu_list := VBoxContainer.new()
-	menu_list.name = "SettingsMainList"
-	menu_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	menu_list.add_theme_constant_override("separation", 8)
-	menu_scroll.add_child(menu_list)
-
-	menu_list.add_child(_label("PILIH KATEGORI PENGATURAN", 10, TEXT_MUTED))
-	menu_list.add_child(_button("Simpan", _save_game, false))
-	menu_list.add_child(_button("Kamera & Sudut Pandang", func(): _navigate_settings_to("camera"), false))
-	menu_list.add_child(_button("Pengaturan kontrol", func(): _navigate_settings_to("controls"), false))
-	menu_list.add_child(_button("Bantuan", func(): _navigate_settings_to("help"), false))
-	menu_list.add_child(_button("Dukung pengembangan", func(): _navigate_settings_to("support"), false))
-
-	_add_separator(_settings_content, false)
-	_settings_content.add_child(_button("Simpan & Keluar", _save_and_exit, true))
-
-
-func _clear_settings_content() -> void:
-	for child in _settings_content.get_children():
-		_settings_content.remove_child(child)
-		child.free()
-
-
-func _build_exclusive_settings_subpage(page_id: String, title: String, show_save_footer: bool, save_callback: Callable = Callable()) -> VBoxContainer:
-	_settings_active_page = page_id
-	_clear_settings_content()
-
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 10)
-	var back_button := _button("‹ Back", func(): _navigate_settings_to("menu"), false)
-	back_button.name = "SettingsBackButton"
-	back_button.custom_minimum_size = Vector2(98, 38)
-	back_button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	header.add_child(back_button)
-	var title_lbl := _label(title, 15, ACCENT)
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title_lbl)
-	_settings_content.add_child(header)
-	_add_separator(_settings_content, false)
-
-	var page_scroll := ScrollContainer.new()
-	page_scroll.name = "SettingsSubpageScroll"
-	page_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	page_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_settings_content.add_child(page_scroll)
-
-	var page_body := VBoxContainer.new()
-	page_body.name = "SettingsSubpageBody"
-	page_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_body.add_theme_constant_override("separation", 10)
-	page_scroll.add_child(page_body)
-
-	if show_save_footer:
-		_add_separator(_settings_content, false)
-		var save_row := HBoxContainer.new()
-		var save_spacer := Control.new()
-		save_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		save_row.add_child(save_spacer)
-		var save_button := _button("Simpan Perubahan", save_callback, true)
-		save_button.name = "SaveCameraChangesButton"
-		save_button.custom_minimum_size = Vector2(204, 46)
-		save_button.size_flags_horizontal = Control.SIZE_SHRINK_END
-		save_row.add_child(save_button)
-		_settings_content.add_child(save_row)
-
-	return page_body
-
-
-func _show_settings_page(title: String, description: String) -> void:
-	var body := _build_exclusive_settings_subpage(title.to_lower(), title, false)
-	if not description.is_empty():
-		var card := PanelContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-		var cm := _margin(card, 14, 12, 14, 12)
-		var explanation := _label(description, 12, TEXT_PRIMARY)
-		explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cm.add_child(explanation)
-		body.add_child(card)
-
-
-func _show_help_page() -> void:
-	var body := _build_exclusive_settings_subpage("help", "BANTUAN", false)
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-	var cm := _margin(card, 14, 12, 14, 12)
-	var explanation := _label(
-		"Urutan Meracik Kopi Standar Barista:\n1. Terima pesanan di Mesin Kasir POS 2026.\n2. Ambil Gelas di Rak Gelas tepat setelah kasir.\n3. Ekstraksi Biji Kopi & Shot Espresso di Mesin Kopi.\n4. Takar Gula / Sirup Pemanis.\n5. Steam Susu sesuai varian & suhu.\n6. Tambahkan Es Batu / Stasiun Gula Batu.\n7. Aduk & Proses Finishing.\n8. Pindah ke Meja Pick-Up untuk memilih Dine-in atau Takeaway, meletakkan kopi jadi, lalu memanggil nama pelanggan beserta jenis kopi yang dipesan.",
-		12,
-		TEXT_PRIMARY
-	)
-	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cm.add_child(explanation)
-	body.add_child(card)
+	_settings_overlay._show_settings_menu()
 
 
 func _show_camera_settings() -> void:
-	var cs: Dictionary = GameManager.camera_settings if GameManager.get("camera_settings") is Dictionary else {}
-	var active_mode := "first_person_hands"
-	if is_instance_valid(_barista) and _barista.has_method("get_camera_view_mode"):
-		active_mode = str(_barista.call("get_camera_view_mode"))
-	else:
-		active_mode = str(cs.get("view_mode", active_mode))
-	_pending_camera_draft = {
-		"view_mode": active_mode,
-		"zoom_distance": float(_barista.get("_camera_distance")) if is_instance_valid(_barista) else float(cs.get("zoom_distance", 1.75)),
-		"look_sensitivity": float(cs.get("look_sensitivity", 0.008)),
-	}
-	var controls := _build_exclusive_settings_subpage("camera", "KAMERA & SUDUT PANDANG", true, _save_camera_settings)
-	_append_camera_mode_controls(controls)
+	_settings_overlay._show_camera_settings()
 
 
-func _append_camera_mode_controls(container: VBoxContainer) -> void:
-	for existing in container.get_children():
-		container.remove_child(existing)
-		existing.free()
-
-	var active_mode := str(_pending_camera_draft.get("view_mode", "first_person_hands"))
-	var modes := [
-		["first_person_hands", "First Person Perspective (FPP)"],
-		["second_person_back", "Second Person Perspective (SPP)"],
-		["third_person_follow", "Third Person Perspective (TPP)"],
-	]
-	var mode_descriptions := {
-		"first_person_hands": "Kedua tangan terlihat di depan kamera. Tangan kanan memegang gelas, dan pintu dibuka dengan tangan yang bebas.",
-		"second_person_back": "Kamera sejajar di belakang punggung menghadap ke depan, menampilkan karakter dari pinggang ke atas.",
-		"third_person_follow": "Kamera berada tetap di belakang punggung dengan tampilan karakter utuh hingga kaki dan gerakan vertikal bergaya tripod sejajar.",
-	}
-
-	var mode_card := PanelContainer.new()
-	mode_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-	var mode_margin := _margin(mode_card, 14, 12, 14, 12)
-	var mode_box := VBoxContainer.new()
-	mode_box.add_theme_constant_override("separation", 6)
-	mode_margin.add_child(mode_box)
-	mode_box.add_child(_label("Sudut Pandang Kamera", 12, ACCENT))
-
-	var mode_picker := OptionButton.new()
-	mode_picker.name = "CameraModePicker"
-	mode_picker.custom_minimum_size = Vector2(0, 46)
-	mode_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_picker.add_theme_font_size_override("font_size", 13)
-	for item in modes:
-		mode_picker.add_item(str(item[1]))
-		mode_picker.set_item_metadata(mode_picker.item_count - 1, str(item[0]))
-		if str(item[0]) == active_mode:
-			mode_picker.select(mode_picker.item_count - 1)
-	var mode_desc_lbl := _label(str(mode_descriptions.get(active_mode, "")), 11, TEXT_MUTED)
-	mode_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var slider_refs := {}
-	mode_picker.item_selected.connect(
-		func(index: int) -> void:
-			var chosen_code := str(mode_picker.get_item_metadata(index))
-			_pending_camera_draft["view_mode"] = chosen_code
-			mode_desc_lbl.text = str(mode_descriptions.get(chosen_code, ""))
-			_select_camera_view_mode(chosen_code, false)
-			if is_instance_valid(_barista) and slider_refs.has("zoom_slider"):
-				var new_z := float(_barista.get("_camera_distance"))
-				_pending_camera_draft["zoom_distance"] = new_z
-				(slider_refs["zoom_slider"] as HSlider).set_value_no_signal(new_z)
-				(slider_refs["zoom_lbl"] as Label).text = "Jarak Zoom: %.2f m" % new_z
-	)
-	mode_picker.add_theme_stylebox_override("normal", _panel_style(PANEL_COLOR, PANEL_BORDER, 10, 1))
-	mode_picker.add_theme_stylebox_override("hover", _panel_style(PANEL_COLOR.lightened(0.08), ACCENT, 10, 1))
-	mode_picker.add_theme_stylebox_override("pressed", _panel_style(EMERALD, ACCENT, 10, 2))
-	mode_box.add_child(mode_picker)
-	mode_box.add_child(mode_desc_lbl)
-	container.add_child(mode_card)
-
-	var cs: Dictionary = GameManager.camera_settings if GameManager.get("camera_settings") is Dictionary else {}
-	var min_z := float(cs.get("min_zoom", 0.60))
-	var max_z := float(cs.get("max_zoom", 8.50))
-	var cur_z := float(_pending_camera_draft.get("zoom_distance", 1.75))
-
-	var slider_card := PanelContainer.new()
-	slider_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider_card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-	var slider_margin := _margin(slider_card, 14, 12, 14, 12)
-	var slider_box := VBoxContainer.new()
-	slider_box.add_theme_constant_override("separation", 8)
-	slider_margin.add_child(slider_box)
-
-	var zoom_lbl := _label("Jarak Zoom: %.2f m" % cur_z, 12, TEXT_PRIMARY)
-	slider_box.add_child(zoom_lbl)
-	var zoom_slider := HSlider.new()
-	zoom_slider.name = "CameraZoomSlider"
-	zoom_slider.min_value = min_z
-	zoom_slider.max_value = max_z
-	zoom_slider.step = 0.05
-	zoom_slider.value = clampf(cur_z, min_z, max_z)
-	slider_refs["zoom_slider"] = zoom_slider
-	slider_refs["zoom_lbl"] = zoom_lbl
-	zoom_slider.value_changed.connect(
-		func(val: float) -> void:
-			_pending_camera_draft["zoom_distance"] = val
-			zoom_lbl.text = "Jarak Zoom: %.2f m" % val
-			if GameManager.has_method("update_camera_zoom_settings"):
-				GameManager.call("update_camera_zoom_settings", {"zoom_distance": val})
-			if is_instance_valid(_barista) and _barista.has_method("apply_camera_settings"):
-				_barista.call("apply_camera_settings", GameManager.camera_settings)
-	)
-	slider_box.add_child(zoom_slider)
-
-	var look_sensitivity := float(_pending_camera_draft.get("look_sensitivity", 0.008))
-	var look_lbl := _label("Sensitivitas Kamera: %.3f" % look_sensitivity, 12, TEXT_PRIMARY)
-	slider_box.add_child(look_lbl)
-	var look_slider := HSlider.new()
-	look_slider.name = "CameraSensitivitySlider"
-	look_slider.min_value = 0.003
-	look_slider.max_value = 0.02
-	look_slider.step = 0.001
-	look_slider.value = look_sensitivity
-	look_slider.value_changed.connect(
-		func(value: float) -> void:
-			_pending_camera_draft["look_sensitivity"] = value
-			look_lbl.text = "Sensitivitas Kamera: %.3f" % value
-			if GameManager.has_method("update_camera_zoom_settings"):
-				GameManager.call("update_camera_zoom_settings", {"look_sensitivity": value})
-			if is_instance_valid(_barista):
-				_barista.set("look_sensitivity", value)
-	)
-	slider_box.add_child(look_slider)
-	container.add_child(slider_card)
+func _show_help_page() -> void:
+	_settings_overlay._show_help_page()
 
 
-func _select_camera_view_mode(mode_code: String, refresh_page: bool = false) -> void:
-	if GameManager.has_method("set_camera_view_mode"):
-		GameManager.call("set_camera_view_mode", mode_code)
-	if is_instance_valid(_barista) and _barista.has_method("set_camera_view_mode"):
-		_barista.call("set_camera_view_mode", mode_code)
-	var labels := {
-		"first_person_hands": "First Person Perspective (FPP)",
-		"second_person_back": "Second Person Perspective (SPP)",
-		"third_person_follow": "Third Person Perspective (TPP)",
-		"third_person_back": "Second Person Perspective (SPP)",
-		"five_person_wide": "Third Person Perspective (TPP)",
-	}
-	_set_feedback("Mode kamera diubah ke %s." % labels.get(mode_code, mode_code))
-	if refresh_page and _settings_overlay.visible and _settings_active_page == "camera":
-		_navigate_settings_to("camera")
-
-
-func _show_control_settings() -> void:
-	var body := _build_exclusive_settings_subpage("controls", "PENGATURAN KONTROL", false)
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-	var cm := _margin(card, 14, 14, 14, 14)
-	var lbl := _label("Coming Soon", 13, TEXT_PRIMARY)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cm.add_child(lbl)
-	body.add_child(card)
-
-
-func _show_support_page() -> void:
-	var body := _build_exclusive_settings_subpage("support", "DUKUNG PENGEMBANGAN", false)
-	var card := PanelContainer.new()
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", _panel_style(Color(0.06, 0.12, 0.095, 0.94), PANEL_BORDER, 12, 1))
-	var cm := _margin(card, 14, 14, 14, 14)
-	var lbl := _label("Terima kasih sudah memainkan Coffee Shop Simulator karya Ayub Tjan.", 12, TEXT_PRIMARY)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cm.add_child(lbl)
-	body.add_child(card)
-
-
-func _save_game() -> void:
-	await GameManager.save_progress()
+func _select_camera_view_mode(mode: String, refresh_page: bool = false) -> void:
+	_settings_overlay._select_camera_view_mode(mode, refresh_page)
 
 
 func _save_camera_settings() -> void:
-	if not _pending_camera_draft.is_empty() and GameManager.has_method("update_camera_zoom_settings"):
-		GameManager.call("update_camera_zoom_settings", _pending_camera_draft)
-		if is_instance_valid(_barista) and _barista.has_method("apply_camera_settings"):
-			_barista.call("apply_camera_settings", GameManager.camera_settings)
-	if _settings_overlay.visible:
-		_show_settings_menu()
-	var saved := await GameManager.save_progress()
-	if saved:
-		_set_feedback("Perubahan kamera & sudut pandang berhasil disimpan.")
-	else:
-		_set_feedback("Perubahan kamera & sudut pandang diterapkan.")
-
-
-func _save_and_exit() -> void:
-	_close_settings()
-	if WorldManager.active_zone == PlayerState.CAFE_ZONE:
-		WorldManager.save_checkpoint()
-	await GameManager.save_progress()
-	if WorldManager.active_zone == PlayerState.CAFE_ZONE:
-		WorldManager.return_to_menu()
-		return
-	var error := get_tree().change_scene_to_file("res://modules/coffee_shop/ui/start_screen.tscn")
-	if error != OK:
-		push_error("Could not return to the main menu: %s" % error_string(error))
-		_set_feedback("Menu utama gagal dibuka: %s" % error_string(error))
+	await _settings_overlay._save_camera_settings()
 
 
 func _build_phone_overlay() -> void:
@@ -3478,6 +3011,9 @@ func _update_auto_direction_button() -> void:
 
 
 func _on_toggle_open() -> void:
+	if is_instance_valid(WorldManager.district):
+		WorldManager.district.request_shop_open()
+		return
 	GameManager.set_shop_open(not GameManager.shop_is_open)
 
 
@@ -3507,7 +3043,11 @@ func _refresh() -> void:
 	_business_label.text = GameManager.business_name
 	_player_label.text = GameManager.display_name
 	_update_clock_labels()
-	_shop_button.text = "TUTUP" if GameManager.shop_is_open else "BUKA"
+	if is_instance_valid(WorldManager.district):
+		_shop_button.text = "OPEN" if GameManager.shop_is_open else "BUKA"
+		_shop_button.disabled = GameManager.shop_is_open or not WorldManager.district._duty
+	else:
+		_shop_button.text = "TUTUP" if GameManager.shop_is_open else "BUKA"
 	_header_label.text = "Lv.%d • Hari %d • Rp %s" % [
 		GameManager.player_level,
 		GameManager.day_count,

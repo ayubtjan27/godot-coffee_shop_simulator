@@ -4,6 +4,7 @@ const DISTRICT := preload("res://world/assets/district.glb")
 const SKY_SHADER := preload("res://world/district_sky.gdshader")
 
 @export var menu_lighting: bool = false
+var unified_district: bool = false
 var _coffee_light: OmniLight3D
 var _clock: float = 0.0
 
@@ -11,6 +12,8 @@ var _clock: float = 0.0
 func _ready() -> void:
 	var district: Node3D = DISTRICT.instantiate()
 	district.name = "BlenderDistrict"
+	if unified_district:
+		_remove_old_coffee_facade(district)
 	add_child(district)
 	for child: Node in district.find_children("*", "StaticBody3D", true, false):
 		var body: StaticBody3D = child as StaticBody3D
@@ -18,12 +21,32 @@ func _ready() -> void:
 		body.collision_mask = 0
 		if menu_lighting:
 			body.collision_layer = 0
-	_build_lighting()
+	if not unified_district:
+		_build_lighting()
 
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if not is_instance_valid(_coffee_light):
+		return
 	_coffee_light.light_energy = 1.7 + sin(_clock * 1.12) * 0.06
+
+
+func _remove_old_coffee_facade(district: Node3D) -> void:
+	const RETIRED := ["Coffee Shop ", "Coffee facade", "Coffee entrance", "SIMULATOR",
+		"Cantilevered canopy", "Canopy lighting", "Stone entry planter", "Display backlight",
+		"Oak display shelving", "Display coffee canister", "Display brass lid",
+		"Reception pendant", "Reception cabinet", "Staff door", "Door light", "BAR & CAFE"]
+	for item: Node in district.find_children("*", "Node3D", true, false):
+		var node: Node3D = item as Node3D
+		var title: String = str(node.name).trim_prefix("Physics_").replace("_", " ")
+		var asset_position: Vector3 = district.transform.affine_inverse() * node.global_position if node.is_inside_tree() else node.position
+		var is_coffee_label: bool = title.begins_with("COFFEE SHOP") and asset_position.x > 20.0
+		for prefix: String in RETIRED:
+			is_coffee_label = is_coffee_label or title.begins_with(prefix)
+		if is_coffee_label and is_instance_valid(node.get_parent()):
+			node.get_parent().remove_child(node)
+			node.queue_free()
 
 
 func _build_lighting() -> void:

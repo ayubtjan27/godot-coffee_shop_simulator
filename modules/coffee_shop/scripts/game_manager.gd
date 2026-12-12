@@ -262,9 +262,50 @@ func _cafe_progress() -> Dictionary:
 	return progress
 
 
-func _restore_roleplay_cafe(save: Dictionary) -> bool:
+func cloud_cafe_revision() -> int:
+	return _roleplay_revision
+
+
+func cloud_cafe_snapshot() -> Dictionary:
+	return {"revision": _roleplay_revision, "progress": _cafe_progress()}
+
+
+func cloud_cafe_valid(save: Dictionary, allow_local: bool = false) -> bool:
+	if not save.get("progress") is Dictionary:
+		return false
+	var revision: int = int(save.get("revision", -1))
+	if revision < 0 or (revision == 0 and not allow_local):
+		return false
+	var progress: Dictionary = save["progress"]
+	if not progress.get("is_open") is bool:
+		return false
+	for field: String in CAFE_PROGRESS_FIELDS:
+		var value: Variant = progress.get(field)
+		if not (value is int or value is float) or not is_finite(float(value)) or value < 0 or value != int(value):
+			return false
+	return true
+
+
+func apply_cloud_cafe(save: Dictionary) -> bool:
+	if not cloud_cafe_valid(save, true):
+		return false
+	var previous: Dictionary = cloud_cafe_snapshot()
+	var previous_upload: Dictionary = _roleplay_upload
+	var previous_unsaved: bool = _roleplay_unsaved
+	_roleplay_upload = {}
+	_roleplay_unsaved = false
+	if _restore_roleplay_cafe(save, true):
+		_roleplay_checked = true
+		return true
+	_roleplay_upload = previous_upload
+	_roleplay_unsaved = previous_unsaved
+	_restore_roleplay_cafe(previous, true)
+	return false
+
+
+func _restore_roleplay_cafe(save: Dictionary, allow_local: bool = false) -> bool:
 	var revision := int(save.get("revision", 0))
-	if revision <= 0 or not save.get("progress") is Dictionary:
+	if revision < 0 or (revision == 0 and not allow_local) or not save.get("progress") is Dictionary:
 		return false
 	var progress: Dictionary = save["progress"]
 	if not progress.get("is_open") is bool:

@@ -13,8 +13,8 @@ func _ready() -> void:
 	_exit_button.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_exit_button.offset_left = -130
 	_exit_button.offset_right = 130
-	_exit_button.offset_top = -158
-	_exit_button.offset_bottom = -94
+	_exit_button.offset_top = -212
+	_exit_button.offset_bottom = -148
 	_exit_button.hide()
 	add_child(_exit_button)
 

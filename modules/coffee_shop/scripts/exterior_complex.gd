@@ -23,11 +23,20 @@ const LAYER_CEILING := 1 | 8
 const LAYER_FURNITURE := 16
 
 
-static func build_phase2_academy_and_self_service(env: Node3D) -> void:
+static func build_phase2_academy_and_self_service(env: Node3D, manager_lift: bool = false) -> void:
 	# 1. Room shell: 1-story indoor wing X in [-19.0, -7.0], Z in [-7.0, +5.0], ceiling Y = 4.2m (NO 2nd floor!)
 	env.call("_box_layered", "Academy polished floor", Vector3(12.0, 0.18, 12.0), Vector3(-13.0, -0.09, -1.0), Color(0.55, 0.54, 0.50), 0.72, true, LAYER_WALL)
-	env.call("_box_layered", "Academy ceiling slab", Vector3(12.2, 0.20, 12.2), Vector3(-13.0, 4.30, -1.0), Color(0.24, 0.26, 0.25), 0.85, true, LAYER_CEILING)
-	env.call("_box_layered", "Academy exterior roof cap", Vector3(12.4, 0.16, 12.4), Vector3(-13.0, 4.48, -1.0), DARK_STONE, 0.82, false, LAYER_CEILING)
+	if manager_lift:
+		for slab: Array in [[-19.1, -9.13, -7.1, 5.1], [-9.13, -6.92, -7.1, -4.17], [-9.13, -6.92, -2.00, 5.1]]:
+			var x: float = (slab[0] + slab[1]) * 0.5
+			var z: float = (slab[2] + slab[3]) * 0.5
+			var width: float = slab[1] - slab[0]
+			var length: float = slab[3] - slab[2]
+			env.call("_box_layered", "Academy ceiling beside lift", Vector3(width, 0.20, length), Vector3(x, 4.30, z), DARK_STONE, 0.84, true, LAYER_CEILING)
+			env.call("_box_layered", "Academy roof beside lift", Vector3(width, 0.16, length), Vector3(x, 4.48, z), DARK_STONE, 0.82, false, 0)
+	else:
+		env.call("_box_layered", "Academy ceiling slab", Vector3(12.2, 0.20, 12.2), Vector3(-13.0, 4.30, -1.0), Color(0.24, 0.26, 0.25), 0.85, true, LAYER_CEILING)
+		env.call("_box_layered", "Academy exterior roof cap", Vector3(12.4, 0.16, 12.4), Vector3(-13.0, 4.48, -1.0), DARK_STONE, 0.82, false, LAYER_CEILING)
 
 	# Industrial ceiling beams & warm pendant lamps at Y = 2.95m
 	for beam_idx in range(4):
@@ -316,7 +325,7 @@ static func build_phase3_patio_and_garden(env: Node3D) -> void:
 		env.call("_sphere", "Garden shade canopy %d" % tr_idx, Vector3(1.45, 1.15, 1.45), tp + Vector3(0, 2.75, 0), Color(0.14, 0.38, 0.18), 0.92)
 
 
-static func build_phase4_gate_road_and_parking(env: Node3D) -> Array[Dictionary]:
+static func build_phase4_gate_road_and_parking(env: Node3D, district_traffic: bool = false) -> Array[Dictionary]:
 	var traffic_cars: Array[Dictionary] = []
 
 	# 1. East Covered Pedestrian Walkway & Entrance Plaza (X in [+7.0, +11.6], Z in [-8.0, +12.5])
@@ -405,7 +414,7 @@ static func build_phase4_gate_road_and_parking(env: Node3D) -> Array[Dictionary]
 		Color(0.68, 0.58, 0.46),
 		Color(0.76, 0.22, 0.20),
 	]
-	for lane_idx in range(2):
+	for lane_idx in range(0 if district_traffic else 2):
 		var lane_x := 15.3 if lane_idx == 0 else 19.3
 		var z_start := -23.0 if lane_idx == 0 else 25.0
 		var z_end := 25.0 if lane_idx == 0 else -23.0

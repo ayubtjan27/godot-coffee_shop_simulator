@@ -115,7 +115,7 @@ func _build_interface() -> void:
 	_pages.add_child(content)
 
 	_district_page = _column(content)
-	var title := STYLE.label("ROLEPLAY", 123, STYLE.PAPER, true)
+	var title := STYLE.label("Roleplay Warga Indo", 72, STYLE.PAPER, true)
 	title.add_theme_constant_override("outline_size", 3)
 	title.add_theme_color_override("font_outline_color", Color("13202392"))
 	_district_page.add_child(title)
@@ -126,6 +126,10 @@ func _build_interface() -> void:
 	_play.custom_minimum_size = Vector2(316, 72)
 	_play.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_district_page.add_child(_play)
+	var cloud: Button = STYLE.button("Cloud", func() -> void: RoleplayCloud.open_panel(self))
+	cloud.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	cloud.custom_minimum_size.x = 174
+	_district_page.add_child(cloud)
 
 	_careers_page = _column(content)
 	_careers_page.add_child(STYLE.label("KARIER", 88, STYLE.PAPER, true))

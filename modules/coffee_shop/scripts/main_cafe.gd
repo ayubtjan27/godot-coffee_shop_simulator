@@ -7,6 +7,8 @@ const STORE_MANAGER_SCRIPT := preload("res://modules/coffee_shop/scripts/store_m
 const HUD_SCENE := preload("res://modules/coffee_shop/ui/hud.tscn")
 const ROLEPLAY_EXIT := preload("res://global/cafe_exit.gd")
 
+var district_embedded: bool = false
+var environment_builder: Node3D
 var _barista: CharacterBody3D
 var _store_manager_npc: Node3D
 var _spawn_timer: Timer
@@ -24,6 +26,7 @@ var _weather_state := "Cerah"
 var _time_phase := "Pagi Hari"
 var _weather_remaining := 90.0
 var _time_accumulator := 0.0
+var _roleplay_day: int = 0
 var _current_landscape_orient := DisplayServer.SCREEN_SENSOR_LANDSCAPE
 var _orient_check_timer := 0.0
 var _navigation_vertices := PackedVector3Array()
@@ -42,11 +45,12 @@ func _process(delta: float) -> void:
 				if desired_orient != _current_landscape_orient:
 					_current_landscape_orient = desired_orient
 					DisplayServer.screen_set_orientation(desired_orient)
-	_time_accumulator += delta
-	while _time_accumulator >= 1.0:
-		_time_accumulator -= 1.0
-		GameManager.advance_game_minute()
-		_update_daylight()
+	if not district_embedded and WorldManager.active_zone != PlayerState.CAFE_ZONE:
+		_time_accumulator += delta
+		while _time_accumulator >= 1.0:
+			_time_accumulator -= 1.0
+			GameManager.advance_game_minute()
+			_update_daylight()
 	if _weather_state == "Hujan Badai":
 		_storm_next_flash -= delta
 		if _storm_next_flash <= 0.0:
@@ -95,10 +99,20 @@ func _ready() -> void:
 	_build_weather_effects()
 	_set_weather(_weather_state)
 	_build_navigation()
+	if district_embedded:
+		GameManager.world_time_minutes = PlayerState.world_minute
+		_roleplay_day = PlayerState.world_day
+		PlayerState.minute_advanced.connect(_advance_roleplay_minute)
+		_update_daylight()
+		return
 	_spawn_barista()
 	_spawn_store_manager()
 	_spawn_hud()
 	if WorldManager.active_zone == PlayerState.CAFE_ZONE:
+		GameManager.world_time_minutes = PlayerState.world_minute
+		_roleplay_day = PlayerState.world_day
+		PlayerState.minute_advanced.connect(_advance_roleplay_minute)
+		_update_daylight()
 		var exit_control: CanvasLayer = ROLEPLAY_EXIT.new()
 		exit_control.avatar = _barista
 		add_child(exit_control)
@@ -106,6 +120,15 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_spawn_customer()
+
+
+func _advance_roleplay_minute(minute: int) -> void:
+	var nights: int = PlayerState.world_day - _roleplay_day
+	_roleplay_day = PlayerState.world_day
+	GameManager.world_time_minutes = 1439 if nights > 0 else posmod(minute - 1, 1440)
+	GameManager.advance_game_minute()
+	GameManager.world_time_minutes = minute
+	_update_daylight()
 
 
 func _build_lighting() -> void:
@@ -141,7 +164,9 @@ func _build_cafe() -> void:
 	var cafe := Node3D.new()
 	cafe.name = "CafeInterior"
 	cafe.set_script(CAFE_SCRIPT)
+	cafe.district_shared = district_embedded
 	add_child(cafe)
+	environment_builder = cafe
 
 
 func _build_navigation() -> void:
@@ -239,7 +264,7 @@ func _build_navigation() -> void:
 
 	GameManager.cashier_position = Vector3(-2.2, 0, -0.75)
 	GameManager.seat_position = Vector3(-2.45, 0, 1.72)
-	GameManager.exit_position = Vector3(8.8, 0, 6.2)
+	GameManager.exit_position = Vector3(9.7, 0, 10.1) if district_embedded else Vector3(8.8, 0, 6.2)
 	GameManager.pickup_position = Vector3(4.35, 0, -0.75)
 
 
@@ -273,6 +298,22 @@ func _spawn_hud() -> void:
 	add_child(hud)
 	hud.call("set_barista", _barista)
 	hud.call("set_environment_status", _weather_state)
+
+
+func attach_district_player(player: CharacterBody3D) -> void:
+	_barista = player
+	environment_builder.district_player = player
+
+
+func set_work_hud(enabled: bool) -> void:
+	if enabled and not is_instance_valid(_hud):
+		_spawn_hud()
+	if is_instance_valid(_hud):
+		_hud.visible = enabled
+		_hud.set_process_input(enabled)
+		if not enabled:
+			_hud._close_phone()
+			_hud._close_settings()
 
 
 func _start_customer_flow() -> void:

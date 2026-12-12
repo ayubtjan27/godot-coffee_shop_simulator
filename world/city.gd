@@ -2,53 +2,111 @@ extends Node3D
 
 const STAGE := preload("res://world/district_stage.gd")
 const AVATAR := preload("res://avatar/avatar.tscn")
-const APPEARANCE := preload("res://avatar/appearance.gd")
+const CAFE := preload("res://modules/coffee_shop/scenes/main_cafe.tscn")
+const ORIENTATION := preload("res://world/bartender_orientation.gd")
+const ARRIVALS := preload("res://world/coffee_arrivals.gd")
+const SHIFTS := preload("res://global/bartender_schedule.gd")
 const STYLE := preload("res://interface/roleplay_theme.gd")
-const JOYSTICK := preload("res://modules/coffee_shop/scripts/virtual_joystick.gd")
-const MANAGER_POSITION := Vector3(30.6, 0.085, -15.35)
-const STAFF_DOOR := Vector3(28.0, 0.09, -19.05)
-const DIRECTIONS := [
-	Vector3(0, 2.22, -4.6), Vector3(9.8, 2.15, -7.4),
-	Vector3(18, 2.13, -9.15), Vector3(27.96, 2.13, -11.6),
-]
+const JOYSTICK := preload("res://interface/virtual_joystick.gd")
+const NAV := preload("res://interface/gameplay_nav.gd")
+const RPG := preload("res://interface/rpg_controls.gd")
+const SETTINGS := preload("res://interface/global_settings.gd")
+const CAMERA_TOUCH := preload("res://interface/camera_touch_area.gd")
+const DIRECTIONS := [Vector3(0,2.22,-4.6), Vector3(9.8,2.15,-7.4),
+	Vector3(18,2.13,-9.15), Vector3(28,2.13,-11.6)]
+const LODGING := Vector3(3.7, 0.08, 2.7)
+const OPENING_GRACE_MINUTES := 10
+
 
 var avatar: CharacterBody3D
-var _manager: Node3D
+var _cafe: Node3D
+var _orientation: Node3D
+var _arrivals: Node3D
+var _navigation_layer: CanvasLayer
+var _sign_board: Label3D
+var _tutorial: Label
+var _notice: Label
+var _notice_timeout: Timer
+var _duty: bool = false
+var _work_mode: bool = false
+var _opened_manually: int = -1
+var _near_shop: bool = false
 var _location: Label
+var _clock: Label
 var _profile: Label
 var _objective: Label
 var _interaction: Button
-var _contract: CenterContainer
-var _contract_status: Label
 var _joystick: Control
 var _action: String = ""
 var _meters: int = -1
-var _was_in_hub: bool = false
 var _gamepad_moving: bool = false
 var _touch_sprint: bool = false
+var _nav_root: Control
+var _settings: Control
 
 
 func _ready() -> void:
-	add_child(STAGE.new())
+	position = -WorldManager.CAFE_SITE
+	WorldManager.district = self
+	var stage: Node3D = STAGE.new()
+	stage.unified_district = true
+	add_child(stage)
+	_cafe = CAFE.instantiate() as Node3D
+	_cafe.top_level = true
+	_cafe.district_embedded = true
+	add_child(_cafe)
+	_cafe.global_position = Vector3.ZERO
 	avatar = AVATAR.instantiate()
 	avatar.name = "Player"
 	avatar.city_mode = true
-	avatar.position = WorldManager.arrival_position
+	avatar.unified_district = true
+	avatar.position = WorldManager.arrival_position + WorldManager.CAFE_SITE if WorldManager.active_zone == PlayerState.CAFE_ZONE else WorldManager.arrival_position
 	avatar.walk_speed = 4.15
 	avatar.run_speed = 7.4
 	add_child(avatar)
+	if not PlayerState.bartender_employed and PlayerState.is_bartender_contract_signed:
+		avatar.set_work_uniform(false)
 	WorldManager.attach_avatar(avatar)
-	_spawn_manager()
+	_cafe.attach_district_player(avatar)
+	_orientation = ORIENTATION.new()
+	_orientation.avatar = avatar
+	_cafe.add_child(_orientation)
+	_orientation.orientation_completed.connect(_on_shift_selected)
+	_arrivals = ARRIVALS.new()
+	_arrivals.cafe = _cafe
+	_cafe.add_child(_arrivals)
+	_sign_board = _marker(_cafe, "", Vector3(0, 2.52, 4.98), 40, false)
 	_add_wayfinding()
 	_build_hud()
 	PlayerState.changed.connect(_refresh_profile)
+	PlayerState.minute_advanced.connect(_on_minute_advanced)
+	GameManager.order_changed.connect(_refresh_tutorial)
+	GameManager.customer_served.connect(_tutorial_order_served)
+	_update_shift()
+	_sync_district_location()
+
+
+func _on_minute_advanced(_value: int) -> void:
+	_update_shift()
+
+
+func _exit_tree() -> void:
+	if WorldManager.district == self:
+		WorldManager.district = null
 
 
 func _physics_process(delta: float) -> void:
 	if avatar.position.y < -5 and not WorldManager.changing_zone:
 		WorldManager.respawn()
 		return
-	if _contract.visible or WorldManager.changing_zone:
+	if _orientation.busy:
+		var floor_number: int = 3 if avatar.global_position.y >= 6.0 else (2 if avatar.global_position.y >= 3.0 else 1)
+		_location.text = "Coffee Shop  ·  Lantai %d" % floor_number
+		return
+	if WorldManager.changing_zone or _orientation.dialog_visible():
+		return
+	_sync_district_location()
+	if _settings.visible or avatar._block_manual_movement:
 		return
 	var sticks: PackedInt32Array = Input.get_connected_joypads()
 	if not sticks.is_empty():
@@ -60,49 +118,59 @@ func _physics_process(delta: float) -> void:
 		var right_stick := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
 		if right_stick.length() > 0.21:
 			avatar.orbit_camera(right_stick * delta * 180.0)
-	avatar.set_sprint_input(_touch_sprint or Input.is_key_pressed(KEY_SHIFT))
-	var in_hub: bool = absf(avatar.position.x) < 6.0 and absf(avatar.position.z) < 5.0
-	if in_hub != _was_in_hub:
-		_was_in_hub = in_hub
-		WorldManager.save_checkpoint()
-		var district: String = "Central Hall" if in_hub else "Distrik Pusat"
-		_location.text = district
-	var target: Vector3 = STAFF_DOOR if PlayerState.is_bartender_contract_signed else MANAGER_POSITION
-	var distance: int = ceili(Vector2(avatar.position.x, avatar.position.z).distance_to(Vector2(target.x, target.z)))
+	if not _work_mode:
+		avatar.set_sprint_input(_touch_sprint or Input.is_key_pressed(KEY_SHIFT))
+	_update_objective()
+
+
+func _update_objective() -> void:
+	var at: Vector3 = avatar.global_position
+	var manager_at: Vector3 = _orientation.manager.global_position
+	var target: Vector3 = manager_at
+	var verb: String = "Temui Bu Ratna"
+	var next: String = ""
+	if not PlayerState.bartender_employed:
+		if not _orientation._manager_returning and at.distance_to(manager_at) < 2.15:
+			next = "interview"
+	elif PlayerState.bartender_shift == 0:
+		verb = "Temui Bu Ratna untuk memilih shift"
+		if at.distance_to(manager_at) < 2.15 or at.distance_to(ORIENTATION.CASHIER) < 2.10:
+			next = "shift"
+	else:
+		target = Vector3(0, .02, 5.75)
+		verb = SHIFTS.LABELS[PlayerState.bartender_shift - 1]
+		if _duty and not GameManager.shop_is_open and at.distance_to(target) < 2.40:
+			next = "open"
+		elif not _orientation._manager_returning and at.distance_to(manager_at) < 1.7:
+			next = "contract"
+	if not _duty and avatar.position.distance_to(LODGING) < 1.8:
+		next = "rest"
+	var distance: int = ceili(Vector2(at.x, at.z).distance_to(Vector2(target.x, target.z)))
 	if distance != _meters:
 		_meters = distance
-		var verb: String = "Masuk ke Coffee Shop" if PlayerState.is_bartender_contract_signed else "Temui Kepala Toko"
 		_objective.text = "%s   •   %d m" % [verb, distance]
-	var next_action: String = ""
-	if PlayerState.is_bartender_contract_signed:
-		if avatar.position.distance_to(STAFF_DOOR) < 2.1:
-			next_action = "enter"
-	elif avatar.position.distance_to(MANAGER_POSITION) < 2.3:
-		next_action = "speak"
-	if _action != next_action:
-		_action = next_action
-		_interaction.visible = not _action.is_empty()
-		_interaction.text = "MASUK KE COFFEE SHOP" if _action == "enter" else "BICARA DENGAN KEPALA TOKO"
-
-	var face: Vector3 = avatar.position - _manager.position
-	if face.length_squared() > 0.02 and face.length_squared() < 36.0:
-		_manager.rotation.y = lerp_angle(_manager.rotation.y, atan2(face.x, face.z), delta * 4.0)
+	if next != _action:
+		_action = next
+		_interaction.visible = not next.is_empty()
+		var captions := {"interview": "BICARA DENGAN BU RATNA", "shift": "PILIH SHIFT",
+			"open": "BUKA KEDAI", "contract": "AKHIRI KONTRAK", "rest": "PENGINAPAN"}
+		_interaction.text = str(captions.get(next, ""))
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo() or not event.is_pressed():
+	if event.is_echo() or not event.is_pressed() or _orientation.busy or _orientation.dialog_visible():
 		return
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_E:
-				_interact()
+				if not _action.is_empty():
+					_interact()
+				else:
+					avatar.pickup()
 			KEY_C:
 				WorldManager.cycle_camera()
 			KEY_ESCAPE:
-				if _contract.visible:
-					_close_contract()
-				else:
-					WorldManager.return_to_menu()
+				WorldManager.return_to_menu()
 	elif event is InputEventJoypadButton:
 		if event.button_index == JOY_BUTTON_A:
 			_interact()
@@ -112,34 +180,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			WorldManager.return_to_menu()
 
 
-func _spawn_manager() -> void:
-	_manager = Node3D.new()
-	_manager.name = "StoreManager"
-	_manager.position = MANAGER_POSITION
-	add_child(_manager)
-	APPEARANCE.build_manager(_manager)
-	var body := StaticBody3D.new()
-	body.collision_layer = 2
-	body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.28
-	capsule.height = 1.68
-	shape.shape = capsule
-	shape.position.y = 0.84
-	body.add_child(shape)
-	_manager.add_child(body)
-	_marker(_manager, "Bu Ratna  •  Kepala Toko", Vector3(0, 2.02, 0), 26)
-
-
 func _add_wayfinding() -> void:
 	_marker(self, "CENTRAL HALL", Vector3(0, 3.0, 0.7), 34)
+	_marker(self, "PENGINAPAN", LODGING + Vector3.UP * 1.9, 36)
 	for index: int in range(DIRECTIONS.size()):
 		var text: String = "↑  COFFEE SHOP" if index != 1 else "→  COFFEE SHOP"
 		_marker(self, text, DIRECTIONS[index], 30)
 
 
-func _marker(parent: Node3D, text: String, at: Vector3, font_size: int) -> void:
+func _marker(parent: Node3D, text: String, at: Vector3, font_size: int, billboard: bool = true) -> Label3D:
 	var marker := Label3D.new()
 	marker.text = text
 	marker.position = at
@@ -149,114 +198,120 @@ func _marker(parent: Node3D, text: String, at: Vector3, font_size: int) -> void:
 	marker.pixel_size = 0.005
 	marker.modulate = STYLE.PAPER
 	marker.outline_modulate = Color("#142021")
-	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED if billboard else BaseMaterial3D.BILLBOARD_DISABLED
 	marker.visibility_range_end = 41.0
 	parent.add_child(marker)
+	return marker
 
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.name = "RoleplayNavigation"
+	_navigation_layer = layer
 	add_child(layer)
-	var root := Control.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(root)
+	_nav_root = Control.new()
+	_nav_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_nav_root)
+	_fit_safe_area()
+	get_viewport().size_changed.connect(_fit_safe_area)
 
-	var upper := HBoxContainer.new()
-	upper.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	upper.offset_left = 34
-	upper.offset_right = -34
-	upper.offset_top = 32
-	upper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	upper.add_theme_constant_override("separation", 10)
-	root.add_child(upper)
-	var area := PanelContainer.new()
-	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	area.add_theme_stylebox_override("panel", STYLE.panel())
-	upper.add_child(area)
+	var camera_touch: Control = CAMERA_TOUCH.new()
+	camera_touch.anchor_left = 0.52
+	camera_touch.anchor_top = 0.16
+	camera_touch.anchor_right = 1.0
+	camera_touch.anchor_bottom = 0.78
+	camera_touch.orbit_requested.connect(avatar.orbit_camera)
+	camera_touch.pinch_zoom_requested.connect(avatar.apply_pinch_zoom)
+	_nav_root.add_child(camera_touch)
+
+	var upper: HBoxContainer = NAV.top_row(_nav_root)
+	_clock = NAV.label(PlayerState.formatted_time(), 26)
+	upper.add_child(_clock)
+	PlayerState.minute_advanced.connect(_update_clock)
+	upper.add_child(VSeparator.new())
 	var lines := VBoxContainer.new()
-	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	area.add_child(lines)
-	_location = STYLE.label("Central Hall" if absf(avatar.position.x) < 6.0 and absf(avatar.position.z) < 5.0 else "Distrik Pusat", 22, STYLE.PAPER, true)
-	_was_in_hub = _location.text == "Central Hall"
+	lines.alignment = BoxContainer.ALIGNMENT_CENTER
+	upper.add_child(lines)
+	_location = NAV.label("Central Hall" if absf(avatar.position.x) < 6.0 and absf(avatar.position.z) < 5.0 else "Distrik Pusat", 23, NAV.GOLD)
 	lines.add_child(_location)
-	_objective = STYLE.label("", 18, STYLE.GOLD)
+	_objective = NAV.label("", 17, NAV.MUTED)
 	lines.add_child(_objective)
 	var space := Control.new()
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	upper.add_child(space)
-	var levels := PanelContainer.new()
-	levels.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	levels.add_theme_stylebox_override("panel", STYLE.panel())
-	_profile = STYLE.label("", 19, STYLE.PAPER, true)
-	levels.add_child(_profile)
-	upper.add_child(levels)
-	upper.add_child(STYLE.button("MENU", WorldManager.return_to_menu))
+	_profile = NAV.label("", 19)
+	upper.add_child(_profile)
+	upper.add_child(NAV.button("Kamera", WorldManager.cycle_camera, "camera"))
+	_settings = SETTINGS.new()
+	_settings.avatar = avatar
+	var gear: Button = NAV.button("", _settings._toggle_settings, "settings")
+	gear.tooltip_text = "Pengaturan"
+	upper.add_child(gear)
 
-	var corner := VBoxContainer.new()
-	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	corner.offset_right = -34
-	corner.offset_bottom = -37
-	corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	corner.add_theme_constant_override("separation", 10)
-	root.add_child(corner)
-	_interaction = STYLE.button("", _interact, true)
+	var dock: HBoxContainer = NAV.bottom_dock(_nav_root)
+	dock.anchor_top = 0.755
+	dock.anchor_bottom = 0.835
+	dock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interaction = NAV.button("", _interact, "", true)
 	_interaction.hide()
-	corner.add_child(_interaction)
-	var view: Button = STYLE.button("KAMERA   /   C", WorldManager.cycle_camera)
-	view.size_flags_horizontal = Control.SIZE_SHRINK_END
-	corner.add_child(view)
+	dock.add_child(_interaction)
 
 	_joystick = JOYSTICK.new()
+	_joystick.name = "MovementJoystick"
 	_joystick.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_joystick.offset_left = 28
-	_joystick.offset_right = 346
-	_joystick.offset_top = -290
-	_joystick.offset_bottom = -27
+	_joystick.offset_left = 52
+	_joystick.offset_right = 256
+	_joystick.offset_top = -308
+	_joystick.offset_bottom = -104
 	_joystick.input_changed.connect(avatar.set_move_input)
 	_joystick.sprint_changed.connect(func(pressed: bool) -> void: _touch_sprint = pressed)
-	root.add_child(_joystick)
-	_build_contract(root)
+	_nav_root.add_child(_joystick)
+	var controls: Control = RPG.new()
+	controls.avatar = avatar
+	_nav_root.add_child(controls)
+	var phone: Button = NAV.phone_button(controls.open_phone)
+	_nav_root.add_child(phone)
+	NAV.position_phone(phone)
+	_nav_root.add_child(_settings)
+	_settings.visibility_changed.connect(func() -> void: avatar.set_controls_blocked(_settings.visible))
+	var info := CanvasLayer.new()
+	info.layer = 5
+	add_child(info)
+	_notice = _status_line(info, -273.0)
+	_tutorial = _status_line(info, -220.0)
+	_notice_timeout = Timer.new()
+	_notice_timeout.one_shot = true
+	_notice_timeout.timeout.connect(func() -> void: _notice.text = "")
+	add_child(_notice_timeout)
 	_refresh_profile()
 
 
-func _build_contract(root: Control) -> void:
-	_contract = CenterContainer.new()
-	_contract.name = "BartenderContract"
-	_contract.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_contract.mouse_filter = Control.MOUSE_FILTER_STOP
-	root.add_child(_contract)
-	var shade := ColorRect.new()
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color("081216a8")
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_contract.add_child(shade)
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", STYLE.panel(Color("#172327"), STYLE.GOLD, 12))
-	card.custom_minimum_size.x = 574
-	_contract.add_child(card)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
-	card.add_child(body)
-	body.add_child(STYLE.label("BU RATNA WIJAYA   /   KEPALA TOKO", 19, STYLE.GOLD, true))
-	body.add_child(STYLE.label("Kontrak Bartender", 46, STYLE.PAPER, true))
-	var message: Label = STYLE.label("Selamat datang. Kami sedang mencari barista. Dengan kontrak ini, kamu mendapat seragam kerja dan akses ke bar, mesin kopi, dan kasir.", 22, STYLE.MUTED)
-	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(message)
-	_contract_status = STYLE.label("", 18, STYLE.GOLD)
-	body.add_child(_contract_status)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 12)
-	body.add_child(actions)
-	var sign: Button = STYLE.button("TANDA TANGANI KONTRAK", _sign_contract, true)
-	sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(sign)
-	actions.add_child(STYLE.button("NANTI", _close_contract))
-	_contract.hide()
+func _update_clock(_minute: int) -> void:
+	_clock.text = PlayerState.formatted_time()
+
+
+func _fit_safe_area() -> void:
+	_nav_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var insets: Vector4 = NAV.safe_insets(get_viewport())
+	_nav_root.offset_left = insets.x
+	_nav_root.offset_top = insets.y
+	_nav_root.offset_right = -insets.z
+	_nav_root.offset_bottom = -insets.w
+
+
+func _status_line(layer: CanvasLayer, top: float) -> Label:
+	var status: Label = STYLE.label("", 18, STYLE.PAPER, true)
+	status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	status.offset_left = -395
+	status.offset_right = 395
+	status.offset_top = top
+	status.offset_bottom = top + 62
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.add_theme_color_override("font_outline_color", Color("#090c0b"))
+	status.add_theme_constant_override("outline_size", 9)
+	layer.add_child(status)
+	return status
 
 
 func _refresh_profile() -> void:
@@ -264,30 +319,160 @@ func _refresh_profile() -> void:
 	_meters = -1
 
 
+func _sync_district_location() -> void:
+	var previous: String = WorldManager.active_zone
+	var zone: String = PlayerState.CITY_ZONE
+	var at: Vector3 = avatar.global_position
+	var cafe_interior: bool = at.z < 4.85 and at.z > -7.0 and at.x > -19.0 and at.x < 7.0
+	var near_shop: bool = cafe_interior or at.distance_to(Vector3(0, .02, 5.75)) < 4.0
+	if near_shop != _near_shop:
+		_near_shop = near_shop
+		_update_shift()
+	if cafe_interior and PlayerState.is_bartender_contract_signed:
+		zone = PlayerState.CAFE_ZONE
+	elif absf(avatar.position.x) < 6.0 and absf(avatar.position.z) < 5.0:
+		zone = PlayerState.HUB_ZONE
+	if previous != zone:
+		WorldManager.active_zone = zone
+		WorldManager.save_checkpoint()
+		_meters = -1
+	_location.text = "Central Hall" if zone == PlayerState.HUB_ZONE else ("Coffee Shop" if cafe_interior else "Distrik Pusat")
+	var carrying_order: bool = GameManager.stage != "waiting" or not GameManager.pickup_orders.is_empty()
+	var in_work_mode: bool = cafe_interior and PlayerState.bartender_employed and (_duty or carrying_order)
+	if in_work_mode != _work_mode:
+		_work_mode = in_work_mode
+		avatar.city_mode = not _work_mode
+		if _work_mode:
+			avatar.setup_cafe_hands()
+			avatar.walk_speed = 3.3
+			avatar.run_speed = 5.2
+		else:
+			avatar.walk_speed = 4.15
+			avatar.run_speed = 7.4
+		_cafe.set_work_hud(_work_mode)
+		_navigation_layer.visible = not _work_mode
+		_meters = -1
+	_refresh_tutorial()
+
+
+func _update_shift() -> void:
+	var now: int = PlayerState.absolute_world_minute()
+	var current_shift: int = PlayerState.bartender_shift
+	var scheduled: Vector2i = SHIFTS.regular_window(current_shift, now)
+	var on_duty: bool = PlayerState.bartender_employed and SHIFTS.is_on_duty(current_shift, now, PlayerState.bartender_first_shift)
+	if _near_shop and not on_duty and current_shift > 0 and PlayerState.bartender_employed:
+		PlayerState.reopen_missed_bartender_shift(now, scheduled)
+		on_duty = SHIFTS.is_on_duty(current_shift, now, PlayerState.bartender_first_shift)
+	if _duty and not on_duty:
+		_notice.text = "Shift selesai. Keluar lewat pintu utama. Penginapan tersedia di Central Hall."
+		_notice_timeout.start(6)
+	_duty = on_duty
+	var opened: bool = false
+	if _duty:
+		var window: Vector2i = SHIFTS.current_window(current_shift, now, PlayerState.bartender_first_shift)
+		var first_shift_late: bool = window == PlayerState.bartender_first_shift and PlayerState.bartender_chosen_at > scheduled.x
+		var late: bool = first_shift_late or now >= window.x + OPENING_GRACE_MINUTES
+		var already_opened: bool = PlayerState.bartender_last_opened_shift == scheduled.x
+		opened = _opened_manually == window.x or (_near_shop and (late or already_opened)) or _sign_board.text == "OPEN"
+	if opened != GameManager.shop_is_open or _sign_board.text.is_empty():
+		if opened:
+			PlayerState.record_bartender_shift_opening(scheduled.x)
+		GameManager.shop_is_open = opened
+		_sign_board.text = "OPEN" if opened else "CLOSED"
+		_sign_board.modulate = Color("#9be4ab") if opened else Color("#f0c18e")
+		_cafe.environment_builder.main_door_held_open = opened
+		_arrivals.set_accepting(opened)
+		GameManager.state_changed.emit()
+
+
+func request_shop_open() -> void:
+	if not _duty or GameManager.shop_is_open:
+		return
+	var window: Vector2i = SHIFTS.current_window(PlayerState.bartender_shift, PlayerState.absolute_world_minute(), PlayerState.bartender_first_shift)
+	_opened_manually = window.x
+	_update_shift()
+	_notice.text = "Pintu utama dibuka. Pelanggan sedang menuju kedai."
+	_notice_timeout.start(4)
+
+
+func _on_shift_selected() -> void:
+	_update_shift()
+	_sync_district_location()
+	if _duty and not GameManager.shop_is_open:
+		_notice.text = "Buka kedai melalui tombol OPEN di HUD atau papan di pintu utama."
+		_notice_timeout.start(7)
+
+
+func _refresh_tutorial() -> void:
+	if not is_instance_valid(_tutorial):
+		return
+	var lesson: int = PlayerState.bartender_tutorial_orders
+	_tutorial.visible = _work_mode and lesson < 3
+	if not _tutorial.visible:
+		return
+	var tip: String = "Dekati kasir atau gunakan Auto Arah, lalu terima pesanan pelanggan."
+	match GameManager.stage:
+		"accepted":
+			tip = "Ambil gelas dari rak. Gunakan panel Tujuan untuk menuju stasiun berikutnya."
+		"brewing":
+			tip = "Ikuti urutan stasiun. Gunakan opsi racikan yang diminta sebelum menekan tombol aksi."
+		"ready":
+			tip = "Bawa minuman jadi ke meja pickup dan pilih penyajian sesuai tiket."
+	if not GameManager.pickup_orders.is_empty():
+		tip = "Panggil pelanggan ke meja pickup. Transaksi selesai ketika minuman diambil."
+	_tutorial.text = "Panduan pesanan %d/3  ·  %s" % [lesson + 1, tip]
+
+
+func _tutorial_order_served(_customer: Node3D) -> void:
+	if PlayerState.bartender_employed and not _orientation.busy:
+		PlayerState.complete_bartender_tutorial_order()
+	_refresh_tutorial()
+
+
+func walk_out_of_cafe() -> void:
+	if not _orientation.busy:
+		avatar.set_move_target(Vector3(0.0, 0.02, 7.05), 0.45)
+
+
+func escort_in_progress() -> bool:
+	return is_instance_valid(_orientation) and _orientation.busy
+
+
 func _interact() -> void:
-	if WorldManager.changing_zone or _contract.visible:
+	if WorldManager.changing_zone or _orientation.busy or _orientation.dialog_visible():
 		return
 	match _action:
-		"speak":
-			avatar.velocity = Vector3.ZERO
-			avatar.set_move_input(Vector2.ZERO)
-			avatar.set_physics_process(false)
-			_contract_status.text = ""
-			_contract.show()
-		"enter":
-			WorldManager.enter_cafe()
+		"interview":
+			_orientation.start_interview()
+		"shift":
+			_orientation.ask_shift()
+		"contract":
+			_orientation.ask_resign()
+		"open":
+			request_shop_open()
+		"rest":
+			_open_lodging()
 
 
-func _sign_contract() -> void:
-	var result: Error = PlayerState.sign_bartender_contract(PlayerState.CITY_ZONE, avatar.position, avatar.rotation.y)
-	if result != OK:
-		_contract_status.text = "Kontrak belum tersimpan. Coba lagi."
+func _open_lodging() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Penginapan Kota"
+	dialog.dialog_text = "Tempat istirahat di Central Hall. Anda bisa berangkat lagi kapan saja lewat pintu kota."
+	if PlayerState.bartender_shift > 0 and not _duty:
+		dialog.ok_button_text = "Istirahat sampai shift"
+		dialog.confirmed.connect(_rest_until_shift)
+	else:
+		dialog.ok_button_text = "Tutup"
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(500, 160))
+
+
+func _rest_until_shift() -> void:
+	if not PlayerState.bartender_employed or PlayerState.bartender_shift == 0 or _duty:
 		return
-	avatar.set_work_uniform(true)
-	_close_contract()
-
-
-func _close_contract() -> void:
-	_contract.hide()
-	avatar.set_physics_process(true)
-
+	var now: int = PlayerState.absolute_world_minute()
+	var next: Vector2i = SHIFTS.current_window(PlayerState.bartender_shift, now, PlayerState.bartender_first_shift)
+	PlayerState.skip_to_world_minute(next.x)
+	WorldManager.save_checkpoint()

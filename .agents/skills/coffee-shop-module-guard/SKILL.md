@@ -1,12 +1,29 @@
 ---
 name: coffee-shop-module-guard
-description: Mengunci modul mobile_apps/roleplay/modules/coffee_shop agar perubahan hanya menyentuh hal yang diminta user, tidak merusak fitur existing, terverifikasi lewat verification/coffee_shop, dan selalu ditutup dengan build APK + run di Android Emulator.
+description: Temukan kode, scene, UI, aset, dan tes Coffee Shop di Roleplay serta lindungi baseline gameplay, progres kedai, dan integrasinya saat mengerjakan perubahan.
 ---
 
 # Skill: Coffee Shop Module Guard
 
 ## Kapan Digunakan
 Wajib diaktifkan setiap kali menerima instruksi yang berkaitan dengan `mobile_apps\roleplay\modules\coffee_shop`, sinkronisasi profil/saldo kedai, NPC/pelanggan kedai, atau perbaikan bug di area Coffee Shop.
+
+## Peta Proyek
+
+Semua jalur berikut relatif terhadap root `mobile_apps/roleplay`.
+
+| Lokasi | Isi |
+| --- | --- |
+| `modules/coffee_shop/scripts/` | `game_manager.gd` mengelola resep, stasiun, antrean, dan state kedai. `customer_ai.gd` dan `customer_dialogue_bank.gd` menangani pelanggan. `pos_2026_system.gd` menangani transaksi. |
+| `modules/coffee_shop/scenes/` | `main_cafe.tscn` dan scene karakter kedai. |
+| `modules/coffee_shop/ui/` | Scene HUD dan layar khusus kedai dengan logika di `scripts/hud.gd` dan `scripts/start_screen.gd`. |
+| `modules/coffee_shop/assets/` | Model, tekstur, ikon, branding, dan dokumentasi animasi kedai. |
+| `verification/coffee_shop/` | Skrip verifikasi dan regresi khusus kedai. Perubahan gameplay, scene, UI, dan aset dilakukan di `modules/coffee_shop/`. |
+| `global/`, `interface/`, `avatar/`, `world/` | Navigasi, state pemain, HUD dan pengaturan bersama, avatar, serta dunia Roleplay yang dipakai kedai. |
+
+Roleplay memulai menu di `interface/main_menu.tscn`. `global/world_manager.gd` memuat `world/city.tscn`, yang memasang `modules/coffee_shop/scenes/main_cafe.tscn` di distrik yang sama sebagai gedung sebenarnya. `world/city.gd` mengaktifkan HUD kerja saat avatar masuk dalam shift aktif. Koordinat checkpoint kedai memakai koordinat global di distrik. Checkpoint kota tetap memakai koordinat lokal kota agar save lama kompatibel.
+
+Alur Bu Ratna dan akses lift Manager ada di `world/bartender_orientation.gd`. Shift dan progres tiga pesanan panduan tersimpan di `global/player_state.gd`. Rute kedatangan dari jalan kota ada di `world/coffee_arrivals.gd` dan serah terima pelanggan memakai `GameManager.register_customer()` yang sudah ada. Seluruh runtime dan build Roleplay berasal dari proyek `roleplay`. Proyek standalone lama `mobile_apps/coffee_shop_simulator` tetap read-only.
 
 ## 1. Aturan Kunci Scope (Strict Minimal-Diff)
 1. **Daftar File Sebelum Edit:** Tentukan file spesifik yang memang perlu diubah untuk menjawab prompt user. Dilarang membuka dan memodifikasi file lain di luar daftar tersebut.

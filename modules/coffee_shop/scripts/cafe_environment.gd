@@ -69,6 +69,12 @@ var _station_fx_timer := 0.0
 var _station_fx_kind := ""
 
 
+var district_shared: bool = false
+var district_player: CharacterBody3D
+var main_door_held_open: bool = false
+var door_unlocked: bool = true
+
+
 func _ready() -> void:
 	_build_room()
 	_build_service_bar()
@@ -78,9 +84,9 @@ func _ready() -> void:
 	_build_customer_only_academy_gates()
 	_build_pickup_chime_audio()
 	var first_ext_child := get_child_count()
-	EXTERIOR_BUILDER.build_phase2_academy_and_self_service(self)
+	EXTERIOR_BUILDER.build_phase2_academy_and_self_service(self, district_shared)
 	EXTERIOR_BUILDER.build_phase3_patio_and_garden(self)
-	_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self)
+	_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self, district_shared)
 	_build_automatic_mall_sliding_doors()
 	_build_bar_station_live_props()
 	_disable_shadows_since(first_ext_child)
@@ -334,6 +340,10 @@ func _update_automatic_sliding_doors(delta: float) -> void:
 			elif child.name == "StoreManagerNPC" and child is Node3D:
 				actors.append(child)
 
+	if is_instance_valid(district_player):
+		player_node = district_player
+		if not actors.has(district_player):
+			actors.append(district_player)
 	for door in _auto_sliding_doors:
 		var dcenter: Vector3 = door["center"]
 		var srad: float = float(door["sensor_radius"])
@@ -356,6 +366,9 @@ func _update_automatic_sliding_doors(delta: float) -> void:
 		door["player_inside_sensor"] = player_near
 
 		var cur_ratio := float(door["open_ratio"])
+		var main_door: bool = absf(dcenter.z - 4.88) < 0.06 and absf(dcenter.x) < 0.10
+		if district_shared and main_door:
+			detected = (detected or main_door_held_open) and door_unlocked
 		var target_ratio := 1.0 if detected else 0.0
 		var speed := 3.4 if detected else 2.2
 		cur_ratio = move_toward(cur_ratio, target_ratio, delta * speed)
@@ -548,10 +561,17 @@ func _build_room() -> void:
 	_box_layered("Mezzanine rear brick accent", Vector3(13.4, 2.55, 0.04), Vector3(0.0, 4.58, -6.73), BRICK, 0.90, false, 0)
 
 	# West Shared Wall with Coffee Academy
-	_box_layered("Left wall north section", Vector3(0.24, MAIN_HALL_CEILING_Y, 6.88), Vector3(-6.88, 3.0, -3.32), WALL, 0.88, true, LAYER_WALL)
+	if district_shared:
+		_box_layered("West wall below manager entrance", Vector3(0.24, 3.2, 6.88), Vector3(-6.88, 1.6, -3.32), WALL, 0.88, true, LAYER_WALL)
+		_box_layered("West wall north pier", Vector3(0.24, 2.8, 2.85), Vector3(-6.88, 4.6, -5.335), WALL, 0.88, true, LAYER_WALL)
+		_box_layered("West wall south pier", Vector3(0.24, 2.8, 2.25), Vector3(-6.88, 4.6, -1.005), WALL, 0.88, true, LAYER_WALL)
+		_box_layered("West manager lintel", Vector3(0.24, 0.48, 1.78), Vector3(-6.88, 5.76, -3.02), WALL, 0.88, true, LAYER_WALL)
+	else:
+		_box_layered("Left wall north section", Vector3(0.24, MAIN_HALL_CEILING_Y, 6.88), Vector3(-6.88, 3.0, -3.32), WALL, 0.88, true, LAYER_WALL)
 	_box_layered("Left wall portal header", Vector3(0.24, 3.05, 3.76), Vector3(-6.88, 4.475, 2.0), WALL, 0.88, true, LAYER_WALL)
 	_box_layered("Left wall south pier", Vector3(0.24, MAIN_HALL_CEILING_Y, 0.88), Vector3(-6.88, 3.0, 4.32), WALL, 0.88, true, LAYER_WALL)
-	_box_layered("Mezzanine west brick accent", Vector3(0.04, 2.55, 10.2), Vector3(-6.73, 4.58, -1.6), BRICK, 0.90, false, 0)
+	if not district_shared:
+		_box_layered("Mezzanine west brick accent", Vector3(0.04, 2.55, 10.2), Vector3(-6.73, 4.58, -1.6), BRICK, 0.90, false, 0)
 
 	# East Side Wall
 	_box_layered("Right wall stair backing", Vector3(0.24, MAIN_HALL_CEILING_Y, 8.36), Vector3(6.88, 3.0, -2.58), WALL, 0.88, true, LAYER_WALL)

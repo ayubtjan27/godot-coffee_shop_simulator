@@ -3,6 +3,8 @@
 - Baca [RULES.md](RULES.md) dan [GEMINI.md](GEMINI.md) terlebih dahulu sebelum menyentuh file apa pun.
 - Gunakan skill yang sesuai dengan ruang lingkup tugas:
   - [Coffee Shop Module Guard](skills/coffee-shop-module-guard/SKILL.md) — **Wajib aktif** setiap kali menyentuh `modules/coffee_shop` agar tidak mengubah kode/aset yang sudah berjalan dan tidak dibahas.
+  - [Modul Pekerjaan Roleplay](skills/roleplay-role-module/SKILL.md) — Struktur modul dan tes, registrasi zona, kontrak, serta progres pekerjaan baru.
+  - [Avatar Global](skills/roleplay-global-avatar/SKILL.md) — Peta sumber avatar dan panduan editor fashion, styling, postur, model tubuh, serta seragam per role.
   - [Aset 3D & Blender](skills/godot-3d-assets-and-environment/SKILL.md) — Pipeline Blender dari `games/blender` ke `.glb`, standar hiper-realistis anti-Roblox, animasi halus, dan aturan mutlak 2 tangan.
   - [Resep & Stasiun Kafe](skills/cafe-station-and-recipe/SKILL.md) — Menjaga konsistensi stasiun, resep, kasir, dan alur kerja barista di `modules/coffee_shop`.
   - [Headless Testing](skills/godot-headless-testing/SKILL.md) — Verifikasi Godot 4.7.2 headless via `verify.ps1` dan folder role `verification/coffee_shop`.

@@ -4,6 +4,7 @@ const MENU_SCENE := "res://interface/main_menu.tscn"
 const CITY_SCENE := "res://world/city.tscn"
 const CAFE_SCENE := "res://modules/coffee_shop/scenes/main_cafe.tscn"
 const CAFE_LEGACY_MENU := "res://modules/coffee_shop/ui/start_screen.tscn"
+const CAFE_SITE := Vector3(28.0, 0.0, -28.5)
 const CITY_ARRIVAL := Vector3(28, 0.18, -16.85)
 const CAFE_ARRIVAL := Vector3(0, 0.12, 4.72)
 const HUB_ARRIVAL := Vector3(0, 0.15, 0)
@@ -15,6 +16,7 @@ var arrival_position: Vector3 = HUB_ARRIVAL
 var arrival_yaw: float = 0.0
 var changing_zone: bool = false
 var _avatar: CharacterBody3D
+var district: Node3D
 var _curtain: ColorRect
 var _save_timer: Timer
 
@@ -41,8 +43,7 @@ func resume() -> void:
 	var zone: String = PlayerState.last_zone_id if PlayerState.has_checkpoint else PlayerState.HUB_ZONE
 	var position: Vector3 = PlayerState.last_position if PlayerState.has_checkpoint else HUB_ARRIVAL
 	var yaw: float = PlayerState.last_rotation if PlayerState.has_checkpoint else PI
-	var scene: String = CAFE_SCENE if zone == PlayerState.CAFE_ZONE else CITY_SCENE
-	_change(scene, zone, position, yaw)
+	_change(CITY_SCENE, zone, position, yaw)
 
 
 func attach_avatar(avatar: CharacterBody3D) -> void:
@@ -53,16 +54,19 @@ func attach_avatar(avatar: CharacterBody3D) -> void:
 
 
 func enter_cafe() -> void:
-	if changing_zone or not PlayerState.is_bartender_contract_signed:
+	if changing_zone or not PlayerState.bartender_employed:
 		return
 	var result: Error = PlayerState.checkpoint(PlayerState.CAFE_ZONE, CAFE_ARRIVAL, PI)
 	if result == OK:
-		_change(CAFE_SCENE, PlayerState.CAFE_ZONE, CAFE_ARRIVAL, PI)
+		_change(CITY_SCENE, PlayerState.CAFE_ZONE, CAFE_ARRIVAL, PI)
 	else:
 		_show_save_error()
 
 
 func exit_cafe() -> void:
+	if is_instance_valid(district):
+		district.walk_out_of_cafe()
+		return
 	if changing_zone:
 		return
 	var result: Error = PlayerState.checkpoint(PlayerState.CITY_ZONE, CITY_ARRIVAL, 0.0)
@@ -94,16 +98,29 @@ func save_checkpoint() -> void:
 	var zone: String = active_zone
 	if zone != PlayerState.CAFE_ZONE:
 		zone = PlayerState.HUB_ZONE if absf(_avatar.position.x) < 6.0 and absf(_avatar.position.z) < 5.0 else PlayerState.CITY_ZONE
-	PlayerState.checkpoint(zone, _avatar.position, _avatar.rotation.y)
+	if is_instance_valid(district):
+		if district.escort_in_progress():
+			return
+		var saved_position: Vector3 = _avatar.global_position if zone == PlayerState.CAFE_ZONE else _avatar.position
+		PlayerState.checkpoint(zone, saved_position, _avatar.rotation.y)
+	else:
+		PlayerState.checkpoint(zone, _avatar.position, _avatar.rotation.y)
 
 
 func cycle_camera() -> void:
 	var current: int = PlayerState.CAMERA_MODES.find(PlayerState.camera_mode)
 	var next: String = PlayerState.CAMERA_MODES[(current + 1) % PlayerState.CAMERA_MODES.size()]
+	set_camera_mode(next)
+
+
+func set_camera_mode(next: String) -> void:
+	if next not in PlayerState.CAMERA_MODES:
+		return
 	if active_zone == PlayerState.CAFE_ZONE:
 		GameManager.set_camera_view_mode(next)
 	else:
 		PlayerState.set_camera_mode(next)
+		GameManager.update_camera_zoom_settings({"view_mode": next, "zoom_distance": CAMERA_ZOOM[PlayerState.CAMERA_MODES.find(next)]})
 	_apply_camera_mode()
 
 
@@ -113,7 +130,7 @@ func _apply_camera_mode() -> void:
 	var mode: String = PlayerState.camera_mode
 	var index: int = PlayerState.CAMERA_MODES.find(mode)
 	var settings: Dictionary = GameManager.camera_settings.duplicate()
-	if active_zone != PlayerState.CAFE_ZONE or str(settings.get("view_mode")) != mode:
+	if str(settings.get("view_mode")) != mode:
 		settings["zoom_distance"] = CAMERA_ZOOM[index]
 	settings["view_mode"] = mode
 	_avatar.call("apply_camera_settings", settings)
