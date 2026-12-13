@@ -131,36 +131,39 @@ def frame(name,x,y,z,width):
 
 
 lower, upper = 3.20, 6.42
-front, rear = -.12, -6.65
-room_east, room_west = -9.03, -18.85
+front, rear = 1.28, -7.24
+room_east, room_west = -9.03, -20.42
 room_mid, room_depth = (front+rear)/2, front-rear
-y_mid = upper+1.43
+wall_height = 3.08
+y_mid = upper+wall_height/2
 floor_w = room_east-room_west
 floor_x = (room_east+room_west)/2
 
 cube("Manager marble foundation",(floor_x,upper-.10,room_mid),(floor_w,.20,room_depth),limestone,collision=True)
-cube("Manager floating ceiling",(floor_x,upper+2.90,room_mid),(floor_w+.16,.18,room_depth+.17),plaster,collision=True)
+cube("Manager floating ceiling",(floor_x,upper+wall_height+.08,room_mid),(floor_w+.16,.18,room_depth+.17),plaster,collision=True)
 for z in [front,rear]:
-    cube("Suite outer wall",(floor_x,y_mid,z),(floor_w,2.84,.21),plaster,collision=True)
-cube("Suite west wall",(room_west,y_mid,room_mid),(.20,2.84,room_depth),walnut,collision=True)
+    cube("Suite outer wall",(floor_x,y_mid,z),(floor_w,wall_height,.21),plaster,collision=True)
+cube("Suite west wall",(room_west,y_mid,room_mid),(.20,wall_height,room_depth),walnut,collision=True)
+for z in (-6.67, -.91):
+    cube("West wing cantilever beam",(-19.66,upper-.22,z),(1.68,.24,.22),dark,.024)
 for begin,end in [(rear,-3.98),(-2.20,front)]:
-    cube("Lift lobby east wall",(room_east,y_mid,(begin+end)/2),(.20,2.84,end-begin),plaster,collision=True)
+    cube("Lift lobby east wall",(room_east,y_mid,(begin+end)/2),(.20,wall_height,end-begin),plaster,collision=True)
 
-door_positions = [-5.80,-3.09,-.88]
-partition_x = -13.5
+door_positions = [-6.52,-3.09,.12]
+partition_x = -12.72
 edge = rear
 for number,z in enumerate(door_positions):
     width = 1.42 if number==1 else 1.18
     opening = z-width/2
-    cube("Fluted lobby partition",(partition_x,y_mid,(edge+opening)/2),(.17,2.84,opening-edge),walnut,collision=True)
-    cube("Door wall header",(partition_x,upper+2.58,z),(.17,.53,width),walnut,collision=True)
+    cube("Fluted lobby partition",(partition_x,y_mid,(edge+opening)/2),(.17,wall_height,opening-edge),walnut,collision=True)
+    cube("Door wall header",(partition_x,upper+(wall_height+2.29)/2,z),(.17,wall_height-2.29,width),walnut,collision=True)
     edge = z+width/2
-cube("Fluted lobby partition",(partition_x,y_mid,(edge+front)/2),(.17,2.84,front-edge),walnut,collision=True)
+cube("Fluted lobby partition",(partition_x,y_mid,(edge+front)/2),(.17,wall_height,front-edge),walnut,collision=True)
 for name,z,width in zip(("PrivateDoor","MeetingDoor","OfficeDoor"),door_positions,(1.18,1.42,1.18)):
     door(name,partition_x,upper,z,width-.035,walnut)
     frame(name,partition_x,upper,z,width)
-for z in [-4.94,-1.98]:
-    cube("Private wing divider",((-18.85-13.5)/2,y_mid,z),(5.35,2.84,.16),plaster,collision=True)
+for z in [-5.82,-.62]:
+    cube("Private wing divider",((room_west+partition_x)/2,y_mid,z),(partition_x-room_west,wall_height,.16),plaster,collision=True)
 for number in range(22):
     z = rear + .12 + number*.29
     cube("Limestone base trim",(-9.20,upper+.10,z),(.032,.15,.235),brass,.007)
@@ -194,15 +197,15 @@ for z in [-5.85,-3.20,-1.10]:
     cube("Sconce opal diffuser",(-9.26,upper+2.00,z),(.11,.23,.14),light,.037)
 
 # Meeting room. Leave the south aisle and the east doorway clear for the escort.
-table_x,table_z=-16.25,-3.48
-cube("Acoustic meeting carpet",(table_x,upper+.011,table_z),(4.02,.019,2.83),carpet,.012)
-round_part("Circular conference table top",(table_x,upper+.755,table_z),.88,.105,oiled)
+table_x,table_z=-16.94,-3.42
+cube("Acoustic meeting carpet",(table_x,upper+.011,table_z),(5.04,.019,3.85),carpet,.012)
+round_part("Circular conference table top",(table_x,upper+.755,table_z),.98,.105,oiled)
 round_part("Conference pedestal",(table_x,upper+.37,table_z),.18,.67,dark)
 round_part("Conference foot",(table_x,upper+.051,table_z),.53,.09,brass)
-cube("Conference table collision-colonly",(table_x,upper+.42,table_z),(1.58,.82,1.58),None,0)
+cube("Conference table collision-colonly",(table_x,upper+.42,table_z),(1.76,.82,1.76),None,0)
 for n in range(7):
     angle=tau*n/7+.45
-    cx,cz=table_x+1.23*cos(angle),table_z+1.23*sin(angle)
+    cx,cz=table_x+1.43*cos(angle),table_z+1.43*sin(angle)
     def swivel(name, y, along, dims, mat):
         p=(cx+along*cos(angle),upper+y,cz+along*sin(angle))
         item=cube(name,p,dims,mat,.068)
@@ -212,12 +215,15 @@ for n in range(7):
     round_part("Chair gas lift",(cx,upper+.23,cz),.062,.40,steel)
     round_part("Chair weighted swivel",(cx,upper+.064,cz),.252,.047,dark)
     round_part("Meeting glass coaster",(table_x+.60*cos(angle),upper+.817,table_z+.60*sin(angle)),.052,.014,brass,.005)
-cube("Meeting TV backing",(-18.69,upper+1.60,-3.48),(.15,1.23,2.24),walnut,.063)
-cube("Meeting television",(-18.59,upper+1.64,-3.48),(.07,1.08,1.94),dark,.047)
-cube("Antireflective TV panel",(-18.543,upper+1.64,-3.48),(.012,1.00,1.86),glass,.025)
-cube("Meeting media sideboard",(-18.42,upper+.47,-3.46),(.40,.67,1.98),walnut,.043)
+cube("Meeting TV backing",(room_west+.17,upper+1.60,-3.48),(.15,1.23,2.24),walnut,.063)
+cube("Meeting television",(room_west+.27,upper+1.64,-3.48),(.07,1.08,1.94),dark,.047)
+cube("Antireflective TV panel",(room_west+.317,upper+1.64,-3.48),(.012,1.00,1.86),glass,.025)
+cube("Meeting media sideboard",(room_west+.43,upper+.47,-3.46),(.40,.67,1.98),walnut,.043)
 for z in (-4.74, -4.61, -4.48, -2.44, -2.31, -2.18):
-    cube("Walnut media wall trim",(-18.72,upper+1.48,z),(.105,2.57,.045),oiled,.010)
+    cube("Walnut media wall trim",(room_west+.13,upper+1.48,z),(.105,2.57,.045),oiled,.010)
+for x in (-19.03, -18.66, -18.29, -17.92, -17.55, -17.18, -16.81, -16.44):
+    cube("Conference acoustic slat",(x,upper+1.62,-5.71),(.077,1.97,.052),oiled,.012)
+cube("Warm wall washer",(-17.73,upper+2.68,-5.66),(3.06,.059,.101),light,.012)
 cube("Meeting pendant brass canopy",(table_x,upper+2.76,table_z),(1.87,.13,.30),brass,.043)
 cube("Meeting pendant opal light",(table_x,upper+2.65,table_z),(1.73,.112,.24),light,.049)
 cube("Contract portfolio",(-15.68,upper+.82,-3.74),(.34,.033,.225),dark,.018)

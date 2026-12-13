@@ -397,8 +397,15 @@ func _run_verification() -> void:
 	if dialogue_script_check == null or (dialogue_script_check.call("get_interactive_dialogues") as Array).size() < 50:
 		_fail("CustomerDialogueBank must provide at least 50 branching interactive dialogues.")
 		return
-	if hud.find_child("CustomerDialoguePanel", true, false) == null or hud.find_child("CustomerPortraitBox", true, false) == null:
-		_fail("HUD must include full-width CustomerDialoguePanel and bottom-left CustomerPortraitBox.")
+	var speech: PanelContainer = hud.find_child("DialogueStrip", true, false) as PanelContainer
+	var portrait: SubViewportContainer = hud.find_child("SpeakerPortrait", true, false) as SubViewportContainer
+	var choices: PanelContainer = hud.find_child("DialogueChoices", true, false) as PanelContainer
+	if speech == null or portrait == null or choices == null:
+		_fail("The customer HUD must use the shared speech strip, portrait, and choices.")
+		return
+	if (absf(speech.anchor_bottom - speech.anchor_top - .20) > .015 or portrait.anchor_bottom > speech.anchor_top
+			or choices.anchor_left != 1.0 or choices.anchor_top < .116):
+		_fail("The dialogue must use a bottom strip, aligned portrait, and choices below the top-right navigation.")
 		return
 	if env.find_child("Win11SalesChartBar_0", true, false) == null or env.find_child("Win11SystemTray", true, false) == null:
 		_fail("Cashier monitor must include Windows 11 POS sales chart bars and system tray.")

@@ -65,11 +65,7 @@ static func build_manager(root: Node3D, preferred_scene: String = MANAGER_SCENE)
 
 
 static func build(root: Node3D, is_barista: bool, seed: int = 0, uniform: bool = true, player_scene: String = BARISTA_SCENE) -> AnimationPlayer:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed if seed != 0 else randi()
-	var scene_path := player_scene
-	if not is_barista:
-		scene_path = CUSTOMER_SCENES[rng.randi_range(0, CUSTOMER_SCENES.size() - 1)]
+	var scene_path: String = player_scene if is_barista else customer_model_for(seed)
 	var character_scene := load(scene_path) as PackedScene
 	if character_scene == null:
 		push_error("Character model could not be loaded: %s" % scene_path)
@@ -94,6 +90,12 @@ static func build(root: Node3D, is_barista: bool, seed: int = 0, uniform: bool =
 		_merge_blender_barista_animations(animation_player)
 	_play_action(animation_player, "Idle", true)
 	return animation_player
+
+
+static func customer_model_for(seed: int) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed if seed != 0 else randi()
+	return CUSTOMER_SCENES[rng.randi_range(0, CUSTOMER_SCENES.size() - 1)]
 
 
 static func _merge_blender_barista_animations(target_player: AnimationPlayer) -> void:

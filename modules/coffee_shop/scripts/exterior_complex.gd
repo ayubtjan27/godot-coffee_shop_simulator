@@ -25,7 +25,7 @@ const LAYER_FURNITURE := 16
 
 static func build_phase2_academy_and_self_service(env: Node3D, manager_lift: bool = false) -> void:
 	# 1. Room shell: 1-story indoor wing X in [-19.0, -7.0], Z in [-7.0, +5.0], ceiling Y = 4.2m (NO 2nd floor!)
-	env.call("_box_layered", "Academy polished floor", Vector3(12.0, 0.18, 12.0), Vector3(-13.0, -0.09, -1.0), Color(0.55, 0.54, 0.50), 0.72, true, LAYER_WALL)
+	env.call("_box_layered", "Academy polished floor", Vector3(12.0, 0.18, 12.0), Vector3(-13.0, -0.063 if manager_lift else -0.09, -1.0), Color(0.55, 0.54, 0.50), 0.72, true, LAYER_WALL)
 	if manager_lift:
 		for slab: Array in [[-19.1, -9.13, -7.1, 5.1], [-9.13, -6.92, -7.1, -4.17], [-9.13, -6.92, -2.00, 5.1]]:
 			var x: float = (slab[0] + slab[1]) * 0.5
@@ -365,13 +365,14 @@ static func build_phase4_gate_road_and_parking(env: Node3D, district_traffic: bo
 	)
 
 	# Modern Glass-and-Wood Guardhouse (Pos Jaga) + Automatic Barrier Gate Arm (Palang Pintu)
-	var gh_center := Vector3(9.65, 0.0, 8.25)
-	env.call("_box_layered", "Guardhouse lower wood wall", Vector3(1.85, 0.95, 1.85), gh_center + Vector3(0, 0.475, 0), WOOD_OAK, 0.65, true, LAYER_WALL)
-	env.call("_glass_panel", "Guardhouse wrap glass", Vector3(1.78, 1.25, 1.78), gh_center + Vector3(0, 1.58, 0))
-	for corner_x in [-0.88, 0.88]:
-		for corner_z in [-0.88, 0.88]:
-			env.call("_box_layered", "Guardhouse steel mullion", Vector3(0.10, 2.25, 0.10), gh_center + Vector3(corner_x, 1.125, corner_z), IRON_BLACK, 0.4, false, 0)
-	env.call("_box_layered", "Guardhouse flat overhang roof", Vector3(2.25, 0.18, 2.25), gh_center + Vector3(0, 2.30, 0), IRON_BLACK, 0.46, true, LAYER_CEILING)
+	if not district_traffic:
+		var gh_center := Vector3(9.65, 0.0, 8.25)
+		env.call("_box_layered", "Guardhouse lower wood wall", Vector3(1.85, 0.95, 1.85), gh_center + Vector3(0, 0.475, 0), WOOD_OAK, 0.65, true, LAYER_WALL)
+		env.call("_glass_panel", "Guardhouse wrap glass", Vector3(1.78, 1.25, 1.78), gh_center + Vector3(0, 1.58, 0))
+		for corner_x in [-0.88, 0.88]:
+			for corner_z in [-0.88, 0.88]:
+				env.call("_box_layered", "Guardhouse steel mullion", Vector3(0.10, 2.25, 0.10), gh_center + Vector3(corner_x, 1.125, corner_z), IRON_BLACK, 0.4, false, 0)
+		env.call("_box_layered", "Guardhouse flat overhang roof", Vector3(2.25, 0.18, 2.25), gh_center + Vector3(0, 2.30, 0), IRON_BLACK, 0.46, true, LAYER_CEILING)
 	# Automatic Barrier Arm
 	env.call("_box_layered", "Gate barrier pedestal", Vector3(0.36, 1.05, 0.36), Vector3(10.85, 0.525, 7.1), IRON_BLACK, 0.38, true, LAYER_FURNITURE)
 	env.call("_box_layered", "Gate automatic barrier arm", Vector3(2.4, 0.09, 0.09), Vector3(9.55, 0.92, 7.1), Color(0.95, 0.95, 0.95), 0.32, false, 0)

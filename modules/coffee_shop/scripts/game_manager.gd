@@ -199,7 +199,7 @@ func _connect_roleplay_cafe() -> void:
 
 
 func _roleplay_cafe_enabled() -> bool:
-	return api_player_id <= 0 and RoleplayCloud.cafe_sync_enabled()
+	return RoleplayCloud.cafe_sync_enabled() and (api_player_id <= 0 or not RoleplayCloud.username.is_empty())
 
 
 func sync_roleplay_cafe() -> bool:
@@ -286,14 +286,14 @@ func cloud_cafe_valid(save: Dictionary, allow_local: bool = false) -> bool:
 	return true
 
 
-func apply_cloud_cafe(save: Dictionary) -> bool:
+func apply_cloud_cafe(save: Dictionary, sync_restored_progress: bool = false) -> bool:
 	if not cloud_cafe_valid(save, true):
 		return false
 	var previous: Dictionary = cloud_cafe_snapshot()
 	var previous_upload: Dictionary = _roleplay_upload
 	var previous_unsaved: bool = _roleplay_unsaved
 	_roleplay_upload = {}
-	_roleplay_unsaved = false
+	_roleplay_unsaved = sync_restored_progress
 	if _restore_roleplay_cafe(save, true):
 		_roleplay_checked = true
 		return true
@@ -555,10 +555,14 @@ func _read_player_id() -> int:
 
 
 func _load_profile() -> void:
+	if _roleplay_cafe_enabled():
+		return
 	var response := await _request_json(
 		"%s/biodata/%d" % [API_BASE_URL, api_player_id],
 		HTTPClient.METHOD_GET
 	)
+	if _roleplay_cafe_enabled():
+		return
 	if not response.get("ok", false):
 		_report("Cloud profile load failed: %s" % response.get("error", "unknown error"))
 		return

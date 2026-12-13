@@ -49,8 +49,10 @@ func _ready() -> void:
 	_link_code.custom_minimum_size.y = 44
 	_link_code.add_theme_stylebox_override("normal", _field_style())
 	body.add_child(_link_code)
-	_connect = NAV.button("Hubungkan", _connect_account, "cloud", true)
+	_connect = NAV.button("Daftar / Masuk", _connect_account, "cloud", true)
 	body.add_child(_connect)
+	_username.text_submitted.connect(func(_text: String) -> void: _connect_account())
+	_link_code.text_submitted.connect(func(_text: String) -> void: _connect_account())
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	body.add_child(actions)
@@ -87,6 +89,8 @@ func _refresh() -> void:
 	_sync.text = "Sinkron terakhir  •  %s" % RoleplayCloud.last_sync_display()
 	_status.text = RoleplayCloud.account_message
 	_username.visible = not linked
+	if linked and _username.text != RoleplayCloud.username:
+		_username.text = RoleplayCloud.username
 	_link_code.visible = not linked
 	_connect.visible = not linked
 	_connect.disabled = busy

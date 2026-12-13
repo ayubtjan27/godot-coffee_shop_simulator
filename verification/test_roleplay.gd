@@ -49,6 +49,21 @@ func _run() -> void:
 		var avatar: CharacterBody3D = city.avatar
 		if not _expect(Vector2(avatar.position.x, avatar.position.z).length() < 0.1, "New player spawns in Central Hall at map center"):
 			return
+		var atlas: CanvasLayer = city._district_map
+		if not _expect(atlas._mini.roads.size() > 100 and city.find_child("GalaxyRoadNetwork", true, false) != null,
+				"Galaxy data is shared by the in-game map and playable district"):
+			return
+		atlas._toggle()
+		atlas._set_waypoint(atlas.CAFE_POINT)
+		if not _expect(atlas.is_open() and avatar._block_manual_movement and atlas._mini.waypoint == Vector2(world.CAFE_SITE.x, world.CAFE_SITE.z),
+				"The map pin tracks the real Coffee Shop placement and map input doesn't move the avatar"):
+			return
+		atlas._toggle()
+		if not _expect(city._arrivals._active_motorcycles > 0 and city._arrivals._pedestrians > 0,
+				"Motorcycles and pedestrians appear on the Coffee Shop corridor before the business opens"):
+			return
+		if not await _verify_melati(city, avatar, world.CAFE_SITE):
+			return
 		if not await _verify_rpg(avatar, state, world.CAFE_SITE):
 			return
 		if not _expect(SHIFTS.regular_window(1, 420) == Vector2i(420, 900)
@@ -62,34 +77,70 @@ func _run() -> void:
 			return
 		for point: Vector3 in [Vector3(0, 0, -6.8), Vector3(8, 0, -7.2), Vector3(18, 0, -8.4),
 				Vector3(25.8, 0, -8.6), Vector3(26.0, 0, -17.4), Vector3(26.0, 0, -20.1),
-				Vector3(25.6, 0, -22), world.CAFE_SITE + city._orientation.RECEPTION]:
+				Vector3(25.6, 0, -22), world.CAFE_SITE + Vector3(0, 0, 6.17),
+				world.CAFE_SITE + Vector3(0, 0, 3.91)]:
 			var arrived: bool = await _walk_to(avatar, point)
 			if not _expect(arrived, "Player can walk to %s (from %s)" % [point, avatar.position]):
+				return
+		if not await _verify_public_lift(city, avatar, world):
+			return
+		for point: Vector3 in [Vector3(-5.69, 0, 3.91), Vector3(-5.74, 0, .52), Vector3(-5.73, 0, -.38)]:
+			if not _expect(await _walk_to(avatar, world.CAFE_SITE + point),
+					"Player reaches Bu Ratna by the Academy door at %s, from %s" % [point, avatar.global_position]):
 				return
 		city._interact()
 		var orientation: Node3D = city._orientation
 		if not _expect(orientation.dialog_visible(), "Nearby Bu Ratna opens the hiring conversation"):
 			return
-		orientation._walk_to_office()
+		await process_frame
+		var conversation: CanvasLayer = orientation._conversation
+		var layout: Vector2 = root.get_visible_rect().size
+		if not _expect(conversation._speech.position.y > layout.y * .75 and conversation._choice_card.position.x > layout.x * .58
+				and conversation._choice_card.position.y < layout.y * .25 and conversation._portrait.visible
+				and conversation._portrait_world.transparent_bg and not conversation._faces.is_empty(),
+				"Dialogue is at the bottom, choices at top right, and the talking portrait has a transparent viewport"):
+			return
+		while conversation._page < conversation._pages.size() - 1:
+			conversation._options_box.get_child(0).pressed.emit()
+		conversation._options_box.get_child(0).pressed.emit()
 		if not _expect(await _wait_for_dialog(orientation), "Bu Ratna leads the player to the meeting room"):
 			return
 		if not _expect(orientation.busy and absf(avatar.global_position.y - orientation.THIRD) < 0.1
-				and avatar.global_position.distance_to(orientation.CHAIR) < 0.2,
+				and avatar.global_position.distance_to(orientation.CHAIR) < 0.2 and root.get_camera_3d() == orientation._meeting_camera,
 				"The contract is offered upstairs after the lift"):
 			return
+		conversation._options_box.get_child(0).pressed.emit()
+		if not _expect(conversation._prompt.text == "Tanda tangan kontrak?" and not state.bartender_employed,
+				"Reviewing the contract opens a separate confirmation without signing"):
+			return
 		await orientation._sign_contract()
-		var apron: Node = avatar.get_node_or_null("CharacterVisual/GreenApron")
 		if not _expect(state.bartender_employed and state.is_bartender_contract_signed
-				and is_instance_valid(apron) and orientation.dialog_visible()
+				and not avatar._uniform_active and orientation.dialog_visible()
 				and avatar.global_position.distance_to(orientation.CASHIER) < 0.2,
-				"Signed contract unlocks the apron and briefing back at the cashier"):
+				"Signed contract unlocks the briefing and the player keeps their casual outfit until work starts"):
 			return
 		orientation._choose_shift(1)
 		await _physics_frames(4)
+		conversation._options_box.get_child(0).pressed.emit()
+		if not _expect(conversation._detail_card.visible and conversation._detail_card.position.x < layout.x * .35
+				and not orientation.dialog_visible(),
+				"Employment details open separately on the left after selecting a shift"):
+			return
+		conversation.close()
 		city.request_shop_open()
 		if not _expect(current_scene == city and city.avatar == avatar and city._work_mode
 				and world.active_zone == state.CAFE_ZONE and city._sign_board.text == "OPEN",
 				"The shift opens the embedded shop with the same city scene and avatar"):
+			return
+		if not _expect(not city._public_access.can_travel(1, 3) and city._public_access.can_travel(3, 1),
+				"On-shift staff leave the public lift for guests and can always return to the lobby"):
+			return
+		var apron: MeshInstance3D = avatar._visual_root.find_child("GreenApron*", true, false) as MeshInstance3D
+		if not _expect(avatar._uniform_active and is_instance_valid(apron),
+				"The modular Blender apron is equipped only in work mode"):
+			return
+		if not _expect(avatar.to_local(apron.to_global(apron.get_aabb().get_center())).z > 0.08,
+				"The apron hangs in front of the player"):
 			return
 		var cafe_avatar: CharacterBody3D = avatar
 		var cafe_ui: Node = city._cafe._hud
@@ -121,6 +172,17 @@ func _run() -> void:
 			await physics_frame
 		if not _expect(cafe_manager.active_customer == guest and guest.global_position.z < 6.0,
 				"The same customer joins the original Coffee Shop order flow"):
+			return
+		cafe_ui._open_customer_dialogue(guest)
+		await _physics_frames(25)
+		var guest_dialogue: CanvasLayer = cafe_ui._customer_conversation
+		if not _expect(guest_dialogue.is_conversation_open() and avatar._block_manual_movement
+				and guest_dialogue._dialogue.visible_characters > 0 and not guest_dialogue._faces.is_empty(),
+				"The same customer uses the reusable layout and has a moving portrait"):
+			return
+		cafe_ui._close_customer_dialogue()
+		if not _expect(not avatar._block_manual_movement and cafe_manager.active_customer == guest,
+				"Ending conversation restores movement and preserves the pending order"):
 			return
 		for _index: int in range(4):
 			cafe_manager.customer_served.emit(null)
@@ -162,7 +224,13 @@ func _run() -> void:
 		var now: int = state.absolute_world_minute()
 		state.skip_to_world_minute(SHIFTS.current_window(1, now, state.bartender_first_shift).y)
 		await _physics_frames(4)
-		if not _expect(not city._work_mode and city._sign_board.text == "CLOSED", "Ending a shift closes work and customer admissions"):
+		if not _expect(not city._work_mode and not avatar._uniform_active and city._sign_board.text == "CLOSED",
+				"Ending a shift restores the casual outfit and closes customer admissions"):
+			return
+		if not _expect(city._public_access.can_travel(1, 0) and city._orientation._manager_returning,
+				"Staff regain lift access after closing and Bu Ratna patrols in the afternoon"):
+			return
+		if not await _verify_staff_stair(city, avatar, world):
 			return
 		for point: Vector3 in [Vector3(0, 0, 4.16), Vector3(0, 0, 6.7)]:
 			if not _expect(await _walk_to(avatar, world.CAFE_SITE + point), "The player can leave the front door on foot"):
@@ -178,6 +246,8 @@ func _run() -> void:
 				and state.is_bartender_contract_signed and state.bartender_level == 2,
 				"Former bartenders retain career progression"):
 			return
+		while city._orientation._manager_returning:
+			await physics_frame
 		city._orientation.start_interview()
 		if not _expect(city._orientation.dialog_visible(), "Former bartenders can apply again"):
 			return
@@ -195,6 +265,85 @@ func _wait_for_dialog(orientation: Node3D) -> bool:
 			return true
 		await physics_frame
 	return false
+
+
+func _verify_public_lift(city: Node3D, avatar: CharacterBody3D, world: Node) -> bool:
+	var access: Node3D = city._public_access
+	var lobby_entry: Array[Vector3] = [Vector3(.8, 0, 2.25), Vector3(3.80, 0, 2.23), access.CALL_POINT]
+	for point: Vector3 in lobby_entry:
+		if not _expect(await _walk_to(avatar, world.CAFE_SITE + point),
+				"Visitor can walk to the lobby lift at %s from %s" % [point, avatar.global_position]):
+			return false
+	if not _expect(access.request(), "A visitor can open the elevator floor selector"):
+		return false
+	for index: int in [0, 2, 3, 1]:
+		await access.travel(index)
+		await _physics_frames(8)
+		if not _expect(access.floor_index == index and avatar.is_on_floor()
+				and absf(avatar.global_position.y - access.FLOORS[index]) < .15,
+				"Lift has a walkable landing at %s (player at %s)" % [access.TITLES[index], avatar.global_position]):
+			return false
+		var at: Vector3 = access.CALL_POINT + Vector3.UP * access.FLOORS[index]
+		var walk: Array[Vector3] = []
+		match index:
+			0:
+				walk = [at + Vector3.LEFT * 2.2, at]
+			2:
+				walk = [Vector3(3.80, 3.20, 3.22), Vector3(-3.95, 3.20, 3.22), Vector3(3.80, 3.20, 3.22), at]
+			3:
+				walk = [Vector3(3.76, 6.42, .58), Vector3(.3, 6.42, -.25), Vector3(3.76, 6.42, .58), at]
+				if not _expect(absf(access._staff_doors[1].position.y - access.STAFF_ROOM.y) < .02,
+						"Rooftop is reached through the public corridor while the staff room stays locked"):
+					return false
+		for point: Vector3 in walk:
+			if not _expect(await _walk_to(avatar, world.CAFE_SITE + point),
+					"Public landing connects at %s (player at %s)" % [point, avatar.global_position]):
+				return false
+	for point: Vector3 in [Vector3(3.78, 0, 2.23), Vector3(.8, 0, 2.25), Vector3(0, 0, 3.91)]:
+		if not _expect(await _walk_to(avatar, world.CAFE_SITE + point), "Return from lift to entrance"):
+			return false
+	return true
+
+
+func _verify_staff_stair(city: Node3D, avatar: CharacterBody3D, world: Node) -> bool:
+	var saved: Vector3 = avatar.global_position
+	var facing: float = avatar.rotation.y
+	var access: Node3D = city._public_access
+	avatar.teleport_to(access.STAFF_STAIR + Vector3(0, .08, -.68))
+	await _physics_frames(12)
+	for point: Vector3 in [Vector3(-5.79, 6.42, 4.06), Vector3(-4.32, 6.42, 4.04),
+			Vector3(-4.32, 6.42, .37), Vector3(-4.88, 6.42, -1.46), Vector3(-4.88, 6.42, -2.77)]:
+		var arrived: bool = await _walk_to(avatar, world.CAFE_SITE + point)
+		if not _expect(arrived and absf(avatar.global_position.y - point.y) < .28,
+				"Staff can take the stairs into their room at %s (player at %s)" % [point, avatar.global_position]):
+			return false
+	avatar.teleport_to(saved)
+	avatar.restore_heading(facing)
+	await _physics_frames(4)
+	return true
+
+
+func _verify_melati(city: Node3D, avatar: CharacterBody3D, site: Vector3) -> bool:
+	var neighborhood: Node3D = city.find_child("MelatiNeighborhood", true, false) as Node3D
+	if not _expect(is_instance_valid(neighborhood), "Melati is part of the live city scene"):
+		return false
+	var lane: Path3D = neighborhood.get_node("InnerTrafficLane")
+	var rider: PathFollow3D = lane.get_child(0)
+	var preceding: float = rider.progress
+	await _physics_frames(22)
+	if not _expect(rider.progress > preceding + 0.5 and rider.has_node("CityScooter/Rider")
+			and neighborhood.get_node("ParkPromenade").get_child_count() == 3,
+			"Helmeted NPCs drive the scooter route and pedestrians populate the promenade"):
+		return false
+	for point: Vector3 in [Vector3(0, 0, 7.9), Vector3(8, 0, 8.15), Vector3(15, 0, 8.4),
+			Vector3(24.1, 0, 8.4), Vector3(24.1, 0, 19.8), Vector3(31.6, 0, 20.0)]:
+		var arrived: bool = await _walk_to(avatar, point)
+		if not _expect(arrived, "Player can walk from Central Hall into Melati Park at %s (from %s)" % [point, avatar.position]):
+			return false
+	avatar.teleport_to(Vector3(0, .08, 0) - site)
+	avatar.restore_heading(PI)
+	await _physics_frames(8)
+	return true
 
 
 func _verify_rpg(avatar: CharacterBody3D, state: Node, site: Vector3) -> bool:

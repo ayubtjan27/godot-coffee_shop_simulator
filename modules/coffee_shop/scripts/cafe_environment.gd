@@ -25,6 +25,8 @@ const STAIR_LANDING := Vector3(6.11, STAIR_LANDING_Y, -2.11)
 const STAIR_UPPER_START := Vector3(5.46, STAIR_LANDING_Y, -2.11)
 const STAIR_UPPER_END := Vector3(2.94, MEZZANINE_FLOOR_Y, -2.11)
 const STAIR_TOP := Vector3(2.65, MEZZANINE_FLOOR_Y, -2.11)
+const VISITOR_LIFT_WELL := Rect2(4.65, 2.60, 2.44, 2.12)
+const STAFF_STAIR_WELL := Rect2(-6.52, -1.53, 1.46, 5.24)
 
 const LAYER_WALL := 1 | 4
 const LAYER_CEILING := 1 | 8
@@ -71,6 +73,7 @@ var _station_fx_kind := ""
 
 var district_shared: bool = false
 var district_player: CharacterBody3D
+var district_manager: Node3D
 var main_door_held_open: bool = false
 var door_unlocked: bool = true
 
@@ -344,6 +347,8 @@ func _update_automatic_sliding_doors(delta: float) -> void:
 		player_node = district_player
 		if not actors.has(district_player):
 			actors.append(district_player)
+	if is_instance_valid(district_manager):
+		actors.append(district_manager)
 	for door in _auto_sliding_doors:
 		var dcenter: Vector3 = door["center"]
 		var srad: float = float(door["sensor_radius"])
@@ -545,16 +550,19 @@ func _update_bar_station_live_props(delta: float) -> void:
 
 func _build_room() -> void:
 	# Floor 1 Main Hall Slab (X: [-7, 7], Z: [-7, 5], size.z = 12.0 so zero overlap with Z >= 5 patio)
-	_box_layered("Warm stone tile floor", Vector3(14.0, 0.18, 12.0), Vector3(0.0, -0.09, -1.0), TILE, 0.76, true, LAYER_WALL)
+	_slab_with_wells("Warm stone tile floor", Vector3(14.0, 0.18, 12.0), Vector3(0.0, -0.063 if district_shared else -0.09, -1.0),
+		TILE, 0.76, true, LAYER_WALL, [VISITOR_LIFT_WELL])
 
 	# High Ceiling (Y = 6.0m) + Industrial Steel Beams + Roof Cap
-	_box_layered("Main Hall ceiling slab", Vector3(14.2, 0.22, 12.2), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.11, -1.0), Color(0.22, 0.24, 0.23), 0.84, true, LAYER_CEILING)
-	_box_layered("Main Hall exterior roof cap", Vector3(14.5, 0.18, 12.5), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.31, -1.0), Color(0.17, 0.19, 0.18), 0.82, false, LAYER_CEILING)
+	_slab_with_wells("Main Hall ceiling slab", Vector3(14.2, 0.22, 12.2), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.11, -1.0),
+		Color(0.22, 0.24, 0.23), 0.84, true, LAYER_CEILING, [VISITOR_LIFT_WELL, STAFF_STAIR_WELL])
+	_slab_with_wells("Main Hall exterior roof cap", Vector3(14.5, 0.18, 12.5), Vector3(0.0, MAIN_HALL_CEILING_Y + 0.31, -1.0),
+		Color(0.17, 0.19, 0.18), 0.82, false, LAYER_CEILING, [VISITOR_LIFT_WELL, STAFF_STAIR_WELL])
 	for beam_idx in range(5):
 		var bx := -5.6 + beam_idx * 2.8
-		_box_layered("Main Hall industrial beam %d" % beam_idx, Vector3(0.22, 0.26, 11.6), Vector3(bx, MAIN_HALL_CEILING_Y - 0.13, -1.0), IRON_BLACK, 0.52, false, LAYER_CEILING)
+		_slab_with_wells("Main Hall industrial beam %d" % beam_idx, Vector3(0.22, 0.26, 11.6), Vector3(bx, MAIN_HALL_CEILING_Y - 0.13, -1.0), IRON_BLACK, 0.52, false, LAYER_CEILING, [VISITOR_LIFT_WELL, STAFF_STAIR_WELL])
 	for cross_z in [-5.2, -1.2, 2.8]:
-		_box_layered("Main Hall cross purlin", Vector3(13.6, 0.16, 0.18), Vector3(0.0, MAIN_HALL_CEILING_Y - 0.10, cross_z), IRON_BLACK, 0.52, false, LAYER_CEILING)
+		_slab_with_wells("Main Hall cross purlin", Vector3(13.6, 0.16, 0.18), Vector3(0.0, MAIN_HALL_CEILING_Y - 0.10, cross_z), IRON_BLACK, 0.52, false, LAYER_CEILING, [VISITOR_LIFT_WELL, STAFF_STAIR_WELL])
 
 	# North Back Wall
 	_box_layered("Back wall", Vector3(14.0, MAIN_HALL_CEILING_Y, 0.24), Vector3(0.0, MAIN_HALL_CEILING_Y * 0.5, -6.88), WALL, 0.88, true, LAYER_WALL)
@@ -597,6 +605,34 @@ func _build_room() -> void:
 	_box_layered("Front mid transom L", Vector3(4.82, 0.14, 0.14), Vector3(-4.22, 3.05, 4.88), IRON_BLACK, 0.42, false, 0)
 	_box_layered("Front mid transom R", Vector3(4.82, 0.14, 0.14), Vector3(4.22, 3.05, 4.88), IRON_BLACK, 0.42, false, 0)
 	_box_layered("Entry mat", Vector3(2.4, 0.025, 1.05), Vector3(0.0, 0.012, 4.2), FOREST, 0.94, false, 0)
+
+
+func _slab_with_wells(label: String, size: Vector3, center: Vector3, color: Color, roughness: float, solid: bool, layer: int, wells: Array[Rect2]) -> void:
+	if not district_shared:
+		_box_layered(label, size, center, color, roughness, solid, layer)
+		return
+	var pieces: Array[Rect2] = [Rect2(Vector2(center.x, center.z) - Vector2(size.x, size.z) / 2.0, Vector2(size.x, size.z))]
+	for well: Rect2 in wells:
+		var remaining: Array[Rect2] = []
+		for piece: Rect2 in pieces:
+			var cut: Rect2 = piece.intersection(well)
+			if not cut.has_area():
+				remaining.append(piece)
+				continue
+			for section: Rect2 in [
+				Rect2(piece.position, Vector2(cut.position.x - piece.position.x, piece.size.y)),
+				Rect2(Vector2(cut.end.x, piece.position.y), Vector2(piece.end.x - cut.end.x, piece.size.y)),
+				Rect2(Vector2(cut.position.x, piece.position.y), Vector2(cut.size.x, cut.position.y - piece.position.y)),
+				Rect2(Vector2(cut.position.x, cut.end.y), Vector2(cut.size.x, piece.end.y - cut.end.y)),
+			]:
+				if section.has_area():
+					remaining.append(section)
+		pieces = remaining
+	for index: int in range(pieces.size()):
+		var piece: Rect2 = pieces[index]
+		var at: Vector2 = piece.get_center()
+		_box_layered(label if pieces.size() == 1 else "%s %d" % [label, index],
+			Vector3(piece.size.x, size.y, piece.size.y), Vector3(at.x, center.y, at.y), color, roughness, solid, layer)
 
 
 func _instantiate_blender_asset(node_name: String, res_path: String, pos: Vector3, yaw: float = 0.0) -> Node3D:
@@ -1016,16 +1052,17 @@ func _build_lounge() -> void:
 			_register_seat_marker(Vector3(x, 0.0, z), yaw, Vector3(0.0, 0.0, side * 0.80), v_offset, cbodies, "main_hall", "lounge_chair")
 
 	# East Window-side Emerald Sofa Nook (facing -Z toward table at Z = 3.35 -> yaw = PI!)
-	_box_layered("Window-side dine-in table", Vector3(1.05, 0.10, 0.74), Vector3(5.35, 0.78, 3.35), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
-	_cylinder("Window table pedestal", 0.075, 0.74, Vector3(5.35, 0.38, 3.35), IRON_BLACK, 0.46, true)
-	_box_layered("Window-side chair seat", Vector3(1.15, 0.46, 0.62), Vector3(5.35, 0.23, 4.18), EMERALD, 0.78, true, LAYER_FURNITURE)
-	_box_layered("Window-side chair back", Vector3(1.15, 0.54, 0.14), Vector3(5.35, 0.72, 4.44), EMERALD, 0.78, true, LAYER_FURNITURE)
+	var window_x: float = 2.73 if district_shared else 5.35
+	_box_layered("Window-side dine-in table", Vector3(1.05, 0.10, 0.74), Vector3(window_x, 0.78, 3.35), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
+	_cylinder("Window table pedestal", 0.075, 0.74, Vector3(window_x, 0.38, 3.35), IRON_BLACK, 0.46, true)
+	_box_layered("Window-side chair seat", Vector3(1.15, 0.46, 0.62), Vector3(window_x, 0.23, 4.18), EMERALD, 0.78, true, LAYER_FURNITURE)
+	_box_layered("Window-side chair back", Vector3(1.15, 0.54, 0.14), Vector3(window_x, 0.72, 4.44), EMERALD, 0.78, true, LAYER_FURNITURE)
 	var win_bodies: Array = []
 	for cname in ["Window-side chair seat collision", "Window-side chair back collision", "Window-side dine-in table collision"]:
 		var col := get_node_or_null(cname) as StaticBody3D
 		if is_instance_valid(col):
 			win_bodies.append(col)
-	_register_seat_marker(Vector3(5.35, 0.0, 4.12), PI, Vector3(-0.95, 0.0, -0.75), SEAT_TYPE_OFFSETS["booth_sofa"], win_bodies, "main_hall", "booth_sofa")
+	_register_seat_marker(Vector3(window_x, 0.0, 4.12), PI, Vector3(-0.95, 0.0, -0.75), SEAT_TYPE_OFFSETS["booth_sofa"], win_bodies, "main_hall", "booth_sofa")
 
 	# West Espresso Tasting High-Bar & 2 Blender 5.3 Bar Stools (X = -4.25..-3.50, Z = -0.58, facing counter at -Z -> yaw = PI)
 	for st_i in range(2):
@@ -1056,6 +1093,10 @@ func _build_second_floor() -> void:
 	_box_layered("Mezzanine rear floor", Vector3(13.52, 0.18, 4.00), Vector3(0.0, MEZZANINE_FLOOR_Y - 0.09, -4.76), WOOD_OAK, 0.72, true, LAYER_WALL)
 	_box_layered("Mezzanine stair arrival floor", Vector3(9.70, 0.18, 1.30), Vector3(-1.91, MEZZANINE_FLOOR_Y - 0.09, -2.11), WOOD_OAK, 0.72, true, LAYER_WALL)
 	_box_layered("Mezzanine west balcony floor", Vector3(4.56, 0.18, 5.06), Vector3(-4.48, MEZZANINE_FLOOR_Y - 0.09, 1.07), WOOD_OAK, 0.72, true, LAYER_WALL)
+	if district_shared:
+		_slab_with_wells("Lobby lift gallery", Vector3(8.98, .18, 2.80), Vector3(2.29, MEZZANINE_FLOOR_Y - .09, 3.34),
+			WOOD_OAK, .72, true, LAYER_WALL, [VISITOR_LIFT_WELL])
+		_glass_panel("Lobby lift gallery guard", Vector3(8.98, .98, .06), Vector3(2.29, 3.70, 1.96))
 
 	_box_layered("Mezzanine steel fascia Z", Vector3(5.24, 0.22, 0.08), Vector3(0.32, MEZZANINE_FLOOR_Y - 0.10, -1.45), IRON_BLACK, 0.42, false, 0)
 	_box_layered("Mezzanine steel fascia X", Vector3(0.08, 0.22, 5.08), Vector3(-2.20, MEZZANINE_FLOOR_Y - 0.10, 1.07), IRON_BLACK, 0.42, false, 0)
@@ -1073,7 +1114,7 @@ func _build_second_floor() -> void:
 	# 3. Transparent Glass Balcony Railing
 	for rail in [
 		["center atrium", Vector3(5.10, 0.92, 0.05), Vector3(0.36, MEZZANINE_FLOOR_Y + 0.48, -1.46), Vector3(5.14, 0.08, 0.10)],
-		["west atrium", Vector3(0.05, 0.92, 5.06), Vector3(-2.20, MEZZANINE_FLOOR_Y + 0.48, 1.07), Vector3(0.10, 0.08, 5.10)],
+		["west atrium", Vector3(0.05, 0.92, 3.42 if district_shared else 5.06), Vector3(-2.20, MEZZANINE_FLOOR_Y + 0.48, .25 if district_shared else 1.07), Vector3(0.10, 0.08, 3.45 if district_shared else 5.10)],
 		["south balcony", Vector3(4.56, 0.92, 0.05), Vector3(-4.48, MEZZANINE_FLOOR_Y + 0.48, 3.60), Vector3(4.60, 0.08, 0.10)],
 	]:
 		var rname: String = rail[0]
@@ -1126,8 +1167,8 @@ func _build_second_floor() -> void:
 
 	# 2 Balcony-Edge Wooden 2-Seat Coworking Tables
 	for b_idx in range(2):
-		var bz := -0.1 + b_idx * 2.15
-		var bx := -3.05
+		var bz: float = 1.78 if district_shared and b_idx == 1 else -0.1 + b_idx * 2.15
+		var bx: float = -3.67 if district_shared and b_idx == 1 else -3.05
 		_box_layered("Balcony edge table %d" % b_idx, Vector3(0.92, 0.09, 0.78), Vector3(bx, MEZZANINE_FLOOR_Y + 0.76, bz), WOOD_OAK, 0.58, true, LAYER_FURNITURE)
 		_cylinder("Balcony edge pedestal %d" % b_idx, 0.065, 0.72, Vector3(bx, MEZZANINE_FLOOR_Y + 0.37, bz), IRON_BLACK, 0.45, false)
 		_box_layered("Balcony laptop %d" % b_idx, Vector3(0.36, 0.03, 0.26), Vector3(bx + 0.05, MEZZANINE_FLOOR_Y + 0.82, bz), STEEL, 0.35, false, 0)

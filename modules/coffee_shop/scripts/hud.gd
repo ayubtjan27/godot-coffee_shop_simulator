@@ -5,6 +5,7 @@ const CAMERA_TOUCH := preload("res://interface/camera_touch_area.gd")
 const RPG_CONTROLS := preload("res://interface/rpg_controls.gd")
 const GLOBAL_SETTINGS := preload("res://interface/global_settings.gd")
 const GLOBAL_NAV := preload("res://interface/gameplay_nav.gd")
+const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const INTERACT_DISTANCE := 1.55
 const AUTO_DIRECTION_STOP_DISTANCE := 0.45
 const UI_FONT_SCALE := 1.2
@@ -395,14 +396,8 @@ var _queue_preview_customer: Node3D
 var _queue_inline_actions: HBoxContainer
 var _queue_inline_brew_button: Button
 var _recipe_strip_row: HBoxContainer
-var _dialogue_overlay: Control
-var _dialogue_portrait_box: PanelContainer
-var _dialogue_portrait_name: Label
-var _dialogue_portrait_avatar: PanelContainer
-var _dialogue_panel: PanelContainer
-var _dialogue_speaker_label: Label
-var _dialogue_text_label: Label
-var _dialogue_choices_box: HBoxContainer
+var _customer_conversation: CanvasLayer
+var _chat_previously_blocked: bool
 var _dialogue_active_customer: Node3D
 var _dialogue_current_data: Dictionary = {}
 var _dialogue_rng := RandomNumberGenerator.new()
@@ -2219,146 +2214,66 @@ func _update_customer_chat_button() -> void:
 
 
 func _build_customer_dialogue_ui() -> void:
-	_dialogue_overlay = Control.new()
-	_dialogue_overlay.name = "CustomerDialogueOverlay"
-	_dialogue_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dialogue_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_dialogue_overlay.visible = false
-	add_child(_dialogue_overlay)
-
-	var dim := ColorRect.new()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.25)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_dialogue_overlay.add_child(dim)
-
-	# Customer Portrait Box positioned at bottom-left right above the full-width dialogue box
-	_dialogue_portrait_box = _panel(_dialogue_overlay, 0.012, 0.545, 0.145, 0.728)
-	_dialogue_portrait_box.name = "CustomerPortraitBox"
-	_dialogue_portrait_box.add_theme_stylebox_override("panel", _panel_style(Color(0.07, 0.14, 0.11, 0.96), ACCENT, 14, 2))
-	var pm := _margin(_dialogue_portrait_box, 8, 8, 8, 6)
-	var pcol := VBoxContainer.new()
-	pcol.alignment = BoxContainer.ALIGNMENT_CENTER
-	pcol.add_theme_constant_override("separation", 4)
-	pm.add_child(pcol)
-
-	_dialogue_portrait_avatar = PanelContainer.new()
-	_dialogue_portrait_avatar.custom_minimum_size = Vector2(68, 68)
-	_dialogue_portrait_avatar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_dialogue_portrait_avatar.add_theme_stylebox_override("panel", _panel_style(Color(0.18, 0.36, 0.28, 1.0), ACCENT, 34, 2))
-	var avatar_emoji := _label("🧑", 26, Color.WHITE)
-	avatar_emoji.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	avatar_emoji.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_dialogue_portrait_avatar.add_child(avatar_emoji)
-	pcol.add_child(_dialogue_portrait_avatar)
-
-	_dialogue_portrait_name = _label("Pelanggan", 11, ACCENT)
-	_dialogue_portrait_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pcol.add_child(_dialogue_portrait_name)
-
-	# Full-Width Horizontal Bottom Dialogue Box (left edge to right edge)
-	_dialogue_panel = _panel(_dialogue_overlay, 0.010, 0.735, 0.990, 0.985)
-	_dialogue_panel.name = "CustomerDialoguePanel"
-	_dialogue_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.055, 0.110, 0.085, 0.97), ACCENT, 16, 2))
-	var dm := _margin(_dialogue_panel, 18, 10, 18, 10)
-	var dcol := VBoxContainer.new()
-	dcol.add_theme_constant_override("separation", 8)
-	dm.add_child(dcol)
-
-	var dheader := HBoxContainer.new()
-	_dialogue_speaker_label = _label("PELANGGAN", 13, ACCENT)
-	_dialogue_speaker_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dheader.add_child(_dialogue_speaker_label)
-	var dclose := _button("✕ Tutup", _close_customer_dialogue, false)
-	dclose.custom_minimum_size = Vector2(88, 30)
-	dclose.size_flags_horizontal = Control.SIZE_SHRINK_END
-	dclose.add_theme_font_size_override("font_size", 10)
-	dheader.add_child(dclose)
-	dcol.add_child(dheader)
-
-	_dialogue_text_label = _label("", 14, Color.WHITE)
-	_dialogue_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dialogue_text_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	dcol.add_child(_dialogue_text_label)
-
-	_dialogue_choices_box = HBoxContainer.new()
-	_dialogue_choices_box.name = "DialogueChoicesBox"
-	_dialogue_choices_box.add_theme_constant_override("separation", 8)
-	dcol.add_child(_dialogue_choices_box)
+	_customer_conversation = CONVERSATION.new()
+	add_child(_customer_conversation)
 
 
 func _close_customer_dialogue() -> void:
-	if is_instance_valid(_dialogue_overlay):
-		_dialogue_overlay.visible = false
+	_customer_conversation.close()
+	if is_instance_valid(_barista):
+		_barista.set_controls_blocked(_chat_previously_blocked)
 	_dialogue_active_customer = null
 	_dialogue_current_data.clear()
 
 
 func _on_customer_chat_pressed() -> void:
-	var nearest := _find_nearest_customer(2.65)
-	if not is_instance_valid(nearest):
-		return
-	_open_customer_dialogue(nearest)
+	var nearest: Node3D = _find_nearest_customer(2.65)
+	if is_instance_valid(nearest):
+		_open_customer_dialogue(nearest)
 
 
 func _open_customer_dialogue(customer: Node3D) -> void:
-	if not is_instance_valid(_dialogue_overlay) or not is_instance_valid(customer):
+	if not is_instance_valid(customer):
 		return
+	if is_instance_valid(_barista) and not _customer_conversation.is_conversation_open():
+		_chat_previously_blocked = _barista._block_manual_movement
+		_barista.set_controls_blocked(true)
 	_dialogue_active_customer = customer
-	var cname := str(customer.get("customer_name"))
-	if cname.is_empty():
-		cname = "Pelanggan"
-	var cstate := str(customer.call("get_customer_state")) if customer.has_method("get_customer_state") else "santai"
-	var bank := load("res://modules/coffee_shop/scripts/customer_dialogue_bank.gd")
-	var dlg: Dictionary = {}
-	if bank != null:
-		dlg = bank.call("pick_interactive_dialogue", _dialogue_rng, _current_time_phase_name(), cstate, _weather_state)
-	_dialogue_current_data = dlg
-	_dialogue_portrait_name.text = cname
-	_dialogue_speaker_label.text = "%s  •  %s" % [cname.to_upper(), _current_time_phase_name().to_upper()]
-	var opening_text := str(dlg.get("opening", "Halo Kak Barista!"))
-	_dialogue_text_label.text = "\"%s\"" % opening_text
+	var cstate: String = str(customer.call("get_customer_state")) if customer.has_method("get_customer_state") else "santai"
+	var bank: Script = load("res://modules/coffee_shop/scripts/customer_dialogue_bank.gd")
+	_dialogue_current_data = bank.call("pick_interactive_dialogue", _dialogue_rng, _current_time_phase_name(), cstate, _weather_state)
+	var opening: String = str(_dialogue_current_data.get("opening", "Halo Kak Barista!"))
 	if customer.has_method("trigger_passing_greeting"):
-		customer.call("trigger_passing_greeting", opening_text, 4.5)
-
-	for child in _dialogue_choices_box.get_children():
-		child.queue_free()
-	var choices: Array = dlg.get("choices", [])
-	for idx in range(choices.size()):
-		var ch: Dictionary = choices[idx]
-		var btn := _button(str(ch.get("player", "Lanjutkan")), Callable(self, "_on_dialogue_choice_selected").bind(idx), true)
-		btn.custom_minimum_size.y = 42
-		btn.add_theme_font_size_override("font_size", 11)
-		_dialogue_choices_box.add_child(btn)
-	_dialogue_overlay.visible = true
+		customer.call("trigger_passing_greeting", opening, 4.5)
+	var choices: Array = _dialogue_current_data.get("choices", [])
+	var answers: Array[Dictionary] = []
+	for idx: int in range(choices.size()):
+		answers.append({"text": str(choices[idx].get("player", "Lanjutkan")),
+			"action": _on_dialogue_choice_selected.bind(idx), "primary": true})
+	answers.append({"text": "Tutup", "action": _close_customer_dialogue})
+	_present_customer_dialogue(opening, answers)
 
 
 func _on_dialogue_choice_selected(choice_idx: int) -> void:
 	var choices: Array = _dialogue_current_data.get("choices", [])
-	if choice_idx < 0 or choice_idx >= choices.size():
+	if choice_idx < 0 or choice_idx >= choices.size() or not is_instance_valid(_dialogue_active_customer):
 		_close_customer_dialogue()
 		return
 	var chosen: Dictionary = choices[choice_idx]
-	var reply_text := str(chosen.get("reply", "Terima kasih Kak Barista!"))
-	var closing_btn_text := str(chosen.get("closing", "Sama-sama, selamat menikmati!"))
-	_dialogue_text_label.text = "\"%s\"" % reply_text
-	if is_instance_valid(_dialogue_active_customer) and _dialogue_active_customer.has_method("trigger_passing_greeting"):
-		_dialogue_active_customer.call("trigger_passing_greeting", reply_text, 4.0)
-	for child in _dialogue_choices_box.get_children():
-		child.queue_free()
-	var finish_btn := _button("✓ %s" % closing_btn_text, _close_customer_dialogue, true)
-	finish_btn.custom_minimum_size.y = 42
-	finish_btn.add_theme_font_size_override("font_size", 11)
-	_dialogue_choices_box.add_child(finish_btn)
-	var another_btn := _button("💬 Tanya Topik Lain", func():
-		if is_instance_valid(_dialogue_active_customer):
-			_open_customer_dialogue(_dialogue_active_customer)
-		else:
-			_close_customer_dialogue(), false)
-	another_btn.custom_minimum_size = Vector2(180, 42)
-	another_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	another_btn.add_theme_font_size_override("font_size", 11)
-	_dialogue_choices_box.add_child(another_btn)
+	var reply: String = str(chosen.get("reply", "Terima kasih Kak Barista!"))
+	if _dialogue_active_customer.has_method("trigger_passing_greeting"):
+		_dialogue_active_customer.call("trigger_passing_greeting", reply, 4.0)
+	_present_customer_dialogue(reply, [
+		{"text": str(chosen.get("closing", "Selesai")), "action": _close_customer_dialogue, "primary": true},
+		{"text": "Topik lain", "action": _open_customer_dialogue.bind(_dialogue_active_customer)},
+	])
+
+
+func _present_customer_dialogue(body: String, answers: Array[Dictionary]) -> void:
+	var speaker: String = str(_dialogue_active_customer.get("customer_name"))
+	var model_path: String = CharacterVisual.customer_model_for(int(_dialogue_active_customer.get("_customer_seed")))
+	var portrait: String = model_path.get_file().get_basename()
+	_customer_conversation.present(speaker if not speaker.is_empty() else "Pelanggan", body, "Percakapan", answers, portrait)
 
 
 func _clear_queue_preview() -> void:

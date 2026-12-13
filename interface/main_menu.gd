@@ -16,7 +16,6 @@ var _lead: Label
 var _play: Button
 var _career_status: Label
 var _cafe_tools: Button
-var _menu_uniform: bool = false
 var _orbit_offset: float = 0.0
 var _orbit: float = 0.0
 var _elapsed: float = 0.0
@@ -35,8 +34,7 @@ func _ready() -> void:
 	_avatar.position = HERO_POSITION
 	_avatar.rotation.y = -0.46
 	add_child(_avatar)
-	_menu_uniform = PlayerState.is_bartender_contract_signed
-	AVATAR.build(_avatar, _menu_uniform)
+	AVATAR.build(_avatar, false)
 	_camera = Camera3D.new()
 	_camera.name = "CinematicCamera"
 	_camera.far = 680.0
@@ -172,14 +170,8 @@ func _refresh_profile() -> void:
 	if PlayerState.has_checkpoint:
 		_lead.text = "Kembali ke Coffee Shop." if PlayerState.last_zone_id == PlayerState.CAFE_ZONE else "Kembali ke kota."
 	_play.text = "LANJUTKAN   ›" if PlayerState.has_checkpoint else "MULAI BERMAIN   ›"
-	_career_status.text = "Kontrak aktif   /   Bartender Lv. %d" % PlayerState.bartender_level if signed else "Temui Kepala Toko untuk menandatangani kontrak."
+	_career_status.text = "Kontrak aktif   /   Bartender Lv. %d" % PlayerState.bartender_level if PlayerState.bartender_employed else "Temui Kepala Toko untuk menandatangani kontrak."
 	_cafe_tools.visible = signed
-	if signed != _menu_uniform:
-		_menu_uniform = signed
-		for child: Node in _avatar.get_children():
-			_avatar.remove_child(child)
-			child.queue_free()
-		AVATAR.build(_avatar, signed)
 
 
 func _column(parent: Control) -> VBoxContainer:

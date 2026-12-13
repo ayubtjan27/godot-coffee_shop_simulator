@@ -226,30 +226,36 @@ def cylinder(name, radius, depth, z, mat):
     finish(obj, name, mat)
 
 
-def props():
-    for key in ("backpack", "water_bottle", "flashlight", "notebook"):
+def props(keys=("backpack", "water_bottle", "flashlight", "notebook")):
+    for key in keys:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         textile = material("Charcoal technical canvas", (.055, .073, .059), .89)
         panel = material("Waxed olive canvas", (.10, .132, .082), .76)
         trim = material("Graphite nylon webbing", (.025, .031, .025), .96)
         metal = material("Anodized hardware", (.13, .16, .15), .32, .63)
         if key == "backpack":
+            textile = material("Natural oatmeal woven canvas", (.45, .338, .202), .91)
+            panel = material("Saddle brown trim leather", (.245, .129, .063), .63)
+            trim = material("Warm grey canvas edge binding", (.166, .134, .096), .88)
+            metal = material("Antique brass zip hardware", (.42, .267, .115), .42, .65)
             # +Y faces away from the back in Blender, and becomes -Z in glTF.
-            soft_shell("Padded back", (0, .033, 0), (.305, .068, .414), .027, trim)
-            soft_shell("Textile main compartment", (0, .098, 0), (.316, .171, .434), .071, textile)
-            soft_shell("Rounded front pouch", (0, .187, -.051), (.25, .060, .242), .027, panel)
-            soft_shell("Front fabric badge", (0, .219, -.024), (.055, .004, .025), .001, trim)
-            piping("YKK zipper and seam", [(-.125,.167,-.066),(-.125,.167,.076),
-                   (-.074,.173,.151),(0,.175,.164),(.074,.173,.151),(.125,.167,.076),
-                   (.125,.167,-.066)], .0035, trim)
-            soft_shell("Zipper pull", (.125, .176, -.072), (.010, .010, .030), .003, metal)
+            soft_shell("Padded back", (0, .024, 0), (.283, .060, .389), .029, trim)
+            soft_shell("Curved daypack shell", (0, .083, .005), (.296, .143, .410), .070, textile)
+            soft_shell("Reinforced leather base", (0, .082, -.164), (.285, .139, .064), .026, panel)
+            soft_shell("Single front pouch", (0, .159, -.075), (.226, .055, .172), .027, textile)
+            soft_shell("Blank stitched leather patch", (0, .159, .077), (.059, .008, .026), .004, panel)
+            piping("Main compartment zipper", [(-.126,.126,-.066),(-.126,.127,.099),
+                   (-.080,.131,.181),(0,.136,.198),(.080,.131,.181),(.126,.127,.099),
+                   (.126,.126,-.066)], .0029, trim)
+            piping("Front pocket zipper", [(-.099,.177,-.023),(0,.189,-.020),(.095,.177,-.023)], .0025, trim)
+            soft_shell("Leather zipper pull", (.118, .145, -.078), (.019, .009, .033), .003, panel)
             for side in (-1, 1):
-                x = side * .110
-                piping("Padded shoulder strap", [(x,.054,.185),(x,-.002,.191),
-                       (x,-.057,.147),(x,-.071,.024),(x,-.042,-.136),(x,.037,-.170)], .014, trim)
-                soft_shell("Strap adjuster", (x, -.055, -.108), (.034, .013, .038), .003, metal)
-            piping("Carry handle", [(-.042,.073,.194),(-.028,.061,.238),
-                   (.028,.061,.238),(.042,.073,.194)], .006, trim)
+                x = side * .105
+                piping("Casual shoulder strap", [(x,.050,.175),(x,-.006,.195),
+                       (x,-.055,.146),(x,-.068,.033),(x,-.040,-.126),(x,.023,-.162)], .012, trim)
+                soft_shell("Strap adjuster", (x, -.047, -.106), (.031, .010, .034), .003, metal)
+            piping("Leather carry handle", [(-.040,.054,.185),(-.026,.040,.225),
+                   (.026,.040,.225),(.040,.054,.185)], .006, panel)
         elif key == "water_bottle":
             blue = material("Powder-coated slate blue", (.055, .16, .209), .48, .30)
             cylinder("Insulated bottle", .033, .174, -.008, blue)

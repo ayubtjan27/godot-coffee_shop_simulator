@@ -2,6 +2,8 @@ extends Node3D
 
 const DISTRICT := preload("res://world/assets/district.glb")
 const SKY_SHADER := preload("res://world/district_sky.gdshader")
+const MELATI := preload("res://world/melati_neighborhood.gd")
+const GALAXY_ROADS := preload("res://world/assets/galaxy_road_network.glb")
 
 @export var menu_lighting: bool = false
 var unified_district: bool = false
@@ -14,7 +16,19 @@ func _ready() -> void:
 	district.name = "BlenderDistrict"
 	if unified_district:
 		_remove_old_coffee_facade(district)
+		_open_coffee_corridor(district)
+		_clear_melati_site(district)
 	add_child(district)
+	if unified_district:
+		var melati: Node3D = MELATI.new()
+		melati.name = "MelatiNeighborhood"
+		add_child(melati)
+		var roads: Node3D = GALAXY_ROADS.instantiate()
+		roads.name = "GalaxyRoadNetwork"
+		add_child(roads)
+		for body: StaticBody3D in roads.find_children("*", "StaticBody3D", true, false):
+			body.collision_layer = 4
+			body.collision_mask = 0
 	for child: Node in district.find_children("*", "StaticBody3D", true, false):
 		var body: StaticBody3D = child as StaticBody3D
 		body.collision_layer = 4
@@ -30,6 +44,32 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(_coffee_light):
 		return
 	_coffee_light.light_energy = 1.7 + sin(_clock * 1.12) * 0.06
+
+
+func _clear_melati_site(district: Node3D) -> void:
+	# The original Medical Clinic occupies the new park. Its palm at the junction is also replaced.
+	const REPLACED := ["MainBody_002", "Physics_MainBody_002", "FrontDoor_002", "FrontGlassL_004",
+		"FrontGlassR_004", "Plinth_002", "RoofCornice_004", "SignBoard_004", "PalmTrunk_002", "PalmFronds_002"]
+	for node_name: String in REPLACED:
+		var old_piece: Node = district.get_node_or_null(NodePath(node_name))
+		if is_instance_valid(old_piece):
+			district.remove_child(old_piece)
+			old_piece.queue_free()
+
+
+func _open_coffee_corridor(district: Node3D) -> void:
+	const SETBACKS := {1: -5.0, 2: 13.0, 3: 13.0, 7: -5.0}
+	for index: int in SETBACKS:
+		for part: String in ["CityBlock_%d" % index, "Physics_CityBlock_%d" % index,
+				"Windows_%d" % index, "RoofParapet_%03d" % index, "Detail_CityBlock_%d" % index]:
+			var building_part: Node3D = district.get_node_or_null(NodePath(part)) as Node3D
+			if is_instance_valid(building_part):
+				building_part.position.x += SETBACKS[index]
+	for tag: String in ["Physics_Tree trunk_003", "Physics_Tree trunk_004"]:
+		var trunk: Node = district.get_node_or_null(NodePath(tag))
+		if is_instance_valid(trunk):
+			district.remove_child(trunk)
+			trunk.queue_free()
 
 
 func _remove_old_coffee_facade(district: Node3D) -> void:

@@ -25,6 +25,8 @@ Roleplay memulai menu di `interface/main_menu.tscn`. `global/world_manager.gd` m
 
 Alur Bu Ratna dan akses lift Manager ada di `world/bartender_orientation.gd`. Shift dan progres tiga pesanan panduan tersimpan di `global/player_state.gd`. Rute kedatangan dari jalan kota ada di `world/coffee_arrivals.gd` dan serah terima pelanggan memakai `GameManager.register_customer()` yang sudah ada. Seluruh runtime dan build Roleplay berasal dari proyek `roleplay`. Proyek standalone lama `mobile_apps/coffee_shop_simulator` tetap read-only.
 
+Titik Bu Ratna pada pagi hari dan untuk perekrutan berada di dalam lobi di sisi pintu Academy. Lift Pengunjung di `modules/coffee_shop/scripts/public_access.gd` melayani B1, lobi, lantai dua, dan lantai tiga lewat jalur umum ke rooftop. Alur kontrak tetap memakai lift Manager dari lantai dua. Akses ruang staf memakai tangga dan pintu dengan kontrak aktif. Pertahankan ruang depan kedai terbuka saat mengubah interior.
+
 ## 1. Aturan Kunci Scope (Strict Minimal-Diff)
 1. **Daftar File Sebelum Edit:** Tentukan file spesifik yang memang perlu diubah untuk menjawab prompt user. Dilarang membuka dan memodifikasi file lain di luar daftar tersebut.
 2. **Dilarang Sentuh yang Tidak Dibahas:**

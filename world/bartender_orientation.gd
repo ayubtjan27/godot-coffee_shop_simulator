@@ -3,9 +3,10 @@ extends Node3D
 const APPEARANCE := preload("res://avatar/appearance.gd")
 const CHARACTER := preload("res://modules/coffee_shop/scripts/character_visual.gd")
 const STYLE := preload("res://interface/roleplay_theme.gd")
+const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const SHIFTS := preload("res://global/bartender_schedule.gd")
 const SUITE := "res://world/assets/coffee_manager_suite.glb"
-const RECEPTION := Vector3(-4.65, 0.02, 5.88)
+const RECEPTION := Vector3(-6.10, 0.02, -0.48)
 const CASHIER := Vector3(-2.70, 0.02, -1.72)
 const SECOND := 3.20
 const THIRD := 6.42
@@ -13,13 +14,12 @@ const LIFT_X := -8.04
 const LIFT_Z := -3.09
 const LOWER_APPROACH := Vector3(-6.10, SECOND, LIFT_Z)
 const LOUNGE_ENTRY := Vector3(-10.28, THIRD, LIFT_Z)
-const MEETING_ENTRY := Vector3(-14.18, THIRD, LIFT_Z)
-const CHAIR := Vector3(-15.14, THIRD, -2.945)
-const TABLE := Vector3(-16.25, THIRD, -3.48)
-const MEETING_HOST := Vector3(-14.40, THIRD, -4.22)
+const MEETING_ENTRY := Vector3(-13.48, THIRD, LIFT_Z)
+const CHAIR := Vector3(-15.65, THIRD, -2.80)
+const TABLE := Vector3(-16.94, THIRD, -3.42)
+const MEETING_HOST := Vector3(-13.70, THIRD, -4.62)
 const STAIRS: Array[Vector3] = [
-	Vector3(0, .02, 6.0), Vector3(0, .02, 4.25), Vector3(4.7, .02, 4.03),
-	Vector3(4.7, .02, 1.18), Vector3(6.11, .02, 1.27),
+	Vector3(-5.75, .02, .56), Vector3(4.7, .02, .58), Vector3(4.7, .02, 1.18), Vector3(6.11, .02, 1.27),
 	Vector3(6.11, 1.60, -2.11), Vector3(2.65, 3.20, -2.11),
 	Vector3(-5.88, 3.20, -2.11), LOWER_APPROACH,
 ]
@@ -29,8 +29,16 @@ const COUNTER_PATH: Array[Vector3] = [
 ]
 const RECEPTION_PATH: Array[Vector3] = [
 	Vector3(-3.1,.02,-2.55), Vector3(-5.7,.02,-2.50), Vector3(-5.7,.02,.60),
-	Vector3(-3.8,.02,2.9), Vector3(0,.02,3.40), Vector3(0,.02,6.0), RECEPTION,
+	RECEPTION,
 ]
+const ACADEMY_WALK: Array[Vector3] = [Vector3(-6.05,.02,1.98), Vector3(-7.72,.02,1.98), Vector3(-8.52,.02,2.67)]
+const FORECOURT_WALK: Array[Vector3] = [Vector3(-5.65,.02,.51), Vector3(0,.02,.58), Vector3(0,.02,6.2),
+	Vector3(7.65,.02,6.35), Vector3(8.14,.02,10.85), Vector3(12.2,.03,10.95)]
+const STAFF_WALK: Array[Vector3] = [Vector3(-5.79,SECOND,-2.11), Vector3(-5.79,SECOND,-1.90),
+	Vector3(-5.79,SECOND,-1.37), Vector3(-5.79,THIRD,3.69), Vector3(-5.79,THIRD,4.12),
+	Vector3(-4.34,THIRD,4.12), Vector3(-4.34,THIRD,.23), Vector3(-4.86,THIRD,-1.51),
+	Vector3(-4.86,THIRD,-2.54), Vector3(-3.71,THIRD,-3.24)]
+const PATROL_START := 12 * 60
 
 signal orientation_completed
 
@@ -41,15 +49,16 @@ var _manager_returning: bool = false
 var _animation: AnimationPlayer
 var _suite: Node3D
 var _cabin: Node3D
-var _panel: CenterContainer
-var _content: VBoxContainer
+var _conversation: CanvasLayer
 var _subtitle: Label
-var _action_status: Label
 var _saved_camera: String
 var _lower_door: Node3D
 var _upper_door: Node3D
 var _meeting_door: Node3D
+var _meeting_camera: Camera3D
 var _cabin_floor: AnimatableBody3D
+var _patrol_stop: int = 0
+var _next_patrol_minute: int = 0
 
 
 func _ready() -> void:
@@ -71,16 +80,23 @@ func _ready() -> void:
 	manager = Node3D.new()
 	manager.name = "BuRatna"
 	manager.position = RECEPTION
+	manager.rotation.y = PI / 2
 	add_child(manager)
 	_animation = APPEARANCE.build_manager(manager)
 	_label_3d(manager, "Bu Ratna  ·  Kepala Toko", Vector3(0,2.02,0), 0)
 	_label_3d(self, "MANAGER", Vector3(-6.675,5.55,LIFT_Z), PI/2)
-	_label_3d(self, "RUANG PERTEMUAN", Vector3(-13.34,8.69,-3.09), PI/2)
-	_label_3d(self, "KAMAR PRIBADI", Vector3(-13.34,8.69,-5.80), PI/2)
-	_label_3d(self, "RUANG KERJA", Vector3(-13.34,8.69,-.88), PI/2)
+	_label_3d(self, "RUANG PERTEMUAN", Vector3(-12.56,8.69,-3.09), PI/2)
+	_label_3d(self, "KAMAR PRIBADI", Vector3(-12.56,8.69,-6.52), PI/2)
+	_label_3d(self, "RUANG KERJA", Vector3(-12.56,8.69,.12), PI/2)
 	_add_light(Vector3(-11.25,8.50,-2.45), 1.02, 5.5)
 	_add_light(Vector3(-16.17,8.55,-3.32), 1.12, 5.3)
+	_meeting_camera = Camera3D.new()
+	_meeting_camera.position = Vector3(-19.74,8.18,-5.19)
+	_meeting_camera.fov = 67.0
+	add_child(_meeting_camera)
+	_meeting_camera.look_at(Vector3(-15.91,7.27,-2.97))
 	_build_ui()
+	PlayerState.minute_advanced.connect(_patrol_tick)
 
 
 func start_interview() -> void:
@@ -108,12 +124,12 @@ func _resign() -> void:
 		avatar.set_work_uniform(false)
 		_finish()
 	else:
-		_action_status.text = "Perubahan kontrak belum tersimpan."
+		_conversation.show_error("Perubahan kontrak belum tersimpan.")
 
 
 func _walk_to_office() -> void:
 	busy = true
-	_panel.hide()
+	_conversation.close()
 	_saved_camera = PlayerState.camera_mode
 	avatar.apply_camera_settings({"view_mode": "third_person_follow", "zoom_distance": 3.0})
 	avatar.force_stand_for_escort()
@@ -141,22 +157,31 @@ func _walk_to_office() -> void:
 	avatar._visual_root.position.y = .12
 	CHARACTER.set_sitting(avatar._animation_player, true, avatar._visual_root)
 	avatar._update_camera()
+	if is_instance_valid(avatar._pack):
+		avatar._pack.hide()
+	_meeting_camera.make_current()
 	_subtitle.text = ""
-	_dialog("Kontrak Bartender", "Silakan duduk. Kontrak ini memberi Anda akses ke bar, mesin kopi, dan kasir. Setelah ditandatangani, saya akan menjelaskan misi kerja dan pilihan shift di bawah.", "Tanda tangani kontrak", _sign_contract, true)
+	_dialog("Kontrak Bartender", "Silakan duduk. Ini kontrak untuk Anda bergabung sebagai bartender. Mari kita baca dulu sebelum memutuskan.", "Baca kontrak", _review_contract, true)
+
+
+func _review_contract() -> void:
+	_dialog("Tanda tangan kontrak?", "Setelah Anda tanda tangan, kita turun ke lobi untuk memilih shift. Anda bisa mengakhiri kontrak nanti tanpa kehilangan level atau XP bartender.", "Tanda tangani", _sign_contract, true)
 
 
 func _sign_contract() -> void:
 	var safe_location: Vector3 = Vector3(0, .04, 6.08) + WorldManager.CAFE_SITE
 	var result: Error = PlayerState.sign_bartender_contract(PlayerState.CITY_ZONE, safe_location, PI)
 	if result != OK:
-		_action_status.text = "Kontrak belum tersimpan. Coba lagi."
+		_conversation.show_error("Kontrak belum tersimpan. Coba lagi.")
 		return
-	avatar.set_work_uniform(true)
 	await _return_downstairs(true)
 
 
 func _return_downstairs(briefing: bool) -> void:
-	_panel.hide()
+	_conversation.close()
+	avatar.get_node("CameraPivot/ThirdPersonCamera").make_current()
+	if is_instance_valid(avatar._pack):
+		avatar._pack.show()
 	avatar._visual_root.position.y = 0.0
 	CHARACTER.set_sitting(avatar._animation_player, false, avatar._visual_root)
 	_subtitle.text = "Bu Ratna mengantar Anda kembali ke kasir."
@@ -171,7 +196,7 @@ func _return_downstairs(briefing: bool) -> void:
 	await _walk([LOWER_APPROACH])
 	await _slide(_lower_door, false)
 	var route: Array[Vector3] = []
-	for index: int in range(STAIRS.size() - 2, 3, -1):
+	for index: int in range(STAIRS.size() - 2, 2, -1):
 		route.append(STAIRS[index])
 	route.append_array(COUNTER_PATH)
 	await _walk(route)
@@ -184,42 +209,125 @@ func _return_downstairs(briefing: bool) -> void:
 
 
 func _show_shift_options() -> void:
-	_prepare_dialog("Pembekalan & Shift Bartender",
-		"Terima pesanan di kasir, ikuti resep dan urutan stasiun, lalu serahkan minuman di meja pickup. Periksa pilihan racikan dan stok sebelum melayani. Panduan mendampingi tiga pesanan pertama. Setelah shift selesai Anda bebas keluar lewat pintu utama.")
+	var answers: Array[Dictionary] = []
 	for index: int in range(SHIFTS.LABELS.size()):
-		_content.add_child(STYLE.button(SHIFTS.LABELS[index], _choose_shift.bind(index + 1), true))
+		answers.append({"text": SHIFTS.LABELS[index], "action": _choose_shift.bind(index + 1), "primary": true})
 	if not busy:
-		_content.add_child(STYLE.button("Nanti", _cancel_dialog))
-	_panel.show()
+		answers.append({"text": "Nanti", "action": _cancel_dialog})
+	_talk("Pilih shift", "Pilih jam kerja yang cocok untuk Anda. Setelah memilih, Anda bisa membuka detail akses dan panduan kerja.", answers)
 
 
 func _choose_shift(shift: int) -> void:
 	if PlayerState.set_bartender_shift(shift) != OK:
-		_action_status.text = "Pilihan shift belum tersimpan."
+		_conversation.show_error("Pilihan shift belum tersimpan.")
 		return
 	_finish()
 	orientation_completed.emit()
+	_conversation.offer_details("Shift tersimpan", "Akses bartender",
+		"Terima pesanan di kasir, ikuti resep di bar, lalu serahkan minuman di meja pickup.\n\nPanduan menemani tiga pesanan pertama. Setelah shift selesai, Anda bisa keluar lewat pintu utama.")
 	if manager.global_position.distance_to(RECEPTION) > 1.0:
 		_return_manager_to_reception()
 
 
 func _return_manager_to_reception() -> void:
 	_manager_returning = true
-	CHARACTER.set_walking(_animation, true)
-	for point: Vector3 in RECEPTION_PATH:
-		var direction: Vector3 = point - manager.global_position
-		var duration: float = maxf(.05, direction.length() / 2.3)
-		var yaw: float = atan2(direction.x, direction.z)
-		var movement: Tween = create_tween().set_parallel()
-		movement.tween_property(manager, "global_position", point, duration)
-		movement.tween_property(manager, "rotation:y", manager.rotation.y + angle_difference(manager.rotation.y, yaw), minf(.3, duration))
-		await movement.finished
-	CHARACTER.set_walking(_animation, false)
+	await _move_manager(RECEPTION_PATH)
+	manager.rotation.y = PI / 2
 	_manager_returning = false
 
 
+func _patrol_tick(_minute: int) -> void:
+	if busy or _manager_returning or dialog_visible() or not PlayerState.bartender_employed or PlayerState.bartender_shift == 0:
+		return
+	if PlayerState.world_minute < PATROL_START or PlayerState.absolute_world_minute() < _next_patrol_minute:
+		return
+	_patrol()
+
+
+func _patrol() -> void:
+	_manager_returning = true
+	match _patrol_stop:
+		0:
+			await _visit(ACADEMY_WALK, "Memeriksa area Coffee Academy")
+		1:
+			await _visit(FORECOURT_WALK, "Memeriksa halaman dan pintu masuk")
+		2:
+			var seats: Array[Vector3] = [Vector3(-5.70,.02,.55), Vector3(-3.74,.02,.58), Vector3(-3.60,.02,1.74)]
+			await _visit(seats, "Bagaimana kopinya? Terima kasih sudah mampir.")
+		3:
+			var mezzanine: Array[Vector3] = STAIRS.slice(0, STAIRS.size() - 1)
+			await _visit(mezzanine, "Memeriksa kebersihan lantai dua")
+		4:
+			var staff: Array[Vector3] = STAIRS.slice(0, STAIRS.size() - 2)
+			staff.append_array(STAFF_WALK)
+			await _visit(staff, "Memeriksa ruang staf")
+		5:
+			await _inspect_manager_suite()
+	_patrol_stop = (_patrol_stop + 1) % 6
+	_next_patrol_minute = PlayerState.absolute_world_minute() + 8
+	manager.rotation.y = PI / 2
+	_manager_returning = false
+
+
+func _visit(path: Array[Vector3], note: String) -> void:
+	await _move_manager(path)
+	await _pause_patrol(note)
+	var back: Array[Vector3] = path.duplicate()
+	back.reverse()
+	back.append(RECEPTION)
+	await _move_manager(back)
+
+
+func _inspect_manager_suite() -> void:
+	await _move_manager(STAIRS)
+	await _slide(_lower_door, true)
+	await _move_manager([Vector3(LIFT_X, SECOND, LIFT_Z)])
+	await _slide(_lower_door, false)
+	await _ride(true, false)
+	await _slide(_upper_door, true)
+	await _move_manager([LOUNGE_ENTRY])
+	await _slide(_upper_door, false)
+	await _pause_patrol("Meninjau ruang Kepala Toko")
+	await _slide(_upper_door, true)
+	await _move_manager([Vector3(LIFT_X, THIRD, LIFT_Z)])
+	await _slide(_upper_door, false)
+	await _ride(false, false)
+	await _slide(_lower_door, true)
+	await _move_manager([LOWER_APPROACH])
+	await _slide(_lower_door, false)
+	var back: Array[Vector3] = STAIRS.duplicate()
+	back.reverse()
+	back.append(RECEPTION)
+	await _move_manager(back)
+
+
+func _pause_patrol(note: String) -> void:
+	var badge: Label3D = manager.get_node("ManagerBadge")
+	badge.text = note
+	if is_instance_valid(GameManager.active_customer) and manager.global_position.distance_to(GameManager.active_customer.global_position) < 4.0:
+		var customer: Vector3 = GameManager.active_customer.global_position - manager.global_position
+		manager.rotation.y = atan2(customer.x, customer.z)
+	await get_tree().create_timer(4.0).timeout
+	badge.text = "Bu Ratna  ·  Kepala Toko"
+
+
+func _move_manager(points: Array[Vector3]) -> void:
+	CHARACTER.set_walking(_animation, true)
+	for point: Vector3 in points:
+		var travel: Vector3 = point - manager.global_position
+		if travel.length_squared() < .001:
+			continue
+		var duration: float = travel.length() / 2.15
+		var yaw: float = atan2(travel.x, travel.z)
+		var movement: Tween = create_tween().set_parallel()
+		movement.tween_property(manager, "global_position", point, duration)
+		movement.tween_property(manager, "rotation:y", manager.rotation.y + angle_difference(manager.rotation.y, yaw), minf(.34, duration))
+		await movement.finished
+	CHARACTER.set_walking(_animation, false)
+
+
 func _finish() -> void:
-	_panel.hide()
+	_conversation.close()
 	_subtitle.text = ""
 	busy = false
 	avatar.set_physics_process(true)
@@ -261,8 +369,9 @@ func _walk(points: Array[Vector3]) -> void:
 	CHARACTER.set_walking(_animation, false)
 
 
-func _ride(up: bool) -> void:
-	_subtitle.text = "Lift menuju lantai %d." % (3 if up else 2)
+func _ride(up: bool, escort: bool = true) -> void:
+	if escort:
+		_subtitle.text = "Lift menuju lantai %d." % (3 if up else 2)
 	var start: float = _cabin.position.y
 	var stop: float = THIRD if up else SECOND
 	var avatar_start: Vector3 = avatar.global_position
@@ -271,9 +380,10 @@ func _ride(up: bool) -> void:
 	motion.set_trans(Tween.TRANS_SINE)
 	motion.tween_method(func(y: float) -> void:
 		_cabin.position.y = y
-		avatar.global_position = avatar_start + Vector3.UP * (y - start)
 		manager.global_position = npc_start + Vector3.UP * (y - start)
-		avatar._update_camera()
+		if escort:
+			avatar.global_position = avatar_start + Vector3.UP * (y - start)
+			avatar._update_camera()
 	, start, stop, 2.0)
 	await motion.finished
 
@@ -314,6 +424,7 @@ func _label_3d(parent: Node3D, caption: String, at: Vector3, yaw: float) -> void
 	label.outline_size = 6
 	label.modulate = STYLE.GOLD
 	if parent == manager:
+		label.name = "ManagerBadge"
 		label.pixel_size = .0025
 		label.visibility_range_end = 9.0
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -343,55 +454,29 @@ func _build_ui() -> void:
 	_subtitle.add_theme_color_override("font_outline_color", Color("#111916"))
 	_subtitle.add_theme_constant_override("outline_size", 10)
 	layer.add_child(_subtitle)
-	_panel = CenterContainer.new()
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer.add_child(_panel)
-	var backdrop := ColorRect.new()
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color("#030b14a8")
-	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(backdrop)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = 630
-	panel.add_theme_stylebox_override("panel", STYLE.panel(Color("#172327"), STYLE.GOLD, 14))
-	_panel.add_child(panel)
-	_content = VBoxContainer.new()
-	_content.add_theme_constant_override("separation", 10)
-	panel.add_child(_content)
-	_panel.hide()
+	_conversation = CONVERSATION.new()
+	add_child(_conversation)
 
 
-func _prepare_dialog(title: String, text: String) -> void:
+func _talk(title: String, text: String, answers: Array[Dictionary]) -> void:
 	avatar.set_controls_blocked(true)
-	for child: Node in _content.get_children():
-		_content.remove_child(child)
-		child.queue_free()
-	_content.add_child(STYLE.label("BU RATNA  ·  KEPALA TOKO", 18, STYLE.GOLD, true))
-	_content.add_child(STYLE.label(title, 35, STYLE.PAPER, true))
-	var details: Label = STYLE.label(text, 21, STYLE.PAPER)
-	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(details)
-	_action_status = STYLE.label("", 18, STYLE.GOLD)
-	_content.add_child(_action_status)
+	_conversation.present("Bu Ratna  ·  Kepala Toko", text, title, answers, "Ratna")
 
 
 func _dialog(title: String, text: String, caption: String, action: Callable, allow_cancel: bool) -> void:
-	_prepare_dialog(title, text)
-	_content.add_child(STYLE.button(caption, action, true))
+	var answers: Array[Dictionary] = [{"text": caption, "action": action, "primary": true}]
 	if allow_cancel:
-		var cancel := STYLE.button("Nanti", _cancel_dialog)
-		_content.add_child(cancel)
-	_panel.show()
+		answers.append({"text": "Nanti", "action": _cancel_dialog})
+	_talk(title, text, answers)
 
 
 func _cancel_dialog() -> void:
 	if busy:
 		await _return_downstairs(false)
 	else:
-		_panel.hide()
+		_conversation.close()
 		avatar.set_controls_blocked(false)
 
 
 func dialog_visible() -> bool:
-	return _panel.visible
+	return _conversation.is_conversation_open()

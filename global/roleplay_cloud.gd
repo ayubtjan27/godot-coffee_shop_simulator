@@ -46,10 +46,33 @@ func _ready() -> void:
 	_restore_pending = int(PlayerState.cloud_snapshot()["revision"]) == 0
 	call_deferred("_sync")
 	call_deferred("_notify_cafe")
+	call_deferred("_refresh_cached_account")
 
 
 func _notify_cafe() -> void:
 	cafe_sync_due.emit()
+
+
+func sync_now() -> void:
+	if not is_instance_valid(_request):
+		return
+	_sync()
+	_notify_cafe()
+
+
+func _refresh_cached_account() -> void:
+	var token: String = _token
+	var result: Dictionary = await _json_request("/cloud/account", HTTPClient.METHOD_GET)
+	if operation_busy or token != _token:
+		return
+	if result["code"] == 200:
+		var info: Dictionary = result["body"]
+		var account: String = str(info.get("username", ""))
+		if not account.is_empty():
+			_store_account(account, token, str(info.get("last_sync", "")))
+			_report_account("Akun terhubung kembali.")
+	elif not username.is_empty():
+		_report_account("Username tersimpan di perangkat. Cloud akan dicoba kembali saat jaringan tersedia.")
 
 
 func cafe_sync_enabled() -> bool:
@@ -77,7 +100,7 @@ func request_cafe_progress(method: int, payload: Dictionary = {}) -> Dictionary:
 	_cafe_requests -= 1
 	request.queue_free()
 	var bytes: PackedByteArray = result[3]
-	var decoded: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	var decoded: Variant = _decode_json(bytes)
 	var code := int(result[1]) if result[0] == HTTPRequest.RESULT_SUCCESS else 0
 	return {"code": code, "body": decoded if decoded is Dictionary else {}}
 
@@ -127,12 +150,16 @@ func _finished(result: int, code: int, _headers: PackedStringArray, body: Packed
 		if code == 404:
 			_restore_pending = false
 		elif code == 200 and WorldManager.active_zone.is_empty():
-			var snapshot: Variant = JSON.parse_string(body.get_string_from_utf8())
+			var snapshot: Variant = _decode_json(body)
 			if snapshot is Dictionary and PlayerState.restore_cloud_snapshot(snapshot) == OK:
 				_acknowledged_revision = int(snapshot["revision"])
 				_restore_pending = false
 	elif code == 200:
 		_acknowledged_revision = _upload_revision
+		if not username.is_empty():
+			var time_utc: String = Time.get_datetime_string_from_system(true) + "Z"
+			if _store_account(username, _token, time_utc):
+				account_changed.emit()
 		cafe_sync_due.emit()
 
 
@@ -156,14 +183,15 @@ func open_panel(parent: Node) -> void:
 	_panel = CLOUD_PANEL.new()
 	parent.add_child(_panel)
 	_panel.popup_centered(Vector2i(650, 445))
+	_refresh_cached_account()
 
 
 func last_sync_display() -> String:
 	if _last_sync.is_empty():
-		return "Belum ada backup"
+		return "Belum sinkron"
 	var unix_time: int = Time.get_unix_time_from_datetime_string(_last_sync.get_slice(".", 0).trim_suffix("Z"))
 	if unix_time <= 0:
-		return "Belum ada backup"
+		return "Belum sinkron"
 	var bias: int = int(Time.get_time_zone_from_system()["bias"])
 	return Time.get_datetime_string_from_unix_time(unix_time + bias * 60, true)
 
@@ -194,7 +222,7 @@ func link_account(raw_username: String, raw_code: String) -> void:
 	var result: Dictionary = await _json_request("/cloud/account", HTTPClient.METHOD_POST,
 		{"username": chosen, "code": code}, account_token)
 	if result["code"] != 200:
-		_finish_operation("Username atau kode tautan belum dapat dihubungkan." if result["code"] in [400, 401, 409] else "Layanan akun Cloud belum tersedia.")
+		_finish_operation("Untuk username yang sudah terdaftar di perangkat lain, masukkan kode tautan." if result["code"] == 409 else "Layanan akun Cloud belum dapat menghubungkan perangkat.")
 		return
 	_link_attempt = {}
 	var info: Dictionary = result["body"]
@@ -211,6 +239,7 @@ func link_account(raw_username: String, raw_code: String) -> void:
 		_finish_operation("Akun terhubung. Identitas akun belum dapat disimpan di perangkat.")
 		return
 	_finish_operation("Akun terhubung.")
+	sync_now()
 
 
 func create_link_code() -> void:
@@ -272,7 +301,8 @@ func _apply_account_restore() -> void:
 		await get_tree().process_frame
 	var pending: Dictionary = _pending_account.duplicate()
 	var token: String = str(pending.get("token", _token))
-	var response: Dictionary = await _json_request("/cloud/backup", HTTPClient.METHOD_GET, {}, token)
+	var path: String = "/cloud/backup" if pending.is_empty() else "/cloud/backup?latest=1"
+	var response: Dictionary = await _json_request(path, HTTPClient.METHOD_GET, {}, token)
 	if response["code"] != 200:
 		_finish_operation("Belum ada progres yang bisa dipulihkan." if response["code"] == 404 else "Restore gagal. Save lokal masih tersedia.")
 		return
@@ -285,10 +315,18 @@ func _apply_account_restore() -> void:
 	if not (cafe == null or (cafe is Dictionary and GameManager.cloud_cafe_valid(cafe))):
 		_finish_operation("Snapshot kedai tidak valid.")
 		return
+	var source_revision: int = int(snapshot["revision"])
+	var server_revision: int = int(body.get("current_profile_revision", source_revision))
+	if source_revision < server_revision and server_revision < 2147483646:
+		snapshot["revision"] = server_revision + 1
 	var cafe_previous: Dictionary = GameManager.cloud_cafe_snapshot()
+	var publish_cafe_restore: bool = false
 	if cafe is Dictionary:
-		cafe["revision"] = maxi(int(cafe["revision"]), int(body.get("current_cafe_revision", 0)))
-	if cafe is Dictionary and not GameManager.apply_cloud_cafe(cafe):
+		var cafe_revision: int = int(cafe["revision"])
+		var remote_cafe_revision: int = int(body.get("current_cafe_revision", cafe_revision))
+		publish_cafe_restore = pending.is_empty() and cafe_revision < remote_cafe_revision
+		cafe["revision"] = maxi(cafe_revision, remote_cafe_revision)
+	if cafe is Dictionary and not GameManager.apply_cloud_cafe(cafe, publish_cafe_restore):
 		_finish_operation("Save kedai belum dapat dipulihkan.")
 		return
 	if PlayerState.restore_cloud_snapshot(snapshot, true) != OK:
@@ -296,7 +334,7 @@ func _apply_account_restore() -> void:
 			GameManager.apply_cloud_cafe(cafe_previous)
 		_finish_operation("Save Roleplay belum dapat dipulihkan.")
 		return
-	_acknowledged_revision = int(PlayerState.cloud_snapshot()["revision"])
+	_acknowledged_revision = server_revision
 	_restore_pending = false
 	var active_user: String = str(pending.get("username", username))
 	var stored: bool = _store_account(active_user, token, str(body.get("last_sync", _last_sync)))
@@ -305,6 +343,7 @@ func _apply_account_restore() -> void:
 		return
 	_pending_account = {}
 	_finish_operation("Progres Cloud berhasil dipulihkan.")
+	sync_now()
 	if not WorldManager.active_zone.is_empty():
 		WorldManager.resume()
 
@@ -358,6 +397,11 @@ func _json_request(path: String, method: int, payload: Dictionary = {}, token: S
 		return unavailable
 	var result: Array = await request.request_completed
 	request.queue_free()
-	var decoded: Variant = JSON.parse_string((result[3] as PackedByteArray).get_string_from_utf8())
+	var decoded: Variant = _decode_json(result[3])
 	return {"code": int(result[1]) if result[0] == HTTPRequest.RESULT_SUCCESS else 0,
 		"body": decoded if decoded is Dictionary else {}}
+
+
+func _decode_json(bytes: PackedByteArray) -> Variant:
+	var parser := JSON.new()
+	return parser.data if parser.parse(bytes.get_string_from_utf8()) == OK else null

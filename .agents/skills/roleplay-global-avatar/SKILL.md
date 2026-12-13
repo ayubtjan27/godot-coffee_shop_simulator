@@ -16,7 +16,7 @@ Gunakan jalur relatif terhadap root `mobile_apps/roleplay`.
 | `avatar/assets/` | GLB avatar, animasi, dan perlengkapan global yang dimuat game. |
 | `modules/<role>/assets/` | GLB, material, dan tekstur seragam atau aksesori khusus pekerjaan. |
 
-Scene avatar bersama saat ini mewarisi scene Barista dan `appearance.gd` memuat `modules/coffee_shop/scripts/character_visual.gd`. Periksa kedua jalur ini saat mengubah pemasangan mesh atau rig. `set_work_uniform()` saat ini mendukung seragam Coffee Shop. Pertahankan perilaku kontrak dan seragam Bartender saat mengembangkan dukungan role lain.
+Scene avatar bersama mewarisi scene Barista dan `appearance.gd` memuat `modules/coffee_shop/scripts/character_visual.gd`. Aset casual dan daypack dimuat dari `avatar/assets/`. Seragam Coffee Shop dimuat dari `modules/coffee_shop/assets/uniforms/bartender.glb`. `world/city.gd` memakai `set_work_uniform()` ketika pemain masuk atau keluar dari mode kerja. Rig dan klip kedua tampilan berasal dari satu sumber di `art/avatar/build_characters.py`. Regenerasi avatar pemain, seragam, dan daypack dengan argumen Blender `-- --player-only`.
 
 ## Editor dan Tampilan Pemain
 

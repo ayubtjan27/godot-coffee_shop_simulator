@@ -1,5 +1,6 @@
 """Build the district and export its GLB using Blender 5.3."""
 from pathlib import Path
+import sys
 from math import cos, pi, sin
 from random import Random
 
@@ -15,6 +16,7 @@ bpy.context.scene.collection.children.link(detail)
 collisions = bpy.data.collections.new("district_collision")
 bpy.context.scene.collection.children.link(collisions)
 rng = Random(52)
+asset_groups = {}
 
 
 def material(name, color, roughness, metal=0.0, glow=0.0):
@@ -238,7 +240,8 @@ for x in [-3.6, 3.6]:
 wall("Civic rear lintel", (0, 5.1, 4.45), (3.0, .27, 2.18), limestone)
 lettering("COFFEE SHOP", (0, 4.91, 4.41), .34, black)
 
-# Coffee Shop entry and manager reception. The staff door links the full cafe scene.
+# The menu uses this set, while the city loads the working Coffee Shop.
+civic_details = set(detail.objects)
 cafe = building_shell("Coffee Shop", 28, 18, 13.9, 11, 6.05, walnut)
 facade("Coffee Shop", 28, cafe, 13.9, 6.05, walnut, shop_glass)
 for x in np.arange(21.15, 35.1, .28):
@@ -266,6 +269,8 @@ wall("Reception cabinet", (31.7, 16.4, .55), (2.8, .70, 1.10), walnut)
 wall("Staff door", (28, 19.66, 1.30), (2.35, .2, 2.61), black)
 box("Door light", (28, 19.52, 2.74), (2.55, .13, .044), amber)
 lettering("BAR & CAFE", (28, 19.53, 2.31), .19, warm_white)
+for obj in set(detail.objects) - civic_details:
+    asset_groups[obj.name] = "Coffee Shop Preview"
 
 
 def tree(x, y, height):
@@ -292,7 +297,11 @@ for x, y, height in [
     (46.3, 21.4, 6.7), (-11.2, 14.8, 5.2), (-13.1, 17.7, 6.1), (-10.9, -13.2, 5.6),
     (-12.2, -24.6, 6.1), (11.2, -12.4, 6.0), (17.5, -19.0, 6.8), (-26, 7.5, 6.3),
 ]:
+    prior = set(detail.objects)
     tree(x, y, height)
+    if x in (42.0, 46.3):
+        for obj in set(detail.objects) - prior:
+            asset_groups[obj.name] = "Coffee Shop Road Trees"
 
 for x in [-23, -13, 13, 23]:
     for y in [-5, 5]:
@@ -331,10 +340,12 @@ for building in [obj for obj in terrain.objects if obj.name.startswith("CityBloc
     x, y, h = building.location
     wall_height = float(building.dimensions.z)
     for i, level in enumerate(np.arange(2.5, wall_height - 1, 3.15)):
-        box("Tower floor coping", (x, y - 5.54, level + 1.05), (12.2, .20, .12), limestone)
+        coping = box("Tower floor coping", (x, y - 5.54, level + 1.05), (12.2, .20, .12), limestone)
+        asset_groups[coping.name] = f"Detail_{building.name}"
         for j in range(5):
             glazing = office_lit if rng.random() < .24 else office_glass
-            box("Office bay glazing", (x - 4.70 + j * 2.35, y - 5.65, level), (1.88, .12, 1.52), glazing)
+            glazed = box("Office bay glazing", (x - 4.70 + j * 2.35, y - 5.65, level), (1.88, .12, 1.52), glazing)
+            asset_groups[glazed.name] = f"Detail_{building.name}"
 
 for col in bpy.data.collections:
     if not col.name.startswith("building_") or not col.objects:
@@ -358,9 +369,9 @@ def consolidate_details():
     for obj in list(detail.objects):
         if obj.type == "MESH":
             pos = obj.location
-            key = (int(pos.x // 24), int(pos.y // 24))
+            key = asset_groups.get(obj.name, f"District tile {int(pos.x // 24)} {int(pos.y // 24)}")
             grouped.setdefault(key, []).append(obj)
-    for (x, y), objects in grouped.items():
+    for name, objects in grouped.items():
         if len(objects) < 2:
             continue
         bpy.ops.object.select_all(action="DESELECT")
@@ -369,14 +380,15 @@ def consolidate_details():
         bpy.context.view_layer.objects.active = objects[0]
         bpy.ops.object.convert(target="MESH")
         bpy.ops.object.join()
-        bpy.context.object.name = f"District tile {x} {y}"
+        bpy.context.object.name = name
 
 
-bpy.context.preferences.filepaths.save_version = 0
-authoring_file = ROOT / "art/world/district.blend"
-staging_file = authoring_file.with_name("district_export.blend")
-bpy.ops.wm.save_as_mainfile(filepath=str(staging_file))
-staging_file.replace(authoring_file)
+if "--export-only" not in sys.argv:
+    bpy.context.preferences.filepaths.save_version = 0
+    authoring_file = ROOT / "art/world/district.blend"
+    staging_file = authoring_file.with_name("district_export.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=str(staging_file))
+    staging_file.replace(authoring_file)
 consolidate_details()
 for obj in collisions.objects:
     obj.hide_set(False)

@@ -15,6 +15,7 @@ const RELEASE_TIME := {"Drop": 0.75, "Put": 0.62, "Throw": 0.57, "Use": 0.49}
 var stance: String = "stand"
 var _rpg_enabled: bool = false
 var unified_district: bool = false
+var _uniform_active: bool = false
 var _motion: String = ""
 var _motion_time: float = 0.0
 var _motion_length: float = 0.0
@@ -51,11 +52,19 @@ func _ready() -> void:
 
 
 func set_work_uniform(uniform: bool) -> void:
+	if _uniform_active == uniform and is_instance_valid(_animation_player):
+		return
+	_uniform_active = uniform
 	if unified_district or city_mode or WorldManager.active_zone == PlayerState.CAFE_ZONE:
+		var clip: String = _animation_player.current_animation if is_instance_valid(_animation_player) else ""
+		var phase: float = _animation_player.current_animation_position if not clip.is_empty() else 0.0
 		for child: Node in _visual_root.get_children():
 			_visual_root.remove_child(child)
 			child.queue_free()
 		_animation_player = AVATAR_APPEARANCE.build(_visual_root, uniform)
+		if not clip.is_empty() and _animation_player.has_animation(clip):
+			_animation_player.play(clip)
+			_animation_player.seek(phase, true)
 		_cache_arm_bones()
 		_sync_avatar_visibility_for_camera()
 	else:
@@ -382,7 +391,7 @@ func _update_attachments() -> void:
 		return
 	var torso: Transform3D = _rig.get_bone_global_pose(_torso)
 	var torso_delta: Transform3D = torso * _rig_torso_rest.affine_inverse()
-	var pack_mount := Transform3D(Basis.IDENTITY, Vector3(0, 3.24, -0.195))
+	var pack_mount := Transform3D(Basis.IDENTITY, Vector3(0, 3.35, -0.24))
 	var world_pack: Transform3D = _rig.global_transform * torso_delta * pack_mount
 	_pack.global_transform = Transform3D(world_pack.basis.orthonormalized(), world_pack.origin)
 	_pack.visible = _camera_view_mode != "first_person_hands"

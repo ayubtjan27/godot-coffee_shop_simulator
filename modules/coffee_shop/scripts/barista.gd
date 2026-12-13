@@ -863,7 +863,7 @@ func _ready() -> void:
 	_visual_root = Node3D.new()
 	_visual_root.name = "CharacterVisual"
 	add_child(_visual_root)
-	set_work_uniform(not city_mode or PlayerState.is_bartender_contract_signed)
+	set_work_uniform(not city_mode)
 	rotation.y = 0.0
 	if not city_mode:
 		_build_held_cup()

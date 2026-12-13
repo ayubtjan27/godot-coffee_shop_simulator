@@ -4,6 +4,9 @@ const STAGE := preload("res://world/district_stage.gd")
 const AVATAR := preload("res://avatar/avatar.tscn")
 const CAFE := preload("res://modules/coffee_shop/scenes/main_cafe.tscn")
 const ORIENTATION := preload("res://world/bartender_orientation.gd")
+const PUBLIC_ACCESS := preload("res://modules/coffee_shop/scripts/public_access.gd")
+const DISTRICT_MAP := preload("res://interface/district_map.gd")
+const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const ARRIVALS := preload("res://world/coffee_arrivals.gd")
 const SHIFTS := preload("res://global/bartender_schedule.gd")
 const STYLE := preload("res://interface/roleplay_theme.gd")
@@ -15,12 +18,16 @@ const CAMERA_TOUCH := preload("res://interface/camera_touch_area.gd")
 const DIRECTIONS := [Vector3(0,2.22,-4.6), Vector3(9.8,2.15,-7.4),
 	Vector3(18,2.13,-9.15), Vector3(28,2.13,-11.6)]
 const LODGING := Vector3(3.7, 0.08, 2.7)
+const MELATI_BOUNDARY := Rect2(8.0, 7.0, 51.0, 37.0)
 const OPENING_GRACE_MINUTES := 10
 
 
 var avatar: CharacterBody3D
 var _cafe: Node3D
 var _orientation: Node3D
+var _public_access: Node3D
+var _district_map: CanvasLayer
+var _lodging_dialogue: CanvasLayer
 var _arrivals: Node3D
 var _navigation_layer: CanvasLayer
 var _sign_board: Label3D
@@ -64,20 +71,31 @@ func _ready() -> void:
 	avatar.walk_speed = 4.15
 	avatar.run_speed = 7.4
 	add_child(avatar)
-	if not PlayerState.bartender_employed and PlayerState.is_bartender_contract_signed:
-		avatar.set_work_uniform(false)
 	WorldManager.attach_avatar(avatar)
 	_cafe.attach_district_player(avatar)
 	_orientation = ORIENTATION.new()
 	_orientation.avatar = avatar
 	_cafe.add_child(_orientation)
 	_orientation.orientation_completed.connect(_on_shift_selected)
+	_cafe.environment_builder.district_manager = _orientation.manager
+	_public_access = PUBLIC_ACCESS.new()
+	_public_access.name = "PublicAccess"
+	_public_access.avatar = avatar
+	_public_access.manager = _orientation.manager
+	_cafe.add_child(_public_access)
 	_arrivals = ARRIVALS.new()
 	_arrivals.cafe = _cafe
 	_cafe.add_child(_arrivals)
+	_marker(_cafe, "COFFEE SHOP", Vector3(0, 5.77, 5.06), 88, false)
 	_sign_board = _marker(_cafe, "", Vector3(0, 2.52, 4.98), 40, false)
 	_add_wayfinding()
 	_build_hud()
+	_district_map = DISTRICT_MAP.new()
+	_district_map.avatar = avatar
+	_district_map.can_open = func() -> bool: return not avatar._block_manual_movement and not escort_in_progress()
+	add_child(_district_map)
+	_lodging_dialogue = CONVERSATION.new()
+	add_child(_lodging_dialogue)
 	PlayerState.changed.connect(_refresh_profile)
 	PlayerState.minute_advanced.connect(_on_minute_advanced)
 	GameManager.order_changed.connect(_refresh_tutorial)
@@ -98,6 +116,9 @@ func _exit_tree() -> void:
 func _physics_process(delta: float) -> void:
 	if avatar.position.y < -5 and not WorldManager.changing_zone:
 		WorldManager.respawn()
+		return
+	if _public_access.busy:
+		_location.text = "Coffee Shop  ·  Lift Pengunjung"
 		return
 	if _orientation.busy:
 		var floor_number: int = 3 if avatar.global_position.y >= 6.0 else (2 if avatar.global_position.y >= 3.0 else 1)
@@ -158,11 +179,13 @@ func _update_objective() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo() or not event.is_pressed() or _orientation.busy or _orientation.dialog_visible():
+	if event.is_echo() or not event.is_pressed() or _orientation.busy or _orientation.dialog_visible() or _public_access.busy or _public_access.selecting_floor() or _district_map.is_open() or _lodging_dialogue.is_conversation_open():
 		return
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_E:
+				if _public_access.request():
+					return
 				if not _action.is_empty():
 					_interact()
 				else:
@@ -173,7 +196,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				WorldManager.return_to_menu()
 	elif event is InputEventJoypadButton:
 		if event.button_index == JOY_BUTTON_A:
-			_interact()
+			if not _public_access.request():
+				_interact()
 		elif event.button_index == JOY_BUTTON_Y:
 			WorldManager.cycle_camera()
 		elif event.button_index == JOY_BUTTON_START:
@@ -183,6 +207,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _add_wayfinding() -> void:
 	_marker(self, "CENTRAL HALL", Vector3(0, 3.0, 0.7), 34)
 	_marker(self, "PENGINAPAN", LODGING + Vector3.UP * 1.9, 36)
+	_marker(self, "JALAN MELATI", Vector3(13.3, 2.0, 8.35), 30)
+	_marker(self, "TAMAN MELATI", Vector3(24.5, 2.05, 19.85), 32)
 	for index: int in range(DIRECTIONS.size()):
 		var text: String = "↑  COFFEE SHOP" if index != 1 else "→  COFFEE SHOP"
 		_marker(self, text, DIRECTIONS[index], 30)
@@ -323,6 +349,7 @@ func _sync_district_location() -> void:
 	var previous: String = WorldManager.active_zone
 	var zone: String = PlayerState.CITY_ZONE
 	var at: Vector3 = avatar.global_position
+	var public_floor: bool = _public_access.covers(at)
 	var cafe_interior: bool = at.z < 4.85 and at.z > -7.0 and at.x > -19.0 and at.x < 7.0
 	var near_shop: bool = cafe_interior or at.distance_to(Vector3(0, .02, 5.75)) < 4.0
 	if near_shop != _near_shop:
@@ -337,15 +364,21 @@ func _sync_district_location() -> void:
 		WorldManager.save_checkpoint()
 		_meters = -1
 	_location.text = "Central Hall" if zone == PlayerState.HUB_ZONE else ("Coffee Shop" if cafe_interior else "Distrik Pusat")
+	if public_floor:
+		_location.text = _public_access.room_label(at)
+	if zone == PlayerState.CITY_ZONE and MELATI_BOUNDARY.has_point(Vector2(avatar.position.x, avatar.position.z)):
+		_location.text = "Jalan Melati"
 	var carrying_order: bool = GameManager.stage != "waiting" or not GameManager.pickup_orders.is_empty()
-	var in_work_mode: bool = cafe_interior and PlayerState.bartender_employed and (_duty or carrying_order)
+	var in_work_mode: bool = cafe_interior and not public_floor and PlayerState.bartender_employed and (_duty or carrying_order)
 	if in_work_mode != _work_mode:
 		_work_mode = in_work_mode
 		avatar.city_mode = not _work_mode
+		avatar.set_work_uniform(_work_mode)
 		if _work_mode:
 			avatar.setup_cafe_hands()
 			avatar.walk_speed = 3.3
 			avatar.run_speed = 5.2
+			RoleplayCloud.sync_now()
 		else:
 			avatar.walk_speed = 4.15
 			avatar.run_speed = 7.4
@@ -435,7 +468,7 @@ func walk_out_of_cafe() -> void:
 
 
 func escort_in_progress() -> bool:
-	return is_instance_valid(_orientation) and _orientation.busy
+	return (is_instance_valid(_orientation) and _orientation.busy) or (is_instance_valid(_public_access) and _public_access.busy)
 
 
 func _interact() -> void:
@@ -455,18 +488,22 @@ func _interact() -> void:
 
 
 func _open_lodging() -> void:
-	var dialog := AcceptDialog.new()
-	dialog.title = "Penginapan Kota"
-	dialog.dialog_text = "Tempat istirahat di Central Hall. Anda bisa berangkat lagi kapan saja lewat pintu kota."
+	avatar.set_controls_blocked(true)
+	var answers: Array[Dictionary] = []
 	if PlayerState.bartender_shift > 0 and not _duty:
-		dialog.ok_button_text = "Istirahat sampai shift"
-		dialog.confirmed.connect(_rest_until_shift)
-	else:
-		dialog.ok_button_text = "Tutup"
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.close_requested.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(500, 160))
+		answers.append({"text": "Istirahat sampai shift", "action": _rest_from_lodging, "primary": true})
+	answers.append({"text": "Kembali", "action": _close_lodging})
+	_lodging_dialogue.present("Penginapan Central Hall", "Anda bisa beristirahat di sini dan kembali ke kota kapan saja.", "Istirahat?", answers)
+
+
+func _rest_from_lodging() -> void:
+	_close_lodging()
+	_rest_until_shift()
+
+
+func _close_lodging() -> void:
+	_lodging_dialogue.close()
+	avatar.set_controls_blocked(false)
 
 
 func _rest_until_shift() -> void:
