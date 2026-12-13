@@ -2,6 +2,7 @@ extends Node3D
 
 const STAGE := preload("res://world/district_stage.gd")
 const AVATAR := preload("res://avatar/appearance.gd")
+const AVATAR_CREATOR := preload("res://interface/global_avatar_creator.gd")
 const STYLE := preload("res://interface/roleplay_theme.gd")
 const SCRIM := preload("res://interface/cinematic_scrim.gdshader")
 const HERO_POSITION := Vector3(28.3, 0.025, -6.55)
@@ -16,6 +17,8 @@ var _lead: Label
 var _play: Button
 var _career_status: Label
 var _cafe_tools: Button
+var _creator_btn: Button
+var _avatar_creator: CanvasLayer
 var _orbit_offset: float = 0.0
 var _orbit: float = 0.0
 var _elapsed: float = 0.0
@@ -41,6 +44,8 @@ func _ready() -> void:
 	_camera.current = true
 	add_child(_camera)
 	_build_interface()
+	_avatar_creator = AVATAR_CREATOR.new()
+	add_child(_avatar_creator)
 	PlayerState.changed.connect(_refresh_profile)
 	_refresh_profile()
 	_process(0.0)
@@ -128,6 +133,10 @@ func _build_interface() -> void:
 	cloud.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	cloud.custom_minimum_size.x = 174
 	_district_page.add_child(cloud)
+	_creator_btn = STYLE.button("Editor Karakter", func() -> void: _avatar_creator.call("open_creator", true))
+	_creator_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_creator_btn.custom_minimum_size.x = 224
+	_district_page.add_child(_creator_btn)
 
 	_careers_page = _column(content)
 	_careers_page.add_child(STYLE.label("KARIER", 88, STYLE.PAPER, true))
@@ -166,12 +175,19 @@ func _build_interface() -> void:
 func _refresh_profile() -> void:
 	var signed: bool = PlayerState.is_bartender_contract_signed
 	_profile_label.text = STYLE.readout()
-	_lead.text = "Mulai perjalananmu di Central Hall."
+	_lead.text = "Mulai prolog 1 bulan Ayub Tjan dari Kamar Kosan Griya Galaxy." if PlayerState.story_phase == PlayerState.PHASE_PROLOGUE else "Lanjutkan perjalananmu di kota."
 	if PlayerState.has_checkpoint:
 		_lead.text = "Kembali ke Coffee Shop." if PlayerState.last_zone_id == PlayerState.CAFE_ZONE else "Kembali ke kota."
 	_play.text = "LANJUTKAN   ›" if PlayerState.has_checkpoint else "MULAI BERMAIN   ›"
 	_career_status.text = "Kontrak aktif   /   Bartender Lv. %d" % PlayerState.bartender_level if PlayerState.bartender_employed else "Temui Kepala Toko untuk menandatangani kontrak."
 	_cafe_tools.visible = signed
+	if is_instance_valid(_creator_btn):
+		_creator_btn.visible = PlayerState.avatar_creator_unlocked
+	if is_instance_valid(_avatar):
+		for child: Node in _avatar.get_children():
+			_avatar.remove_child(child)
+			child.queue_free()
+		AVATAR.build(_avatar, false)
 
 
 func _column(parent: Control) -> VBoxContainer:

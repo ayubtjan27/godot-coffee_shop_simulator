@@ -63,6 +63,11 @@ static func button(title: String, action: Callable, primary: bool = false) -> Bu
 
 static func readout() -> String:
 	var line: String = "Pemain Lv. %d" % PlayerState.player_level
+	if not PlayerState.is_legacy_verification_mode():
+		if PlayerState.story_phase == PlayerState.PHASE_PROLOGUE:
+			line = "Ayub Tjan (Prolog H-%d/%d)   ·   Lv. %d" % [PlayerState.prologue_day_count, PlayerState.PROLOGUE_TOTAL_DAYS, PlayerState.player_level]
+		else:
+			line = "%s   ·   Lv. %d" % [PlayerState.active_protagonist_name(), PlayerState.player_level]
 	if PlayerState.is_bartender_contract_signed:
 		line += "   /   Bartender Lv. %d" % PlayerState.bartender_level
 	return line

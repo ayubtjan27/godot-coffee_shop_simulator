@@ -4,6 +4,7 @@ signal actions_changed
 signal item_feedback(message: String)
 
 const EQUIPMENT := preload("res://avatar/equipment_data.gd")
+const SPECIAL_LOADER := preload("res://avatar/special_avatar_loader.gd")
 const JUMP_CLIP := "HumanArmature|Man_Jump"
 const CLIP_PREFIX := "HumanArmature|Man_Rpg"
 const BACKPACK := "res://avatar/assets/backpack.glb"
@@ -38,17 +39,51 @@ var _light_on: bool = false
 var _shown_item: String = ""
 var _loose_items: Dictionary = {}
 var _near_item: String = ""
+var _visual_signature: String = ""
 
 
 func _ready() -> void:
 	super._ready()
 	_collision_shape.shape = _collision_shape.shape.duplicate()
 	_rpg_enabled = WorldManager.active_zone in [PlayerState.HUB_ZONE, PlayerState.CITY_ZONE, PlayerState.CAFE_ZONE]
+	_visual_signature = _compute_visual_signature()
 	if not _rpg_enabled:
 		return
 	_bind_equipment()
-	PlayerState.changed.connect(_sync_ground)
+	PlayerState.changed.connect(_on_player_state_changed)
 	call_deferred("_sync_ground")
+
+
+func _compute_visual_signature() -> String:
+	return "%s|%s|%s" % [str(_uniform_active), PlayerState.story_phase, JSON.stringify(PlayerState.custom_avatar)]
+
+
+func _on_player_state_changed() -> void:
+	_sync_ground()
+	var next_sig: String = _compute_visual_signature()
+	if next_sig != _visual_signature:
+		_visual_signature = next_sig
+		refresh_appearance()
+
+
+func refresh_appearance() -> void:
+	var clip: String = _animation_player.current_animation if is_instance_valid(_animation_player) else ""
+	var phase: float = _animation_player.current_animation_position if not clip.is_empty() else 0.0
+	for child: Node in _visual_root.get_children():
+		if child == _held_cup:
+			continue
+		_visual_root.remove_child(child)
+		child.queue_free()
+	_grip = null
+	_pack = null
+	_animation_player = AVATAR_APPEARANCE.build(_visual_root, _uniform_active)
+	if is_instance_valid(_animation_player) and not clip.is_empty() and _animation_player.has_animation(clip):
+		_animation_player.play(clip)
+		_animation_player.seek(phase, true)
+	_cache_arm_bones()
+	_sync_avatar_visibility_for_camera()
+	if _rpg_enabled:
+		_bind_equipment()
 
 
 func set_work_uniform(uniform: bool) -> void:
@@ -56,17 +91,9 @@ func set_work_uniform(uniform: bool) -> void:
 		return
 	_uniform_active = uniform
 	if unified_district or city_mode or WorldManager.active_zone == PlayerState.CAFE_ZONE:
-		var clip: String = _animation_player.current_animation if is_instance_valid(_animation_player) else ""
-		var phase: float = _animation_player.current_animation_position if not clip.is_empty() else 0.0
-		for child: Node in _visual_root.get_children():
-			_visual_root.remove_child(child)
-			child.queue_free()
-		_animation_player = AVATAR_APPEARANCE.build(_visual_root, uniform)
-		if not clip.is_empty() and _animation_player.has_animation(clip):
-			_animation_player.play(clip)
-			_animation_player.seek(phase, true)
-		_cache_arm_bones()
-		_sync_avatar_visibility_for_camera()
+		_visual_signature = _compute_visual_signature()
+		refresh_appearance()
+		return
 	else:
 		super.set_work_uniform(uniform)
 	if _rpg_enabled:
@@ -365,10 +392,10 @@ func _bind_equipment() -> void:
 	_rig = _visual_root.find_child("Skeleton3D", true, false) as Skeleton3D
 	if not is_instance_valid(_rig):
 		return
-	_right_hand = _rig.find_bone("Palm.R")
-	_middle_hand = _rig.find_bone("MiddleHand.R")
-	_torso = _rig.find_bone("Torso")
-	_head = _rig.find_bone("Head")
+	_right_hand = SPECIAL_LOADER.find_standard_bone(_rig, "right_hand")
+	_middle_hand = SPECIAL_LOADER.find_standard_bone(_rig, "middle_hand_r")
+	_torso = SPECIAL_LOADER.find_standard_bone(_rig, "torso")
+	_head = SPECIAL_LOADER.find_standard_bone(_rig, "head")
 	if mini(mini(_right_hand, _middle_hand), mini(_torso, _head)) < 0:
 		_rig = null
 		return
@@ -391,7 +418,8 @@ func _update_attachments() -> void:
 		return
 	var torso: Transform3D = _rig.get_bone_global_pose(_torso)
 	var torso_delta: Transform3D = torso * _rig_torso_rest.affine_inverse()
-	var pack_mount := Transform3D(Basis.IDENTITY, Vector3(0, 3.35, -0.24))
+	var legacy_scale: bool = _rig_torso_rest.origin.y > 2.2
+	var pack_mount := Transform3D(Basis.IDENTITY, Vector3(0, 3.35, -0.24) if legacy_scale else (_rig_torso_rest.origin + Vector3(0.0, 0.05, -0.17)))
 	var world_pack: Transform3D = _rig.global_transform * torso_delta * pack_mount
 	_pack.global_transform = Transform3D(world_pack.basis.orthonormalized(), world_pack.origin)
 	_pack.visible = _camera_view_mode != "first_person_hands"

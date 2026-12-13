@@ -7,6 +7,7 @@ const PLACES := [
 	{"name": "Coffee Shop", "point": CAFE_POINT, "color": Color("#f6ce6c")},
 	{"name": "Central Hall", "point": Vector2.ZERO, "color": Color("#e5eef1")},
 	{"name": "Taman Melati", "point": Vector2(31.6, 23.5), "color": Color("#93caac")},
+	{"name": "Kosan & Komplek", "point": Vector2(-96.0, -198.0), "color": Color("#e8a87c")},
 ]
 
 class MapPlot extends Control:

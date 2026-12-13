@@ -40,9 +40,10 @@ func _ready() -> void:
 func resume() -> void:
 	if changing_zone:
 		return
-	var zone: String = PlayerState.last_zone_id if PlayerState.has_checkpoint else PlayerState.HUB_ZONE
-	var position: Vector3 = PlayerState.last_position if PlayerState.has_checkpoint else HUB_ARRIVAL
-	var yaw: float = PlayerState.last_rotation if PlayerState.has_checkpoint else PI
+	var use_prologue_dorm: bool = not PlayerState.has_checkpoint and not PlayerState.is_legacy_verification_mode() and PlayerState.story_phase == PlayerState.PHASE_PROLOGUE
+	var zone: String = PlayerState.last_zone_id if PlayerState.has_checkpoint else (PlayerState.CITY_ZONE if use_prologue_dorm else PlayerState.HUB_ZONE)
+	var position: Vector3 = PlayerState.last_position if PlayerState.has_checkpoint else (PlayerState.DORMITORY_ROOM_SPAWN if use_prologue_dorm else HUB_ARRIVAL)
+	var yaw: float = PlayerState.last_rotation if PlayerState.has_checkpoint else (PlayerState.DORMITORY_ROOM_YAW if use_prologue_dorm else PI)
 	_change(CITY_SCENE, zone, position, yaw)
 
 

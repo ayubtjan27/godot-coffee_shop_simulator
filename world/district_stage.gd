@@ -3,6 +3,7 @@ extends Node3D
 const DISTRICT := preload("res://world/assets/district.glb")
 const SKY_SHADER := preload("res://world/district_sky.gdshader")
 const MELATI := preload("res://world/melati_neighborhood.gd")
+const DORMITORY := preload("res://world/dormitory_district.gd")
 const GALAXY_ROADS := preload("res://world/assets/galaxy_road_network.glb")
 
 @export var menu_lighting: bool = false
@@ -23,6 +24,9 @@ func _ready() -> void:
 		var melati: Node3D = MELATI.new()
 		melati.name = "MelatiNeighborhood"
 		add_child(melati)
+		var dormitory: Node3D = DORMITORY.new()
+		dormitory.name = "DormitoryDistrict"
+		add_child(dormitory)
 		var roads: Node3D = GALAXY_ROADS.instantiate()
 		roads.name = "GalaxyRoadNetwork"
 		add_child(roads)

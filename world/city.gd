@@ -8,6 +8,8 @@ const PUBLIC_ACCESS := preload("res://modules/coffee_shop/scripts/public_access.
 const DISTRICT_MAP := preload("res://interface/district_map.gd")
 const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const ARRIVALS := preload("res://world/coffee_arrivals.gd")
+const SPECIAL_NPCS := preload("res://world/special_npc_director.gd")
+const AVATAR_CREATOR := preload("res://interface/global_avatar_creator.gd")
 const SHIFTS := preload("res://global/bartender_schedule.gd")
 const STYLE := preload("res://interface/roleplay_theme.gd")
 const JOYSTICK := preload("res://interface/virtual_joystick.gd")
@@ -29,6 +31,10 @@ var _public_access: Node3D
 var _district_map: CanvasLayer
 var _lodging_dialogue: CanvasLayer
 var _arrivals: Node3D
+var _dormitory: Node3D
+var _special_npcs: Node3D
+var _avatar_creator: CanvasLayer
+var _nearby_special_npc: Dictionary = {}
 var _navigation_layer: CanvasLayer
 var _sign_board: Label3D
 var _tutorial: Label
@@ -58,6 +64,7 @@ func _ready() -> void:
 	var stage: Node3D = STAGE.new()
 	stage.unified_district = true
 	add_child(stage)
+	_dormitory = stage.get_node_or_null("DormitoryDistrict") as Node3D
 	_cafe = CAFE.instantiate() as Node3D
 	_cafe.top_level = true
 	_cafe.district_embedded = true
@@ -93,6 +100,9 @@ func _ready() -> void:
 	_arrivals = ARRIVALS.new()
 	_arrivals.cafe = _cafe
 	_cafe.add_child(_arrivals)
+	_special_npcs = SPECIAL_NPCS.new()
+	_special_npcs.cafe = _cafe
+	add_child(_special_npcs)
 	_marker(_cafe, "COFFEE SHOP", Vector3(0, 5.77, 5.06), 88, false)
 	_sign_board = _marker(_cafe, "", Vector3(0, 2.52, 4.98), 40, false)
 	_add_wayfinding()
@@ -103,12 +113,18 @@ func _ready() -> void:
 	add_child(_district_map)
 	_lodging_dialogue = CONVERSATION.new()
 	add_child(_lodging_dialogue)
+	_avatar_creator = AVATAR_CREATOR.new()
+	_avatar_creator.avatar_node = avatar
+	add_child(_avatar_creator)
+	PlayerState.avatar_creator_requested.connect(_on_avatar_creator_requested)
 	PlayerState.changed.connect(_refresh_profile)
 	PlayerState.minute_advanced.connect(_on_minute_advanced)
 	GameManager.order_changed.connect(_refresh_tutorial)
 	GameManager.customer_served.connect(_tutorial_order_served)
 	_update_shift()
 	_sync_district_location()
+	if PlayerState.avatar_creator_pending and not PlayerState.is_legacy_verification_mode():
+		call_deferred("_on_avatar_creator_requested")
 
 
 func _on_minute_advanced(_value: int) -> void:
@@ -173,20 +189,39 @@ func _update_objective() -> void:
 			next = "contract"
 	if not _duty and avatar.position.distance_to(LODGING) < 1.8:
 		next = "rest"
+	_nearby_special_npc = {}
+	if next.is_empty() and is_instance_valid(_dormitory):
+		next = str(_dormitory.call("nearest_dorm_action", avatar.position))
+	if next.is_empty() and is_instance_valid(_special_npcs):
+		var found_npc: Dictionary = _special_npcs.call("nearest_interactable_special_npc", avatar.position)
+		if not found_npc.is_empty():
+			_nearby_special_npc = found_npc
+			next = "special_npc"
 	var distance: int = ceili(Vector2(at.x, at.z).distance_to(Vector2(target.x, target.z)))
 	if distance != _meters:
 		_meters = distance
 		_objective.text = "%s   •   %d m" % [verb, distance]
-	if next != _action:
+	if next != _action or next == "special_npc":
 		_action = next
 		_interaction.visible = not next.is_empty()
-		var captions := {"interview": "BICARA DENGAN BU RATNA", "shift": "PILIH SHIFT",
-			"open": "BUKA KEDAI", "contract": "AKHIRI KONTRAK", "rest": "PENGINAPAN"}
-		_interaction.text = str(captions.get(next, ""))
+		var captions := {
+			"interview": "BICARA DENGAN BU RATNA",
+			"shift": "PILIH SHIFT",
+			"open": "BUKA KEDAI",
+			"contract": "AKHIRI KONTRAK",
+			"rest": "PENGINAPAN",
+			"dorm_sleep": "KASUR KAMAR 101  ·  TIDUR",
+			"dorm_wardrobe": "LEMARI PAKAIAN",
+			"dorm_door": "PINTU KAMAR 101",
+		}
+		if next == "special_npc":
+			_interaction.text = "SAPA %s" % str(_nearby_special_npc.get("name", "WARGA")).to_upper()
+		else:
+			_interaction.text = str(captions.get(next, ""))
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_echo() or not event.is_pressed() or _orientation.busy or _orientation.dialog_visible() or _public_access.busy or _public_access.selecting_floor() or _district_map.is_open() or _lodging_dialogue.is_conversation_open():
+	if event.is_echo() or not event.is_pressed() or _orientation.busy or _orientation.dialog_visible() or _public_access.busy or _public_access.selecting_floor() or _district_map.is_open() or _lodging_dialogue.is_conversation_open() or (is_instance_valid(_avatar_creator) and _avatar_creator.call("is_open")):
 		return
 	if event is InputEventKey:
 		match event.physical_keycode:
@@ -381,6 +416,10 @@ func _sync_district_location() -> void:
 		_location.text = "Coffee Shop  ·  Academy & Bar Mandiri"
 	if zone == PlayerState.CITY_ZONE and MELATI_BOUNDARY.has_point(Vector2(avatar.position.x, avatar.position.z)):
 		_location.text = "Jalan Melati"
+	if zone == PlayerState.CITY_ZONE and is_instance_valid(_dormitory):
+		var dorm_loc: String = str(_dormitory.call("location_label_for", avatar.position))
+		if not dorm_loc.is_empty():
+			_location.text = dorm_loc
 	var carrying_order: bool = GameManager.stage != "waiting" or not GameManager.pickup_orders.is_empty()
 	var in_work_mode: bool = cafe_interior and not public_floor and PlayerState.bartender_employed and (_duty or carrying_order)
 	if in_work_mode != _work_mode:
@@ -498,6 +537,17 @@ func _interact() -> void:
 			request_shop_open()
 		"rest":
 			_open_lodging()
+		"dorm_sleep":
+			_open_dorm_bed()
+		"dorm_wardrobe":
+			_open_dorm_wardrobe()
+		"dorm_door":
+			if is_instance_valid(_dormitory):
+				var opened: bool = bool(_dormitory.call("toggle_room_101_door"))
+				_notice.text = "Pintu Kamar 101 dibuka." if opened else "Pintu Kamar 101 ditutup."
+				_notice_timeout.start(2.5)
+		"special_npc":
+			_open_special_npc_dialogue()
 
 
 func _open_lodging() -> void:
@@ -526,3 +576,59 @@ func _rest_until_shift() -> void:
 	var next: Vector2i = SHIFTS.current_window(PlayerState.bartender_shift, now, PlayerState.bartender_first_shift)
 	PlayerState.skip_to_world_minute(next.x)
 	WorldManager.save_checkpoint()
+
+
+func _on_avatar_creator_requested() -> void:
+	if is_instance_valid(_avatar_creator) and not _avatar_creator.call("is_open"):
+		_avatar_creator.call("open_creator", PlayerState.story_phase == PlayerState.PHASE_CUSTOM)
+
+
+func _open_dorm_bed() -> void:
+	avatar.set_controls_blocked(true)
+	var answers: Array[Dictionary] = [
+		{"text": "Tidur sampai pagi (+1 Hari)", "action": _sleep_one_day, "primary": true},
+	]
+	if PlayerState.bartender_employed and PlayerState.bartender_shift > 0 and not _duty:
+		answers.append({"text": "Istirahat sampai jadwal shift", "action": _rest_from_lodging})
+	answers.append({"text": "Kembali", "action": _close_lodging})
+	var subtitle: String = "Kamar 101 Kosan Griya Galaxy  ·  Prolog Hari %d/%d sebagai Ayub Tjan." % [PlayerState.prologue_day_count, PlayerState.PROLOGUE_TOTAL_DAYS]
+	if PlayerState.story_phase == PlayerState.PHASE_CUSTOM:
+		subtitle = "Kamar 101 Kosan Griya Galaxy  ·  Beristirahat untuk memulihkan tenaga ke pagi berikutnya."
+	_lodging_dialogue.present("Kasur Kamar 101", subtitle, "Tidur dan lanjut ke hari berikutnya?", answers)
+
+
+func _sleep_one_day() -> void:
+	_close_lodging()
+	PlayerState.rest_advance_day(1, 420)
+	WorldManager.save_checkpoint()
+	if is_instance_valid(_special_npcs):
+		_special_npcs.call("refresh_for_current_time")
+	if not PlayerState.avatar_creator_pending:
+		_notice.text = "Selamat pagi! Hari ke-%d dimulai pukul 07:00." % (PlayerState.world_day + 1)
+		_notice_timeout.start(4.5)
+
+
+func _open_dorm_wardrobe() -> void:
+	if PlayerState.avatar_creator_unlocked and is_instance_valid(_avatar_creator):
+		_avatar_creator.call("open_creator", true)
+		return
+	avatar.set_controls_blocked(true)
+	var remaining: int = maxi(0, PlayerState.PROLOGUE_TOTAL_DAYS - PlayerState.prologue_day_count + 1)
+	var body: String = "Selama Prolog 1 Bulan (Hari %d/%d), kamu bermain sebagai Ayub Tjan. Selesaikan %d hari lagi untuk membuka pembuatan karakter pribadimu." % [PlayerState.prologue_day_count, PlayerState.PROLOGUE_TOTAL_DAYS, remaining]
+	_lodging_dialogue.present("Lemari Pakaian Kamar 101", body, "Tutup lemari?", [{"text": "Mengerti", "action": _close_lodging, "primary": true}])
+
+
+func _open_special_npc_dialogue() -> void:
+	if _nearby_special_npc.is_empty() or not is_instance_valid(_special_npcs):
+		return
+	var slug: String = str(_nearby_special_npc.get("slug", ""))
+	var ctx: String = str(_nearby_special_npc.get("context", "park"))
+	PlayerState.record_prologue_interaction(slug)
+	var data: Dictionary = _special_npcs.call("build_prologue_dialogue", slug, ctx)
+	avatar.set_controls_blocked(true)
+	_lodging_dialogue.present(
+		str(data.get("speaker", "Warga")),
+		str(data.get("body", "")),
+		str(data.get("prompt", "Selesai")),
+		[{"text": "Senang bertemu!", "action": _close_lodging, "primary": true}],
+	)
