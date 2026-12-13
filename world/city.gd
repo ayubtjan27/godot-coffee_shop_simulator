@@ -22,6 +22,8 @@ const DIRECTIONS := [Vector3(0,2.22,-4.6), Vector3(9.8,2.15,-7.4),
 const LODGING := Vector3(3.7, 0.08, 2.7)
 const MELATI_BOUNDARY := Rect2(8.0, 7.0, 51.0, 37.0)
 const OPENING_GRACE_MINUTES := 10
+const CITY_WALK_SPEED := 1.90
+const CITY_RUN_SPEED := 4.70
 
 
 var avatar: CharacterBody3D
@@ -82,8 +84,8 @@ func _ready() -> void:
 	if old_manager_suite or (in_hall and old_cafe_point.y >= 6.25 and old_cafe_point.y < 12.90 and not PlayerState.bartender_employed):
 		local_arrival = WorldManager.CAFE_SITE + WorldManager.CAFE_ARRIVAL
 	avatar.position = local_arrival
-	avatar.walk_speed = 4.15
-	avatar.run_speed = 7.4
+	avatar.walk_speed = CITY_WALK_SPEED
+	avatar.run_speed = CITY_RUN_SPEED
 	add_child(avatar)
 	WorldManager.attach_avatar(avatar)
 	_cafe.attach_district_player(avatar)
@@ -284,6 +286,7 @@ func _build_hud() -> void:
 	get_viewport().size_changed.connect(_fit_safe_area)
 
 	var camera_touch: Control = CAMERA_TOUCH.new()
+	camera_touch.mouse_filter = Control.MOUSE_FILTER_PASS
 	camera_touch.anchor_left = 0.52
 	camera_touch.anchor_top = 0.16
 	camera_touch.anchor_right = 1.0
@@ -428,15 +431,13 @@ func _sync_district_location() -> void:
 		avatar.set_work_uniform(_work_mode)
 		if _work_mode:
 			avatar.setup_cafe_hands()
-			avatar.walk_speed = 3.3
-			avatar.run_speed = 5.2
 			RoleplayCloud.sync_now()
-		else:
-			avatar.walk_speed = 4.15
-			avatar.run_speed = 7.4
 		_cafe.set_work_hud(_work_mode)
 		_navigation_layer.visible = not _work_mode
 		_meters = -1
+	var coffee_shop_access: bool = cafe_interior or public_floor
+	avatar.walk_speed = 3.3 if _work_mode else (4.15 if coffee_shop_access else CITY_WALK_SPEED)
+	avatar.run_speed = 5.2 if _work_mode else (7.4 if coffee_shop_access else CITY_RUN_SPEED)
 	_refresh_tutorial()
 
 

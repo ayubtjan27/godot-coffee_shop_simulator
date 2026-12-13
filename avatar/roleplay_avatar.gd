@@ -231,10 +231,10 @@ func _physics_process(delta: float) -> void:
 
 
 func _set_walking(walking: bool) -> void:
-	if not _motion.is_empty() or _leaping or _landing > 0.0:
-		_is_walking = walking
+	if not _rpg_enabled or _doing_cafe_gesture():
+		super._set_walking(walking)
 		return
-	super._set_walking(walking)
+	_is_walking = walking
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -298,6 +298,7 @@ func _update_motion(delta: float) -> void:
 	if _leaping:
 		if not is_on_floor():
 			_play_rpg(JUMP_CLIP, false, 0.10)
+			_animation_player.speed_scale = 1.0
 			return
 		_leaping = false
 		_landing = 0.18
@@ -306,13 +307,21 @@ func _update_motion(delta: float) -> void:
 		return
 	if _is_sitting or _doing_cafe_gesture():
 		return
-	var moving: bool = Vector2(velocity.x, velocity.z).length() > 0.12
+	var speed: float = Vector2(velocity.x, velocity.z).length()
+	var moving: bool = speed > 0.12
 	var base: String = stance.capitalize() if stance != "stand" else "Hold"
 	if stance != "stand" or not held_item().is_empty():
 		var clip: String = CLIP_PREFIX + base + ("Walk" if moving else "Idle")
 		_play_rpg(clip, true, 0.20)
-	elif str(_animation_player.assigned_animation).begins_with(CLIP_PREFIX) or _animation_player.assigned_animation == JUMP_CLIP:
-		_play_rpg("HumanArmature|Man_Walk" if moving else "HumanArmature|Man_Idle", true, 0.18)
+	else:
+		var action: String = "Idle"
+		if moving:
+			action = "Run" if speed > walk_speed + 0.55 and _animation_player.has_animation("HumanArmature|Man_Run") else "Walk"
+		_active_tpp_pose = action
+		_play_rpg("HumanArmature|Man_" + action, true, 0.18)
+		if moving and city_mode and not _uniform_active:
+			var stride_speed: float = run_speed if action == "Run" else walk_speed / 1.12
+			_animation_player.speed_scale = clampf(speed / stride_speed, .20, 1.3)
 
 
 func _play_rpg(clip: String, looped: bool, blend: float) -> void:

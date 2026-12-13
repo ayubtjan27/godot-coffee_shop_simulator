@@ -3,6 +3,7 @@
 and the Connecting Rear Road + Elevated Toll Viaduct + 200m Outer Road in Blender 5.3.
 Saves .blend sources to art/dormitory/source/ and exports runtime .glb assets to assets/dormitory/.
 """
+import json
 import math
 from collections import Counter
 from pathlib import Path
@@ -98,6 +99,41 @@ def add_box(name, center_g, size_g, mat=None, bevel=0.0, rot_y_deg=0.0, rot_x_de
     return obj
 
 
+def road_strip(name, points, width, material=None, offset=0.0, height=0.0, close_sides=False, texture_size=8.0):
+    vertices, faces, uv_coordinates = [], [], []
+    distance = 0.0
+    for i, (x, y, z) in enumerate(points):
+        before, after = points[max(0, i - 1)], points[min(len(points) - 1, i + 1)]
+        tangent = Vector((after[0] - before[0], after[2] - before[2])).normalized()
+        lateral = Vector((-tangent.y, tangent.x))
+        if i:
+            distance += math.dist(points[i - 1], points[i])
+        for side in (-width / 2, width / 2):
+            lane = offset + side
+            vertices.append(godot_to_blender(x + lateral.x * lane, y + height, z + lateral.y * lane))
+            uv_coordinates.append(((side + width / 2) / texture_size, distance / texture_size))
+        if i:
+            end = 2 * i
+            faces.append((end - 2, end - 1, end + 1, end))
+    if close_sides:
+        edge = len(vertices)
+        vertices.extend((x, y, z - 0.32) for x, y, z in vertices[:edge])
+        uv_coordinates.extend(uv_coordinates[:edge])
+        for i in range(0, edge - 2, 2):
+            faces.extend([(i, i + edge, i + edge + 2, i + 2), (i + 1, i + 3, i + edge + 3, i + edge + 1)])
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    if material is not None:
+        obj.data.materials.append(material)
+        uv = mesh.uv_layers.new()
+        for loop in mesh.loops:
+            uv.data[loop.index].uv = uv_coordinates[loop.vertex_index]
+    return obj
+
+
 def add_pitched_roof(name, center_g, width_x, depth_z, ridge_h, mat, hip_ratio=0.0):
     """Create a realistic gabled or hipped Indonesian tiled roof (never blocky!).
     center_g is at the base plane of the roof (x, y_eave, z). Ridge runs along X or Z depending on aspect.
@@ -186,6 +222,102 @@ def batch_visual_meshes(group_size_m=36.0, prefix="Segment"):
 # 1. VIADUCT CORRIDOR, 200M OUTER ROAD & HOUSING COMPLEX ROADS/GATES
 # ==============================================================================
 
+def build_kalimalang(asphalt, paving, line, concrete, steel, turf, col_box):
+    # The return carriageway and turn run alongside the existing Kalimalang viaduct.
+    u_turn = [
+        (-37.5 - 12.5 * math.cos(math.pi * index / 24), .068, -275.0 - 12.5 * math.sin(math.pi * index / 24))
+        for index in range(25)
+    ]
+    southbound = [(-25.0, .068, -275.0), (-25.0, .068, -220.0), (-25.0, .068, -180.0), (-25.0, .068, -158.0)]
+    approach = [southbound[-1], (-24.6, .068, -154.1), (-23.4, .068, -150.9),
+                (-21.2, .068, -148.5), (-18.1, .068, -146.7), (-14.0, .068, -146.0)]
+    bridge = [approach[-1], (-9.0, .32, -146.0), (-3.0, 1.16, -146.0), (4.0, 2.31, -146.0),
+              (11.0, 3.46, -146.0), (18.0, 4.48, -146.0), (23.0, 4.79, -146.0), (31.0, 4.79, -146.0),
+              (37.0, 4.32, -146.0), (44.0, 3.23, -146.0), (51.0, 2.09, -145.7), (57.0, 1.13, -144.4),
+              (62.0, .36, -142.0), (65.5, .068, -137.6)]
+    exit_road = [bridge[-1], (66.9, .068, -132.5), (66.2, .068, -127.0), (63.5, .068, -122.5),
+                 (58.0, .068, -117.6), (52.6, .068, -112.1), (48.0, .068, -105.7),
+                 (45.8, .068, -99.5), (45.3, .045, -94.0), (45.3, .045, -90.0)]
+
+    for name, points, width in (
+        ("PutaranLagoon", [(-50.0, .068, -268.0)] + u_turn + southbound[1:], 8.4),
+        ("TikunganGalaxy", approach + bridge[1:] + exit_road[1:], 8.8),
+    ):
+        road_strip(name, points, width, asphalt, close_sides=True)
+        road_strip(name + "Deck-colonly", points, width + 2.8, height=-.011)
+        for side in (-1.0, 1.0):
+            road_strip(name + "Sidewalk", points, 1.43, paving, offset=side * (width / 2 + .65), height=.07)
+            road_strip(name + "EdgeLine", points, .10, line, offset=side * (width / 2 - .36), height=.015)
+    elevated = bridge[2:-1]
+    for side in (-1.0, 1.0):
+        road_strip("FlyoverGalaxyConcreteRail", elevated, .32, concrete, offset=side * 5.67, height=.30, close_sides=True)
+        road_strip("FlyoverGalaxyGuardrail", elevated, .15, steel, offset=side * 5.67, height=.89, close_sides=True)
+        for x, y, z in elevated:
+            add_box("FlyoverGalaxyRailPost", (x, y + .48, z + side * 5.67), (.22, .95, .23), steel, bevel=.025)
+        for first, second in zip(elevated, elevated[1:]):
+            dx, dz = second[0] - first[0], second[2] - first[2]
+            col_box("FlyoverGalaxyBarrier", ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2 + .46,
+                    (first[2] + second[2]) / 2 + side * 5.67), (math.hypot(dx, dz) + .22, 1.15, .24),
+                    -math.degrees(math.atan2(dz, dx)))
+
+    add_box("TolJakartaMotorway", (26.5, .025, -162.0), (14.4, .055, 101.0), asphalt)
+    for side in (-1, 1):
+        add_box("TolJakartaEdge", (26.5 + side * 6.75, .061, -162.0), (.16, .012, 101.0), line)
+        add_box("TolJakartaFence", (26.5 + side * 7.4, .41, -162.0), (.15, .80, 101.0), concrete, bevel=.015)
+    col_box("TolJakartaFloor", (26.5, -.08, -162.0), (14.4, .19, 101.0))
+    for x in (17.25, 35.75):
+        add_box("GalaxyBridgePier", (x, 2.15, -146.0), (1.15, 4.3, 3.2), concrete, bevel=.085)
+        add_box("GalaxyBridgeBearing", (x, 4.13, -146.0), (1.8, .22, 8.9), concrete, bevel=.042)
+        col_box("GalaxyBridgePier", (x, 2.12, -146.0), (1.15, 4.24, 3.2))
+
+    water = pbr_mat("KalimalangWater", (.075, .147, .132), roughness=.38, metallic=.2, grain_seed=194, grain_amp=.10)
+    add_box("KalimalangCanal", (-40.7, .016, -212.0), (8.2, .04, 207.0), water)
+    for bank in (-44.9, -36.5):
+        add_box("KalimalangStoneBank", (bank, .024, -212.0), (.32, .085, 207.0), concrete, bevel=.025)
+    glass = pbr_mat("LagoonGlass", (.10, .24, .29), roughness=.39, metallic=.34)
+    plaster = pbr_mat("LagoonWarmStone", (.52, .51, .44), roughness=.81)
+    add_box("LagoonLandscapedForecourt", (1.0, .033, -194.0), (40.0, .066, 52.0), turf, bevel=.02)
+    col_box("LagoonGround", (1.0, -.05, -194.0), (40.0, .13, 52.0))
+    add_box("LagoonDropoffPodium", (1.8, .30, -197.0), (29.0, .60, 26.0), paving, bevel=.075)
+    col_box("LagoonPodium", (1.8, .30, -197.0), (29.0, .60, 26.0))
+    for tx, tz, floors in [(-3.5, -199.5, 14), (8.5, -207.0, 17)]:
+        height = floors * 2.84
+        add_box("LagoonTowerGlass", (tx, .64 + height / 2, tz), (8.4, height, 9.8), glass, bevel=.18)
+        col_box("LagoonTower", (tx, .64 + height / 2, tz), (8.4, height, 9.8))
+        for floor in range(floors):
+            add_box("LagoonTowerSlab", (tx, 1.60 + floor * 2.84, tz), (8.76, .20, 10.08), plaster, bevel=.035)
+        for offset in (-3.6, -1.6, 1.6, 3.6):
+            add_box("LagoonTowerMullion", (tx + offset, .64 + height / 2, tz), (.24, height, 9.95), plaster, bevel=.025)
+
+    route = [(-96.0, .068, -181.0), (-96.0, .068, -175.0), (-57.5, .068, -175.0),
+             (-50.0, .068, -175.0), (-50.0, .068, -230.0)] + u_turn + southbound[1:]
+    route += approach[1:] + bridge[1:] + exit_road[1:]
+    route += [(45.3, .05, -53.0), (45.3, .05, -16.0), (38.0, .05, -16.0), (28.0, .05, -16.0), (28.0, .05, -22.45)]
+    roads = [
+        ("Gang Kosan", "local", route[:3]),
+        ("Jalan Kalimalang", "avenue", [(-50.0, .068, -98.5), (-50.0, .068, -316.5)]),
+        ("Putaran Lagoon", "collector", u_turn),
+        ("Jalan Kalimalang", "avenue", southbound),
+        ("Belokan Galaxy", "collector", approach),
+        ("Jalan Tol Arah Jakarta", "arterial", [(26.5, .025, -212.5), (26.5, .025, -111.5)]),
+        ("Flyover Galaxy", "bridge", bridge),
+        ("Jalan Taman Galaksi Raya", "avenue", exit_road),
+    ]
+    data = {
+        "route": [[round(value, 3) for value in point] for point in route],
+        "places": [
+            {"name": "Lagoon", "point": [4.0, -186.0]},
+            {"name": "Putaran Lagoon", "point": [-37.5, -287.5]},
+            {"name": "Flyover Galaxy", "point": [26.0, -146.0]},
+        ],
+        "roads": [
+            {"name": name, "kind": kind, "points": [[round(x, 3), round(z, 3)] for x, _, z in points]}
+            for name, kind, points in roads
+        ],
+    }
+    (ROOT / "world" / "geo" / "kalimalang_route.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def build_viaduct_and_roads():
     clear_scene()
     rng = Random(202612)
@@ -225,16 +357,18 @@ def build_viaduct_and_roads():
     add_box("EastSidewalkLink", (40.45, 0.04, -94.5), (1.7, 0.08, 9.0), paving)
     add_box("CentralNorthLink", (0.0, 0.018, -94.5), (10.0, 0.036, 9.0), asphalt)
 
-    # 2) Rear Connecting Road heading LEFT (-X) from behind Coffee Shop (x=+49.3 -> x=-54.5 at z=-98.5, ~104m!)
-    add_box("RearConnectorAsphalt", (-2.6, 0.020, -98.5), (103.8, 0.040, 8.4), asphalt)
-    col_box("RearConnectorFloor", (-2.6, -0.04, -98.5), (104.5, 0.12, 12.6))
+    # Local access ends by Central Hall. The landscaped strip supports older checkpoints.
+    add_box("RearConnectorAsphalt", (22.5, .020, -98.5), (53.5, .040, 8.4), asphalt)
+    col_box("RearConnectorFloor", (22.5, -.04, -98.5), (53.5, .12, 12.6))
+    add_box("KalimalangLandscapeBuffer", (-25.0, .027, -98.5), (39.0, .054, 14.0), turf)
+    col_box("LandscapeBufferGround", (-25.0, -.04, -98.5), (39.0, .12, 14.0))
     for side_z in (-93.4, -103.6):
-        add_box("RearConnectorSidewalk", (-2.6, 0.045, side_z), (103.8, 0.09, 1.8), paving)
-    for i in range(42):
-        cx = -50.0 + i * 2.4
+        add_box("RearConnectorSidewalk", (22.5, .045, side_z), (53.5, .09, 1.8), paving)
+    for i in range(21):
+        cx = -2.5 + i * 2.4
         add_box("RearConnectorDash", (cx, 0.044, -98.5), (1.3, 0.008, 0.12), line_w)
-    for i in range(84):
-        cx = -50.0 + i * 1.18
+    for i in range(43):
+        cx = -2.5 + i * 1.18
         cmat = curb_w if i % 2 == 0 else curb_b
         add_box("RearCurbS", (cx, 0.075, -94.22), (1.15, 0.13, 0.15), cmat)
         add_box("RearCurbN", (cx, 0.075, -102.78), (1.15, 0.13, 0.15), cmat)
@@ -252,7 +386,8 @@ def build_viaduct_and_roads():
     # Left & Right sidewalks along the 215m road (with openings on left for Complex South Gate z=-175 and North Gate z=-265)
     for za, zb in [(-95.0, -170.2), (-179.8, -260.2), (-269.8, -316.0)]:
         add_box("OuterLeftSidewalk", (-55.8, 0.048, (za + zb) * 0.5), (2.0, 0.096, abs(zb - za)), paving)
-    add_box("OuterRightSidewalk", (-44.2, 0.048, outer_z_mid), (2.0, 0.096, outer_len), paving)
+    for za, zb in [(-95.0, -271.0), (-295.0, -316.0)]:
+        add_box("OuterRightSidewalk", (-44.2, .048, (za + zb) / 2), (2.0, .096, abs(zb - za)), paving)
 
     # Turquoise bike/shoulder line & center dashed markings (matching video frames 01, 05, 07!)
     for z in range(-102, -314, 4):
@@ -265,15 +400,18 @@ def build_viaduct_and_roads():
         is_turn = cz > -112.0
         mat_even = curb_y if is_turn else curb_w
         cmat = mat_even if idx % 2 == 0 else curb_b
-        add_box("OuterCurbR", (-45.12, 0.08, cz), (0.16, 0.14, 1.19), cmat)
+        if not -294.0 < cz < -271.0:
+            add_box("OuterCurbR", (-45.12, 0.08, cz), (0.16, 0.14, 1.19), cmat)
         if not (-179.8 < cz < -170.2 or -269.8 < cz < -260.2):
             add_box("OuterCurbL", (-54.88, 0.08, cz), (0.16, 0.14, 1.19), cmat)
 
     # Lush green roadside verge & W-beam galvanized guardrail beside Elevated Toll Viaduct (matching video frame 03 & 05!)
-    add_box("ViaductGreenVerge", (-39.2, 0.03, outer_z_mid), (8.2, 0.06, outer_len + 12.0), turf)
-    add_box("SteelGuardrailBeam", (-43.0, 0.56, outer_z_mid), (0.10, 0.24, outer_len - 8.0), steel)
-    for gz in range(-102, -314, 4):
-        add_box("GuardrailPost", (-42.95, 0.34, float(gz)), (0.08, 0.68, 0.08), steel)
+    add_box("ViaductGreenVerge", (-33.9, 0.027, outer_z_mid), (2.8, 0.054, outer_len + 12.0), turf)
+    for za, zb in [(-102.0, -272.0), (-295.0, -312.0)]:
+        add_box("SteelGuardrailBeam", (-43.0, .56, (za + zb) / 2), (.10, .24, abs(zb - za)), steel)
+    for gz in range(-102, -314, -4):
+        if not -295 < gz < -272:
+            add_box("GuardrailPost", (-42.95, 0.34, float(gz)), (0.08, 0.68, 0.08), steel)
 
     # --- C. Elevated Tollway Viaduct (Jalan Tol Layang) running overhead/alongside at x=-38.5 ---
     viaduct_x = -38.5
@@ -299,7 +437,8 @@ def build_viaduct_and_roads():
         add_cylinder_g("StreetPole", (-44.8, 3.1, float(lz)), 0.08, 6.2, steel, vertices=8)
         add_box("StreetArm", (-46.0, 6.1, float(lz)), (2.5, 0.09, 0.09), steel)
         add_box("StreetLumin", (-47.1, 6.02, float(lz)), (0.55, 0.10, 0.26), lamp_glow)
-        add_tree_g("RoadTree", -41.6, float(lz) + 9.0, rng.uniform(5.6, 7.2), trunk_mat, leaf_mats, rng, with_col=True, col_counter=cols)
+        if not -295 < lz + 9 < -271:
+            add_tree_g("RoadTree", -33.7, float(lz) + 9.0, rng.uniform(5.6, 7.2), trunk_mat, leaf_mats, rng, with_col=True, col_counter=cols)
 
     for tx in range(30, -45, -18):
         add_tree_g("RearTree", float(tx), -106.2, rng.uniform(5.2, 6.6), trunk_mat, leaf_mats, rng, with_col=True, col_counter=cols)
@@ -358,6 +497,7 @@ def build_viaduct_and_roads():
         add_box("ParkBenchLegR", (bx + 0.68, 0.23, -158.2), (0.10, 0.44, 0.46), andesite)
         add_tree_g("ComplexParkTree", bx, -152.5, 5.4, trunk_mat, leaf_mats, rng, with_col=True, col_counter=cols)
 
+    build_kalimalang(asphalt, paving, line_w, concrete, steel, turf, col_box)
     bpy.ops.wm.save_as_mainfile(filepath=str(SRC_DIR / "viaduct_corridor.blend"), compress=True)
     batch_visual_meshes(group_size_m=42.0, prefix="ViaductCorridorChunk")
     bpy.ops.export_scene.gltf(
@@ -865,8 +1005,11 @@ def build_dormitory_building():
 
 if __name__ == "__main__":
     import sys
-    only_dorm = "--dorm-only" in sys.argv
-    if not only_dorm:
+    bpy.context.preferences.filepaths.save_version = 0
+    if "--roads-only" in sys.argv:
         build_viaduct_and_roads()
-        build_house_variants()
-    build_dormitory_building()
+    else:
+        if "--dorm-only" not in sys.argv:
+            build_viaduct_and_roads()
+            build_house_variants()
+        build_dormitory_building()

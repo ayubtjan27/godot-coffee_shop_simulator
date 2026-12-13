@@ -126,6 +126,29 @@ func _run() -> void:
 			"Elevated Toll Viaduct corridor mesh chunks loaded"):
 		return
 
+	var kalimalang: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/geo/kalimalang_route.json"))
+	var route: Array = kalimalang["route"]
+	var sampled: int = 0
+	for i: int in range(1, route.size()):
+		var first := Vector3(route[i - 1][0], route[i - 1][1], route[i - 1][2])
+		var next := Vector3(route[i][0], route[i][1], route[i][2])
+		var steps: int = ceili(first.distance_to(next))
+		for step: int in range(steps):
+			var point: Vector3 = first.lerp(next, float(step) / float(steps)) - world.CAFE_SITE
+			var query := PhysicsRayQueryParameters3D.create(point + Vector3.UP * .6, point - Vector3.UP * .24, 4)
+			var hit: Dictionary = space.intersect_ray(query)
+			if not _expect(not hit.is_empty() and absf(hit["position"].y - point.y) < .23,
+					"Kalimalang route is supported at %s" % (point + world.CAFE_SITE)):
+				return
+			sampled += 1
+	var deck: Vector3 = Vector3(26.5, 4.79, -146.0) - world.CAFE_SITE
+	var underpass: Vector3 = Vector3(26.5, .03, -146.0) - world.CAFE_SITE
+	if not _expect(not space.intersect_ray(PhysicsRayQueryParameters3D.create(deck + Vector3.UP, deck - Vector3.UP, 4)).is_empty()
+			and not space.intersect_ray(PhysicsRayQueryParameters3D.create(underpass + Vector3.UP, underpass - Vector3.UP, 4)).is_empty(),
+			"Flyover Galaxy and the motorway below have separate drivable surfaces"):
+		return
+	print("KALIMALANG_ROUTE_PHYSICS_OK samples=", sampled)
+
 	for slot: int in range(2):
 		var p: String = "user://dormitory_verify_tmp_%d.cfg" % slot
 		if FileAccess.file_exists(p):

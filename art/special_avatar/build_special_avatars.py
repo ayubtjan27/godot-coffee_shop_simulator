@@ -561,19 +561,23 @@ def pose_human_clip(rig, clip_kind, t):
     s = math.sin(ph)
     c = math.cos(ph)
 
-    # Base relaxed arm down from MPFB A-pose
+    # The MPFB rest pose has an outward leg angle and pre-bent elbows.
     arm_down_l = -26.0
     arm_down_r = 26.0
+    relaxed_l, relaxed_r = -35.0, 35.0
+    leg_l, leg_r = 5.6, -5.6
 
     if clip_kind == "Idle":
         breath = math.sin(ph)
         loc_pb(rig, "torso", 0.0, 0.0, 0.004 * breath)
         rot_pb(rig, "spine_fk.002", 1.4 * breath, 0.0, 0.8 * math.sin(ph * 0.5))
         rot_pb(rig, "head", -1.2 * breath, 1.8 * math.sin(ph), 0.0)
-        rot_pb(rig, "upper_arm_fk.L", 2.0 + 1.5 * breath, 0.0, arm_down_l)
-        rot_pb(rig, "upper_arm_fk.R", 2.0 - 1.2 * breath, 0.0, arm_down_r)
-        rot_pb(rig, "forearm_fk.L", 8.0 + 1.5 * breath, 0.0, 4.0)
-        rot_pb(rig, "forearm_fk.R", 8.0 + 1.5 * breath, 0.0, -4.0)
+        rot_pb(rig, "upper_arm_fk.L", -2.0 + 1.5 * breath, 0.0, relaxed_l)
+        rot_pb(rig, "upper_arm_fk.R", -2.0 - 1.2 * breath, 0.0, relaxed_r)
+        rot_pb(rig, "forearm_fk.L", -31.0 + 1.5 * breath, 0.0, 0.0)
+        rot_pb(rig, "forearm_fk.R", -31.0 + 1.5 * breath, 0.0, 0.0)
+        rot_pb(rig, "thigh_fk.L", 4.0, 0.0, leg_l)
+        rot_pb(rig, "thigh_fk.R", 4.0, 0.0, leg_r)
 
     elif clip_kind == "Walk":
         bob = abs(c) * 0.018
@@ -582,8 +586,8 @@ def pose_human_clip(rig, clip_kind, t):
         rot_pb(rig, "spine_fk.002", 2.5, 4.2 * s, 0.0)
         rot_pb(rig, "head", -1.5, -2.0 * s, 0.0)
         # Left leg forward when s > 0 (thigh -X = forward!)
-        rot_pb(rig, "thigh_fk.L", -26.0 * s - 4.0 * max(0.0, c), 0.0, 0.0)
-        rot_pb(rig, "thigh_fk.R", 26.0 * s - 4.0 * max(0.0, -c), 0.0, 0.0)
+        rot_pb(rig, "thigh_fk.L", -23.0 * s - 3.0 * max(0.0, c), 0.0, leg_l)
+        rot_pb(rig, "thigh_fk.R", 23.0 * s - 3.0 * max(0.0, -c), 0.0, leg_r)
         knee_l = 34.0 * max(0.0, -c) + 10.0 * max(0.0, s)
         knee_r = 34.0 * max(0.0, c) + 10.0 * max(0.0, -s)
         rot_pb(rig, "shin_fk.L", knee_l, 0.0, 0.0)
@@ -591,10 +595,10 @@ def pose_human_clip(rig, clip_kind, t):
         rot_pb(rig, "foot_fk.L", -10.0 * s + 8.0 * max(0.0, -c), 0.0, 0.0)
         rot_pb(rig, "foot_fk.R", 10.0 * s + 8.0 * max(0.0, c), 0.0, 0.0)
         # Opposite arm swing (+X = forward)
-        rot_pb(rig, "upper_arm_fk.L", -20.0 * s, 0.0, arm_down_l)
-        rot_pb(rig, "upper_arm_fk.R", 20.0 * s, 0.0, arm_down_r)
-        rot_pb(rig, "forearm_fk.L", 12.0 + 10.0 * max(0.0, -s), 0.0, 3.0)
-        rot_pb(rig, "forearm_fk.R", 12.0 + 10.0 * max(0.0, s), 0.0, -3.0)
+        rot_pb(rig, "upper_arm_fk.L", -24.0 * s - 3.0, 0.0, relaxed_l)
+        rot_pb(rig, "upper_arm_fk.R", 24.0 * s - 3.0, 0.0, relaxed_r)
+        rot_pb(rig, "forearm_fk.L", -30.0 + 12.0 * max(0.0, -s), 0.0, 0.0)
+        rot_pb(rig, "forearm_fk.R", -30.0 + 12.0 * max(0.0, s), 0.0, 0.0)
 
     elif clip_kind == "Run":
         bob = 0.036 * math.cos(2.0 * ph)
@@ -602,14 +606,14 @@ def pose_human_clip(rig, clip_kind, t):
         rot_pb(rig, "torso", 8.5, -6.0 * s, 2.5 * s)
         rot_pb(rig, "spine_fk.002", 6.0, 7.5 * s, 0.0)
         rot_pb(rig, "head", -9.0, -3.0 * s, 0.0)
-        rot_pb(rig, "thigh_fk.L", -44.0 * s - 8.0 * max(0.0, c), 0.0, 0.0)
-        rot_pb(rig, "thigh_fk.R", 44.0 * s - 8.0 * max(0.0, -c), 0.0, 0.0)
+        rot_pb(rig, "thigh_fk.L", -40.0 * s - 6.0 * max(0.0, c), 0.0, leg_l)
+        rot_pb(rig, "thigh_fk.R", 40.0 * s - 6.0 * max(0.0, -c), 0.0, leg_r)
         rot_pb(rig, "shin_fk.L", 64.0 * max(0.0, -c) + 16.0, 0.0, 0.0)
         rot_pb(rig, "shin_fk.R", 64.0 * max(0.0, c) + 16.0, 0.0, 0.0)
-        rot_pb(rig, "upper_arm_fk.L", -36.0 * s + 8.0, 0.0, arm_down_l + 4.0)
-        rot_pb(rig, "upper_arm_fk.R", 36.0 * s + 8.0, 0.0, arm_down_r - 4.0)
-        rot_pb(rig, "forearm_fk.L", 58.0, 0.0, 8.0)
-        rot_pb(rig, "forearm_fk.R", 58.0, 0.0, -8.0)
+        rot_pb(rig, "upper_arm_fk.L", -38.0 * s - 8.0, 0.0, relaxed_l + 3.0)
+        rot_pb(rig, "upper_arm_fk.R", 38.0 * s - 8.0, 0.0, relaxed_r - 3.0)
+        rot_pb(rig, "forearm_fk.L", 19.0 - 13.0 * s, 0.0, 3.0)
+        rot_pb(rig, "forearm_fk.R", 19.0 + 13.0 * s, 0.0, -3.0)
 
     elif clip_kind in ("Sitting", "DrinkCoffee_Sit"):
         breath = math.sin(ph)
@@ -632,16 +636,19 @@ def pose_human_clip(rig, clip_kind, t):
             rot_pb(rig, "forearm_fk.R", 42.0, 0.0, -12.0)
 
     elif clip_kind == "Jump":
-        arc = math.sin(t * math.pi)
-        loc_pb(rig, "torso", 0.0, 0.0, 0.06 * arc)
-        rot_pb(rig, "thigh_fk.L", -24.0 * arc, 0.0, 0.0)
-        rot_pb(rig, "thigh_fk.R", -16.0 * arc, 0.0, 0.0)
-        rot_pb(rig, "shin_fk.L", 36.0 * arc, 0.0, 0.0)
-        rot_pb(rig, "shin_fk.R", 28.0 * arc, 0.0, 0.0)
-        rot_pb(rig, "upper_arm_fk.L", 28.0 * arc, 0.0, arm_down_l + 10.0 * arc)
-        rot_pb(rig, "upper_arm_fk.R", 28.0 * arc, 0.0, arm_down_r - 10.0 * arc)
-        rot_pb(rig, "forearm_fk.L", 24.0 * arc, 0.0, 0.0)
-        rot_pb(rig, "forearm_fk.R", 24.0 * arc, 0.0, 0.0)
+        lift = math.sin(t * math.pi) ** 2
+        landing = max(0.0, math.sin(math.pi * (t - 0.74) / 0.26)) if t > 0.74 else 0.0
+        swing = 27.0 * math.sin(2.0 * math.pi * t) * math.sin(math.pi * t)
+        loc_pb(rig, "torso", 0.0, 0.0, -0.06 * landing)
+        rot_pb(rig, "spine_fk.002", 7.0 * landing, 0.0, 0.0)
+        rot_pb(rig, "thigh_fk.L", -26.0 * lift - 12.0 * landing, 0.0, leg_l)
+        rot_pb(rig, "thigh_fk.R", -13.0 * lift - 12.0 * landing, 0.0, leg_r)
+        rot_pb(rig, "shin_fk.L", 38.0 * lift + 26.0 * landing, 0.0, 0.0)
+        rot_pb(rig, "shin_fk.R", 49.0 * lift + 26.0 * landing, 0.0, 0.0)
+        rot_pb(rig, "upper_arm_fk.L", swing + 11.0 * lift, 0.0, relaxed_l + 5.0 * lift)
+        rot_pb(rig, "upper_arm_fk.R", swing - 8.0 * lift, 0.0, relaxed_r - 5.0 * lift)
+        rot_pb(rig, "forearm_fk.L", -31.0 + 31.0 * lift, 0.0, 0.0)
+        rot_pb(rig, "forearm_fk.R", -31.0 + 39.0 * lift, 0.0, 0.0)
 
     elif clip_kind in ("RpgHoldIdle", "RpgHoldWalk"):
         if clip_kind.endswith("Walk"):
@@ -706,10 +713,12 @@ def pose_human_clip(rig, clip_kind, t):
             rot_pb(rig, "forearm_fk.R", 68.0, 0.0, -12.0 + 16.0 * wave)
 
 
-def author_human_animations(rig, include_rpg=True, include_female_aliases=False):
+def author_human_animations(rig, include_rpg=True, include_female_aliases=False, locomotion_only=False):
     set_fk_mode_human(rig)
     if not rig.animation_data:
         rig.animation_data_create()
+    for track in rig.animation_data.nla_tracks:
+        track.mute = True
 
     control_names = [
         b for b in (
@@ -721,15 +730,15 @@ def author_human_animations(rig, include_rpg=True, include_female_aliases=False)
 
     clip_defs = [
         ("Idle", 48, 8),
-        ("Walk", 24, 6),
-        ("Run", 18, 6),
+        ("Walk", 24, 12),
+        ("Run", 18, 12),
+        ("Jump", 22, 14),
         ("Sitting", 48, 6),
         ("DrinkCoffee_Sit", 64, 8),
         ("Wave", 36, 9),
     ]
     if include_rpg:
         clip_defs.extend([
-            ("Jump", 22, 6),
             ("RpgHoldIdle", 48, 6),
             ("RpgHoldWalk", 24, 6),
             ("RpgCrouchIdle", 48, 6),
@@ -747,10 +756,19 @@ def author_human_animations(rig, include_rpg=True, include_female_aliases=False)
         prefixes.append("HumanArmature|Female_")
 
     for clip_kind, total_frames, step_count in clip_defs:
+        if locomotion_only and clip_kind not in {"Idle", "Walk", "Run", "Jump", "RpgHoldIdle", "RpgHoldWalk"}:
+            continue
         for prefix in prefixes:
             if prefix == "HumanArmature|Female_" and clip_kind.startswith("Rpg"):
                 continue
             full_name = prefix + clip_kind
+            if locomotion_only:
+                old_track = rig.animation_data.nla_tracks.get(full_name)
+                if old_track:
+                    old_action = old_track.strips[0].action
+                    rig.animation_data.nla_tracks.remove(old_track)
+                    if not old_action.users:
+                        bpy.data.actions.remove(old_action)
             act = bpy.data.actions.new(full_name)
             rig.animation_data.action = act
             if hasattr(act, "slots"):
@@ -1573,4 +1591,14 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--locomotion-only" in sys.argv:
+        bpy.context.preferences.filepaths.save_version = 0
+        for slug in ("ayub_tjan", "dr_rio", "mom_illa", "sara_gabriella"):
+            bpy.ops.wm.open_mainfile(filepath=str(SRC_DIR / f"{slug}.blend"))
+            rig = bpy.data.objects["HumanArmature"]
+            female_aliases = "HumanArmature|Female_Idle" in rig.animation_data.nla_tracks
+            include_rpg = "HumanArmature|Man_RpgHoldWalk" in rig.animation_data.nla_tracks
+            author_human_animations(rig, include_rpg, female_aliases, locomotion_only=True)
+            save_blend_and_export_glb(rig, slug)
+    else:
+        main()

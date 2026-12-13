@@ -19,7 +19,9 @@ const ROOM_101_WARDROBE_SPOT := DORM_SITE + Vector3(4.65, 0.15, 13.40)
 const ROOM_101_BOUNDS := Rect2(-94.6, -187.8, 4.2, 4.1)
 const DORM_BUILDING_BOUNDS := Rect2(-102.2, -219.0, 12.4, 38.5)
 const COMPLEX_BOUNDS := Rect2(-236.0, -314.0, 182.0, 190.0)
-const VIADUCT_ROAD_BOUNDS := Rect2(-57.0, -316.0, 104.0, 224.0)
+const KALIMALANG_BOUNDS := Rect2(-57.0, -316.0, 38.0, 224.0)
+const LAGOON_BOUNDS := Rect2(-19.0, -220.0, 40.0, 52.0)
+const FLYOVER_BOUNDS := Rect2(-20.0, -153.0, 94.0, 62.0)
 
 var dorm_root: Node3D
 var corridor_root: Node3D
@@ -87,8 +89,12 @@ func location_label_for(city_pos: Vector3) -> String:
 		return "Kosan Griya Galaxy  ·  Lantai 1 (Kamar 101–120)"
 	if COMPLEX_BOUNDS.has_point(pt):
 		return "Komplek Perumahan Griya Galaxy"
-	if VIADUCT_ROAD_BOUNDS.has_point(pt):
-		return "Jalan Tol Layang Luar"
+	if LAGOON_BOUNDS.has_point(pt):
+		return "Lagoon"
+	if FLYOVER_BOUNDS.has_point(pt):
+		return "Flyover Galaxy" if city_pos.y >= 0.40 else "Akses Taman Galaxy"
+	if KALIMALANG_BOUNDS.has_point(pt):
+		return "Putaran Lagoon" if pt.y <= -272.0 else "Jalan Kalimalang"
 	return ""
 
 
@@ -251,9 +257,14 @@ func _door_number_label(parent: Node3D, text: String, at: Vector3, yaw: float) -
 
 
 func _mount_wayfinding_signs() -> void:
-	_sign("←  TOL LAYANG & KOMPLEK KOSAN", Vector3(38.0, 2.4, -93.0), 32)
-	_sign("↑  BELOK KANAN KE KOMPLEK GRIYA GALAXY (200 M)", Vector3(-46.0, 2.5, -98.5), 30)
 	_sign("KOMPLEK GRIYA GALAXY", Vector3(-57.5, 5.3, -175.0), 42)
+	_sign("←  PUTARAN LAGOON", Vector3(-55.0, 2.5, -179.0), 32)
+	_sign("PUTAR BALIK  ·  LAGOON", Vector3(-54.5, 2.5, -270.0), 40)
+	_sign("LAGOON", Vector3(-6.0, 3.7, -182.8), 46)
+	_sign("JALAN KALIMALANG  ·  GALAXY", Vector3(-20.0, 2.9, -216.0), 35)
+	_sign("←  GALAXY  ·  FLYOVER", Vector3(-20.0, 3.1, -159.5), 35)
+	_sign("FLYOVER GALAXY  ·  COFFEE SHOP", Vector3(7.0, 5.4, -151.5), 34)
+	_sign("↑  TAMAN GALAXY  ·  COFFEE SHOP", Vector3(50.0, 2.7, -101.0), 34)
 	_sign("KOSAN GRIYA GALAXY  ·  4 LANTAI (60 KAMAR)", DORM_SITE + Vector3(0.0, 4.1, 18.2), 34)
 	_sign("KAMAR 101  ·  AYUB TJAN", DORM_SITE + Vector3(1.12, 2.45, 12.20), 22)
 	_sign("LT. 4  ·  ROOFTOP & AREA JEMURAN", DORM_SITE + Vector3(0.0, 11.4, -12.8), 28)

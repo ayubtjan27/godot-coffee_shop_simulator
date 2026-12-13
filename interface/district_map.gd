@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const NAV := preload("res://interface/gameplay_nav.gd")
 const DATA_PATH := "res://world/geo/galaxy_roads.json"
+const KALIMALANG_PATH := "res://world/geo/kalimalang_route.json"
 const CAFE_POINT := Vector2(28, -28.5)
 const PLACES := [
 	{"name": "Coffee Shop", "point": CAFE_POINT, "color": Color("#f6ce6c")},
@@ -19,7 +20,7 @@ class MapPlot extends Control:
 	const ROAD_SCALES := {"bridge": 1.62, "arterial": 1.58, "avenue": 1.45,
 		"collector": 1.16, "local": .76, "alley": .53}
 	const ROAD_LABELS := ["Jalan Taman Galaksi Raya", "Jalan Jakasampurna", "Cikunir Raya",
-		"Jalan Galaxie II", "Jalan Arjuna", "Jalan Sedap Malam", "Jalan Matahari Raya"]
+		"Jalan Galaxie II", "Jalan Arjuna", "Jalan Sedap Malam", "Jalan Matahari Raya", "Jalan Kalimalang"]
 
 	var roads: Array[Dictionary] = []
 	var places: Array = []
@@ -28,11 +29,13 @@ class MapPlot extends Control:
 	var player: Vector2
 	var heading: float
 	var waypoint := Vector2.INF
+	var guidance := PackedVector2Array()
 	var wide: bool
 	var zoom: float = 1.0
 	var _press_position: Vector2
 	var _dragging: bool
 	var _down: bool
+	var _touch_index: int = -1
 
 	func _scale() -> float:
 		if not wide:
@@ -101,8 +104,14 @@ class MapPlot extends Control:
 				draw_string(font, point + Vector2(10, -4), place["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, hue)
 		if waypoint.is_finite():
 			var goal: Vector2 = project(waypoint)
-			var from: Vector2 = project(player)
-			draw_dashed_line(from, goal, Color("#b5e2d5"), 1.75, 6.0, true, true)
+			if guidance.is_empty():
+				draw_dashed_line(project(player), goal, Color("#b5e2d5"), 1.75, 6.0, true, true)
+			else:
+				var line := PackedVector2Array()
+				for pt: Vector2 in guidance:
+					line.append(project(pt))
+				draw_polyline(line, Color("#172d31"), 5.0, true)
+				draw_polyline(line, Color("#79e3c2"), 2.6, true)
 			draw_arc(goal, 7.0, 0.0, TAU, 28, Color("#a6ead6"), 2.0, true)
 		var player_icon: Vector2 = project(player)
 		var nose: Vector2 = Vector2(0, 1).rotated(-heading)
@@ -120,23 +129,44 @@ class MapPlot extends Control:
 			draw_string(font, Vector2(10, size.y - 13), "© OSM", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, FONT_COLOR)
 
 	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				_press_position = event.position
-				_down = true
-				_dragging = false
-			elif _down:
-				_down = false
-				if not _dragging:
-					point_selected.emit((event.position - size * .5) / _scale() + focus)
+		if event is InputEventScreenTouch:
+			if event.pressed and _touch_index < 0:
+				_touch_index = event.index
+				_begin_pointer(event.position)
+			elif not event.pressed and event.index == _touch_index:
+				_touch_index = -1
+				_end_pointer(event.position, event.canceled)
 			accept_event()
-		elif event is InputEventMouseMotion and wide and _down:
-			if _dragging or event.position.distance_to(_press_position) > 7.0:
-				_dragging = true
-				focus -= event.relative / _scale()
-				focus = focus.clamp(bounds.position, bounds.end)
-				queue_redraw()
+		elif event is InputEventScreenDrag and event.index == _touch_index:
+			_pan(event.position, event.relative)
 			accept_event()
+		elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION and _touch_index < 0:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+				if event.pressed:
+					_begin_pointer(event.position)
+				else:
+					_end_pointer(event.position, false)
+				accept_event()
+			elif event is InputEventMouseMotion and _down:
+				_pan(event.position, event.relative)
+				accept_event()
+
+	func _begin_pointer(point: Vector2) -> void:
+		_press_position = point
+		_down = true
+		_dragging = false
+
+	func _end_pointer(point: Vector2, canceled: bool) -> void:
+		if _down and not _dragging and not canceled:
+			_down = false
+			point_selected.emit((point - size * .5) / _scale() + focus)
+		_down = false
+
+	func _pan(point: Vector2, relative: Vector2) -> void:
+		if wide and (_dragging or point.distance_to(_press_position) > 7.0):
+			_dragging = true
+			focus = (focus - relative / _scale()).clamp(bounds.position, bounds.end)
+			queue_redraw()
 
 
 var avatar: CharacterBody3D
@@ -148,6 +178,8 @@ var _map_bounds := Rect2(-392, -430, 797, 819)
 var _last_position := Vector2.INF
 var _last_rotation: float = INF
 var _redraw_timer: float = 0.0
+var _places: Array = PLACES.duplicate()
+var _kalimalang_route := PackedVector2Array()
 
 
 func _ready() -> void:
@@ -156,6 +188,12 @@ func _ready() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	var kalimalang: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(KALIMALANG_PATH))
+	for place: Dictionary in kalimalang.get("places", []):
+		var point: Array = place["point"]
+		_places.append({"name": place["name"], "point": Vector2(point[0], point[1]), "color": Color("#a8c8ca")})
+	for point: Array in kalimalang.get("route", []):
+		_kalimalang_route.append(Vector2(point[0], point[2]))
 	var margin: Vector4 = NAV.safe_insets(get_viewport())
 	var mini_panel := PanelContainer.new()
 	mini_panel.name = "DistrictMinimap"
@@ -173,7 +211,7 @@ func _ready() -> void:
 	caption.tooltip_text = "Buka peta distrik"
 	column.add_child(caption)
 
-	var features: Array[Dictionary] = _read_roads()
+	var features: Array[Dictionary] = _read_roads(kalimalang)
 	_mini = _plot(features, false)
 	_mini.custom_minimum_size = Vector2(240, 150)
 	_mini.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -203,6 +241,7 @@ func _ready() -> void:
 	toolbar.add_child(NAV.button("−", _zoom.bind(.80)))
 	toolbar.add_child(NAV.button("+", _zoom.bind(1.25)))
 	toolbar.add_child(NAV.button("Lokasi saya", _recenter))
+	toolbar.add_child(NAV.button("Rute kosan", _show_kalimalang_route))
 	toolbar.add_child(NAV.button("Hapus tanda", _clear_waypoint))
 	toolbar.add_child(NAV.button("Tutup", _toggle, "", true))
 	var maps := HBoxContainer.new()
@@ -238,7 +277,7 @@ func _map_sidebar() -> PanelContainer:
 	contents.add_theme_constant_override("separation", 8)
 	card.add_child(contents)
 	contents.add_child(NAV.label("Tujuan", 19))
-	for place: Dictionary in PLACES:
+	for place: Dictionary in _places:
 		var button: Button = NAV.button(place["name"], _focus_place.bind(place["point"]))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.add_theme_color_override("font_color", place["color"])
@@ -310,16 +349,17 @@ func _plot(features: Array[Dictionary], expanded: bool) -> MapPlot:
 	var plot := MapPlot.new()
 	plot.clip_contents = true
 	plot.roads = features
-	plot.places = PLACES
+	plot.places = _places
 	plot.bounds = _map_bounds
 	plot.wide = expanded
 	return plot
 
 
-func _read_roads() -> Array[Dictionary]:
+func _read_roads(kalimalang: Dictionary) -> Array[Dictionary]:
 	var extract: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
 	var result: Array[Dictionary] = []
-	for item: Dictionary in extract.get("roads", []):
+	var features: Array = extract.get("roads", []) + kalimalang.get("roads", [])
+	for item: Dictionary in features:
 		var points := PackedVector2Array()
 		for pair: Array in item["points"]:
 			points.append(Vector2(pair[0], pair[1]))
@@ -335,6 +375,8 @@ func _set_waypoint(point: Vector2) -> void:
 		return
 	_mini.waypoint = point
 	_large.waypoint = point
+	_mini.guidance = PackedVector2Array()
+	_large.guidance = PackedVector2Array()
 	_mini.queue_redraw()
 	_large.queue_redraw()
 
@@ -342,8 +384,20 @@ func _set_waypoint(point: Vector2) -> void:
 func _clear_waypoint() -> void:
 	_mini.waypoint = Vector2.INF
 	_large.waypoint = Vector2.INF
+	_mini.guidance = PackedVector2Array()
+	_large.guidance = PackedVector2Array()
 	_mini.queue_redraw()
 	_large.queue_redraw()
+
+
+func _show_kalimalang_route() -> void:
+	if _kalimalang_route.is_empty():
+		return
+	_set_waypoint(_kalimalang_route[-1])
+	_mini.guidance = _kalimalang_route
+	_large.guidance = _kalimalang_route
+	_large.focus = Vector2(-14.0, -156.0)
+	_large.zoom = 1.9
 
 
 func _zoom(multiplier: float) -> void:

@@ -33,6 +33,8 @@ const REAR_EXIT: Array[Vector3] = [
 ]
 const CAMPUS_TRIPS: Array[String] = ["parking", "basement", "dropoff", "parking", "basement", "dropoff"]
 const CAMPUS_CROSSING := Rect2(11.2, 6.4, 12.2, 40.5)
+const SCOOTER_WHEEL_RADIUS := .251
+const SCOOTER_MAX_LEAN := deg_to_rad(22.0)
 const APPROACH_SPEED := 2.1
 const COLORS: Array[Color] = [Color("#77796c"), Color("#426071"), Color("#c2beb4"), Color("#6b3530"), Color("#353e46")]
 const MOTOR_COLORS: Array[Color] = [Color("#b42e26"), Color("#b4bdb9"), Color("#203348"), Color("#2b3a34"), Color("#745573")]
@@ -204,13 +206,15 @@ func _dispatch_campus_traffic() -> void:
 	var stop_progress: float = road.curve.get_closest_offset(stop)
 	var inside: float = road.curve.get_closest_offset(CAMPUS_ENTRANCE.back())
 	var exit_gate: float = road.curve.get_closest_offset(CAMPUS_EXIT.front())
-	var advance: Callable = _vehicle_progress(_campus_vehicle, vehicle, not bike)
+	var advance: Callable = _campus_motor_progress(_campus_vehicle, vehicle) if bike else _vehicle_progress(_campus_vehicle, vehicle, true)
 	vehicle.hide()
 	await _wait_for_gate(inside / 3.7)
 	vehicle.show()
 	await _drive_campus(advance, 0.0, inside, 3.7)
 	_gate_reserved = false
 	await _drive_campus(advance, inside, stop_progress, 3.7)
+	if bike:
+		vehicle.create_tween().set_trans(Tween.TRANS_SINE).tween_property(vehicle, "rotation:z", 0.0, .28)
 	await get_tree().create_timer(5.4 if trip == "dropoff" else 7.8, false).timeout
 	await _drive_campus(advance, stop_progress, exit_gate, 3.7)
 	await _wait_for_gate((distance - exit_gate) / 4.5)
@@ -302,7 +306,30 @@ func _vehicle_progress(follower: PathFollow3D, vehicle: Node3D, steer: bool = fa
 			wheel.rotation = Vector3(roll, steer_angle, 0.0)
 
 
+func _campus_motor_progress(follower: PathFollow3D, motor: Node3D) -> Callable:
+	var front: Node3D = motor.find_child("WheelFront", true, false) as Node3D
+	var rear: Node3D = motor.find_child("WheelRear", true, false) as Node3D
+	var path: Path3D = follower.get_parent() as Path3D
+	var previous_progress: Array[float] = [0.0]
+	return func(progress: float) -> void:
+		follower.progress = progress
+		var roll := fposmod(progress / SCOOTER_WHEEL_RADIUS, TAU)
+		front.rotation.x = roll
+		rear.rotation.x = roll
+		var delta := maxf(get_process_delta_time(), .001)
+		var speed := (progress - previous_progress[0]) / delta
+		var curvature := _path_curvature(path.curve, progress)
+		var lean := clampf(-atan(speed * speed * curvature / 9.81), -SCOOTER_MAX_LEAN, SCOOTER_MAX_LEAN)
+		# The rider is attached to the scooter, so hands and feet keep their grip through the lean.
+		motor.rotation.z = lerpf(motor.rotation.z, lean, 1.0 - exp(-11.0 * delta))
+		previous_progress[0] = progress
+
+
 func _wheel_steering(curve: Curve3D, progress: float) -> float:
+	return clampf(atan(2.50 * _path_curvature(curve, progress)), deg_to_rad(-34.0), deg_to_rad(34.0))
+
+
+func _path_curvature(curve: Curve3D, progress: float) -> float:
 	var start: float = maxf(0, progress - .72)
 	var finish: float = minf(curve.get_baked_length(), progress + .72)
 	var from: Vector3 = curve.sample_baked_with_rotation(start).basis.z
@@ -310,7 +337,7 @@ func _wheel_steering(curve: Curve3D, progress: float) -> float:
 	from.y = 0
 	to.y = 0
 	var turn: float = from.signed_angle_to(to, Vector3.UP)
-	return clampf(atan2(2.50 * turn, finish - start), deg_to_rad(-34.0), deg_to_rad(34.0))
+	return turn / (finish - start)
 
 
 func _ramp_position(x: float, z: float) -> Vector3:

@@ -6,6 +6,7 @@ signal pinch_zoom_requested(pinch_delta: float)
 var _pointer_index := -1
 var _touches: Dictionary = {}
 var _last_pinch_distance := 0.0
+var _mouse_dragging := false
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -36,6 +37,15 @@ func _gui_input(event: InputEvent) -> void:
 			_last_pinch_distance = next_dist
 			accept_event()
 		elif event.index == _pointer_index:
+			orbit_requested.emit(event.relative)
+			accept_event()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_mouse_dragging = event.pressed and _touches.is_empty()
+			accept_event()
+	elif event is InputEventMouseMotion and _mouse_dragging and _touches.is_empty():
+		_mouse_dragging = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+		if _mouse_dragging:
 			orbit_requested.emit(event.relative)
 			accept_event()
 
