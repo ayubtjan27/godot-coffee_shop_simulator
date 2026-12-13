@@ -58,13 +58,19 @@ func _clear_melati_site(district: Node3D) -> void:
 
 
 func _open_coffee_corridor(district: Node3D) -> void:
-	const SETBACKS := {1: -5.0, 2: 13.0, 3: 13.0, 7: -5.0}
+	const SETBACKS := {0: Vector3(-13,0,0), 1: Vector3(27,0,0), 2: Vector3(13,0,0),
+		3: Vector3(13,0,0), 6: Vector3(-19,0,0), 7: Vector3(-30.4,0,-4.5)}
 	for index: int in SETBACKS:
 		for part: String in ["CityBlock_%d" % index, "Physics_CityBlock_%d" % index,
-				"Windows_%d" % index, "RoofParapet_%03d" % index, "Detail_CityBlock_%d" % index]:
+				"Windows_%d" % index, "RoofParapet" if index == 0 else "RoofParapet_%03d" % index,
+				"Detail_CityBlock_%d" % index]:
 			var building_part: Node3D = district.get_node_or_null(NodePath(part)) as Node3D
 			if is_instance_valid(building_part):
-				building_part.position.x += SETBACKS[index]
+				building_part.position += SETBACKS[index]
+	for tag: String in ["Coffee Entrance Tree", "Physics_Tree trunk_001"]:
+		var tree: Node3D = district.get_node_or_null(NodePath(tag)) as Node3D
+		if is_instance_valid(tree):
+			tree.position += Vector3(-4.15, 0, 6.30)
 	for tag: String in ["Physics_Tree trunk_003", "Physics_Tree trunk_004"]:
 		var trunk: Node = district.get_node_or_null(NodePath(tag))
 		if is_instance_valid(trunk):

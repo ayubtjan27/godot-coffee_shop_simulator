@@ -96,7 +96,8 @@ func save_checkpoint() -> void:
 	if not is_instance_valid(_avatar) or changing_zone or _avatar.position.y < -0.5:
 		return
 	var zone: String = active_zone
-	if zone != PlayerState.CAFE_ZONE:
+	# The city checkpoint already supports the floors above the original café height.
+	if zone != PlayerState.CAFE_ZONE or _avatar.global_position.y >= 9.0:
 		zone = PlayerState.HUB_ZONE if absf(_avatar.position.x) < 6.0 and absf(_avatar.position.z) < 5.0 else PlayerState.CITY_ZONE
 	if is_instance_valid(district):
 		if district.escort_in_progress():

@@ -75,6 +75,16 @@ class MapPlot extends Control:
 				if Rect2(Vector2(18, 22), size - Vector2(135, 44)).has_point(mark):
 					names.append({"point": mark, "caption": caption})
 					seen_labels[caption] = true
+		for footprint: Array in [
+			[Rect2(-7,-31,14,36), Color("#49554f")], [Rect2(-24.4,-39.9,11.4,15.1), Color("#484744")],
+			[Rect2(-7,-36.5,14,5.5), Color("#385c47")], [Rect2(-19,12.5,26,7), Color("#385c47")],
+			[Rect2(-8.88,-48.7,21.01,12.18), Color("#3f4545")], [Rect2(7.02,-40.7,5.08,57.04), Color("#697179")],
+			[Rect2(-12.53,-41.05,5.47,25.45), Color("#697179")], [Rect2(-13,-30.28,6.0,2.17), Color("#7f796c")],
+		]:
+			var site: Rect2 = footprint[0]
+			var site_bounds := Rect2(site.position + CAFE_POINT, site.size)
+			if site_bounds.intersects(visible_world):
+				draw_rect(Rect2(project(site_bounds.position), site.size * scale_now), footprint[1])
 		var font: Font = ThemeDB.fallback_font
 		for caption: Dictionary in names:
 			draw_string(font, caption["point"] + Vector2(4, -5), caption["caption"], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#b8c5c9"))

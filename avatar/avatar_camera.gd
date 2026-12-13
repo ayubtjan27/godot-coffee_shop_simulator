@@ -15,8 +15,11 @@ const STANDING_PIVOT_HEIGHT := 1.56
 const SITTING_PIVOT_HEIGHT := 1.24
 const CAMERA_SPHERE_RADIUS := 0.25
 const CEILING_CHECK_HEIGHT := 1.45
+const TPP_WALL_CLEARANCE := 2.10
+const TPP_WALL_ANGLES := [PI / 6.0, PI / 3.0, PI / 2.0, 2.0 * PI / 3.0, 5.0 * PI / 6.0]
 
 var city_mode: bool = false
+var tpp_wall_avoidance: bool = false
 var _movement_reference_yaw := 0.0
 var _stance_camera_offset: float = 0.0
 var _block_manual_movement: bool = false
@@ -36,6 +39,7 @@ var _wheel_sensitivity := 1.0
 var _is_sitting := false
 var _camera_distance := DEFAULT_CAMERA_DISTANCE
 var _effective_camera_distance := DEFAULT_CAMERA_DISTANCE
+var _tpp_wall_yaw := 0.0
 var _camera_pivot: Node3D
 var _spring_arm: SpringArm3D
 var _camera_shapecast: ShapeCast3D
@@ -250,6 +254,7 @@ func _update_camera() -> void:
 
 	# Mode 1: First Person (Hands / Eyes)
 	if _camera_view_mode == "first_person_hands":
+		_tpp_wall_yaw = 0.0
 		var eye_h: float = SITTING_PIVOT_HEIGHT if _is_sitting else 1.58 + _stance_camera_offset
 		var forward_flat := Vector3(0.0, 0.0, 1.0).rotated(Vector3.UP, _camera_yaw)
 		var eye_pos := global_position + Vector3(0.0, eye_h, 0.0) + forward_flat * 0.10 + _fpp_body_lean_offset
@@ -288,11 +293,21 @@ func _update_camera() -> void:
 		_spring_arm.spring_length = desired_distance
 	var safe_distance := desired_distance
 	if is_inside_tree() and is_instance_valid(_camera_shapecast) and get_world_3d() != null:
-		_camera_shapecast.target_position = orbit_dir_local * desired_distance
-		_camera_shapecast.force_shapecast_update()
-		if _camera_shapecast.is_colliding():
-			var safe_fraction := _camera_shapecast.get_closest_collision_safe_fraction()
-			safe_distance = maxf(0.38, desired_distance * safe_fraction - 0.05)
+		safe_distance = _camera_clearance(orbit_dir_local, desired_distance)
+		if is_tpp and (tpp_wall_avoidance or _tpp_wall_yaw != 0.0):
+			var target_yaw := 0.0
+			var clearance := minf(desired_distance, TPP_WALL_CLEARANCE)
+			if tpp_wall_avoidance and safe_distance < clearance:
+				target_yaw = _tpp_open_side(orbit_dir_local, desired_distance, safe_distance, clearance)
+			var weight := 1.0 - exp(-14.0 * get_physics_process_delta_time())
+			_tpp_wall_yaw = lerp_angle(_tpp_wall_yaw, target_yaw, weight)
+			if absf(angle_difference(_tpp_wall_yaw, target_yaw)) < .01:
+				_tpp_wall_yaw = target_yaw
+			if _tpp_wall_yaw != 0.0:
+				orbit_dir_local = orbit_dir_local.rotated(Vector3.UP, _tpp_wall_yaw)
+				safe_distance = _camera_clearance(orbit_dir_local, desired_distance)
+		else:
+			_tpp_wall_yaw = 0.0
 	_effective_camera_distance = safe_distance
 	var cam_local := orbit_dir_local * safe_distance
 	var min_local_y := (global_position.y + 0.25) - face_pivot.y
@@ -313,3 +328,31 @@ func _update_camera() -> void:
 
 	if is_inside_tree():
 		_camera.look_at(_camera_pivot.global_position, Vector3.UP)
+
+
+func _camera_clearance(direction: Vector3, distance: float) -> float:
+	_camera_shapecast.target_position = direction * distance
+	_camera_shapecast.force_shapecast_update()
+	if _camera_shapecast.is_colliding():
+		var safe_fraction := _camera_shapecast.get_closest_collision_safe_fraction()
+		return maxf(0.38, distance * safe_fraction - 0.05)
+	return distance
+
+
+func _tpp_open_side(direction: Vector3, distance: float, current_clearance: float, wanted: float) -> float:
+	# Retain the current side while it still has room so the orbit stays stable along a wall.
+	if _tpp_wall_yaw != 0.0 and _camera_clearance(direction.rotated(Vector3.UP, _tpp_wall_yaw), distance) >= wanted:
+		return _tpp_wall_yaw
+	var preferred_side := -1.0 if _tpp_wall_yaw < 0.0 else 1.0
+	var best_yaw := 0.0
+	var best_clearance := current_clearance
+	for angle: float in TPP_WALL_ANGLES:
+		for side: float in [preferred_side, -preferred_side]:
+			var yaw := angle * side
+			var clearance := _camera_clearance(direction.rotated(Vector3.UP, yaw), distance)
+			if clearance >= wanted:
+				return yaw
+			if clearance > best_clearance:
+				best_yaw = yaw
+				best_clearance = clearance
+	return best_yaw

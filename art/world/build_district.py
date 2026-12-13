@@ -5,6 +5,7 @@ from math import cos, pi, sin
 from random import Random
 
 import bpy
+import bmesh
 import numpy as np
 from mathutils import Vector
 
@@ -163,6 +164,8 @@ leaf_materials = [material(f"Canopy {i}", color, .92) for i, color in enumerate(
     (.09, .17, .09), (.14, .24, .11), (.19, .29, .13)))]
 
 terrain = bpy.data.collections["open_world_terrain"]
+# Ground-level cut above the Coffee Shop basement driveway, in district coordinates.
+ramp_cut = (15.47, 20.94, 44.10, 69.55)
 for obj in list(terrain.objects):
     if obj.name.startswith(("RoadNorth", "RoadEast")):
         assign(obj, asphalt)
@@ -177,6 +180,22 @@ for obj in list(terrain.objects):
         collider(obj.name, tuple(obj.location), tuple(obj.dimensions * .96))
     elif obj.name.startswith("Windows_"):
         assign(obj, office_glass)
+    if obj.name in ("CityGround","RegionalGround"):
+        x0, x1, y0, y1 = ramp_cut
+        cutter = box("Basement grading volume", ((x0+x1)/2, (y0+y1)/2, -.24),
+                     (x1-x0, y1-y0, 3))
+        cut = obj.modifiers.new("Coffee Shop ramp opening", "BOOLEAN")
+        cut.operation = "DIFFERENCE"
+        cut.object = cutter
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.modifier_apply(modifier=cut.name)
+        bpy.data.objects.remove(cutter, do_unlink=True)
+        surface = bmesh.new()
+        surface.from_mesh(obj.data)
+        bottom = [face for face in surface.faces if face.normal.z < -.95]
+        bmesh.ops.delete(surface, geom=bottom, context="FACES_ONLY")
+        surface.to_mesh(obj.data)
+        surface.free()
 
 for name in ("building_starter_hub", "building_coffee_shop"):
     collection = bpy.data.collections[name]
@@ -302,6 +321,9 @@ for x, y, height in [
     if x in (42.0, 46.3):
         for obj in set(detail.objects) - prior:
             asset_groups[obj.name] = "Coffee Shop Road Trees"
+    elif x == 37.7:
+        for obj in set(detail.objects) - prior:
+            asset_groups[obj.name] = "Coffee Entrance Tree"
 
 for x in [-23, -13, 13, 23]:
     for y in [-5, 5]:
@@ -355,7 +377,12 @@ for col in bpy.data.collections:
             collider(obj.name, tuple(obj.location), tuple(obj.dimensions * .99))
 
 # Broad ground collision and simple outer limits sit below the visible landscape.
-collider("Regional ground", (0, 0, -.482), (1200, 1200, 1))
+for x0, x1, y0, y1 in [
+    (-600, ramp_cut[0], -600, 600), (ramp_cut[1], 600, -600, 600),
+    (ramp_cut[0], ramp_cut[1], -600, ramp_cut[2]),
+    (ramp_cut[0], ramp_cut[1], ramp_cut[3], 600),
+]:
+    collider("Regional ground", ((x0+x1)/2, (y0+y1)/2, -.482), (x1-x0, y1-y0, 1))
 threshold = collider("Coffee Shop threshold ramp", (28, 12.28, .015), (2.43, 1.10, .06))
 threshold.rotation_euler.x = .08
 for edge in [-598.5, 598.5]:

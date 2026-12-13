@@ -47,11 +47,14 @@ var _move_target := Vector3.ZERO
 var _route_waypoints: Array[Vector3] = []
 var _route_waypoint_index := 0
 var _direct_stair_route := false
+var _campus_workshop_walk := false
 var _remaining_wait_minutes := 200
 var _self_service_duration := 0.0
 var _self_service_visits := 0
 var _self_service_repeat := false
 var _is_academy_visitor := false
+const CAMPUS_CLASSROOM := Vector3(-3.47, .027, -23.91)
+const CAMPUS_SELF_SERVICE := Vector3(4.35, .027, -23.91)
 var _active_chair_bodies: Array = []
 
 var _stuck_check_timer := 0.0
@@ -114,6 +117,8 @@ func set_weather_arrival_gear(weather_name: String) -> void:
 
 
 func _is_indoor_position(pos: Vector3) -> bool:
+	if is_instance_valid(_cafe) and _cafe.district_shared and pos.z >= -30.95 and pos.z < -6.88:
+		return absf(pos.x) < 6.9
 	return pos.x >= -18.9 and pos.x <= 6.88 and pos.z >= -6.88 and pos.z <= 4.78
 
 
@@ -376,7 +381,7 @@ func start_self_service(target: Vector3) -> void:
 	}
 	_self_service_repeat = _self_service_visits > 0
 	set_order_bubble("%s\nSELF-SERVICE" % customer_name)
-	move_to(target, "self_service_travel")
+	move_to(CAMPUS_SELF_SERVICE if is_instance_valid(_cafe) and _cafe.district_shared else target, "self_service_travel")
 
 
 func start_academy_workshop(target: Vector3) -> void:
@@ -388,7 +393,7 @@ func start_academy_workshop(target: Vector3) -> void:
 		"serving": "dine_in",
 	}
 	set_order_bubble("%s\nCOFFEE ACADEMY" % customer_name)
-	move_to(target, "self_service_travel")
+	move_to(CAMPUS_CLASSROOM if is_instance_valid(_cafe) and _cafe.district_shared else target, "self_service_travel")
 
 
 func _finish_self_service() -> void:
@@ -406,7 +411,7 @@ func _finish_self_service() -> void:
 		_idle_time = 0.0
 		_self_service_duration = _random.randf_range(8.0, 18.0)
 		return
-	if _random.randf() < 0.7 and is_instance_valid(_cafe):
+	if _random.randf() < 0.7 and is_instance_valid(_cafe) and not _cafe.district_shared:
 		_seat_record = _cafe.claim_customer_seat(self)
 		if not _seat_record.is_empty():
 			_seat_position = _seat_record.get("position", _seat_position)
@@ -419,6 +424,8 @@ func _finish_self_service() -> void:
 func move_to(target: Vector3, next_state: String) -> void:
 	_state = next_state
 	_final_destination = target
+	_campus_workshop_walk = is_instance_valid(_cafe) and _cafe.district_shared and (
+		target in [CAMPUS_CLASSROOM, CAMPUS_SELF_SERVICE] or global_position.z < -20.50)
 	_route_waypoints.clear()
 	_route_waypoint_index = 0
 	_stuck_check_timer = 0.0
@@ -502,6 +509,9 @@ func move_to(target: Vector3, next_state: String) -> void:
 
 
 func _build_ground_safe_route(origin: Vector3, target: Vector3) -> Array[Vector3]:
+	if is_instance_valid(_cafe) and _cafe.district_shared:
+		if target in [CAMPUS_CLASSROOM, CAMPUS_SELF_SERVICE] or origin.z < -20.50:
+			return _campus_workshop_route(origin, target)
 	var pts: Array[Vector3] = []
 	var cur := Vector3(origin.x, 0.02, origin.z)
 	var dst := Vector3(target.x, 0.02, target.z)
@@ -606,6 +616,24 @@ func _build_ground_safe_route(origin: Vector3, target: Vector3) -> Array[Vector3
 	return filtered
 
 
+func _campus_workshop_route(origin: Vector3, target: Vector3) -> Array[Vector3]:
+	var doorway := Vector3(0,.027,-23.91)
+	var passage: Array[Vector3] = [
+		MAIN_ENTRANCE_INSIDE, Vector3(-5.69,.027,3.95), Vector3(-5.74,.027,.52),
+		Vector3(-5.74,.027,-4.53), Vector3(3.29,.027,-4.60),
+		Vector3(3.29,.027,-8.24), Vector3(0,.027,-8.83), doorway,
+	]
+	if target in [CAMPUS_CLASSROOM, CAMPUS_SELF_SERVICE]:
+		if origin.z < -20.50:
+			return [doorway, target]
+		passage.append(target)
+	else:
+		passage.reverse()
+		passage.append(MAIN_ENTRANCE_OUTSIDE)
+		passage.append(target)
+	return passage
+
+
 func _segment_hits_lounge_furniture(a: Vector3, b: Vector3) -> bool:
 	for i in range(1, 8):
 		var t := float(i) / 8.0
@@ -653,7 +681,7 @@ func _steer_around_obstacles(desired_dir: Vector3) -> Vector3:
 
 
 func _check_stuck_and_reroute(delta: float) -> void:
-	if _direct_stair_route:
+	if _direct_stair_route or _campus_workshop_walk:
 		_last_progress_pos = global_position
 		_stuck_check_timer = 0.0
 		return
@@ -723,6 +751,8 @@ func _physics_process(delta: float) -> void:
 	var flat_dist := Vector2(global_position.x - _move_target.x, global_position.z - _move_target.z).length()
 	var vert_dist := absf(global_position.y - _move_target.y)
 	var desired_tol := navigation_agent.target_desired_distance if is_instance_valid(navigation_agent) else 0.45
+	if _campus_workshop_walk:
+		desired_tol = minf(desired_tol, .23)
 	var reached_waypoint := (
 		(flat_dist <= desired_tol and vert_dist <= 0.65)
 		or (
@@ -785,7 +815,7 @@ func _physics_process(delta: float) -> void:
 			return
 
 	var next_position := _move_target
-	if not _direct_stair_route and is_instance_valid(navigation_agent) and not navigation_agent.is_navigation_finished():
+	if not _direct_stair_route and not _campus_workshop_walk and is_instance_valid(navigation_agent) and not navigation_agent.is_navigation_finished():
 		var nav_next := navigation_agent.get_next_path_position()
 		if nav_next.distance_to(global_position) > 0.05 and nav_next.distance_to(_move_target) <= global_position.distance_to(_move_target) + 2.2:
 			next_position = nav_next

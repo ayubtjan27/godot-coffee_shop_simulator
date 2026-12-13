@@ -89,7 +89,8 @@ func _ready() -> void:
 	var first_ext_child := get_child_count()
 	EXTERIOR_BUILDER.build_phase2_academy_and_self_service(self, district_shared)
 	EXTERIOR_BUILDER.build_phase3_patio_and_garden(self)
-	_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self, district_shared)
+	if not district_shared:
+		_traffic_cars = EXTERIOR_BUILDER.build_phase4_gate_road_and_parking(self)
 	_build_automatic_mall_sliding_doors()
 	_build_bar_station_live_props()
 	_disable_shadows_since(first_ext_child)
@@ -179,7 +180,7 @@ func _build_customer_only_academy_gates() -> void:
 	_box_layered("Academy customer badge plaque", Vector3(0.08, 0.34, 2.25), Vector3(-6.70, 3.16, 2.0), FOREST, 0.45, false, 0)
 	var plaque_lbl := Label3D.new()
 	plaque_lbl.name = "AcademyCustomerOnlySign"
-	plaque_lbl.text = "COFFEE ACADEMY & SELF-SERVICE\n(GALERI TERBUKA • INTERAKSI PELANGGAN)"
+	plaque_lbl.text = "GALERI KOPI\n(KELAS & BAR MANDIRI DI BELAKANG LOBI)" if district_shared else "COFFEE ACADEMY & SELF-SERVICE\n(GALERI TERBUKA • INTERAKSI PELANGGAN)"
 	plaque_lbl.position = Vector3(-6.64, 3.16, 2.0)
 	plaque_lbl.rotation.y = PI * 0.5
 	plaque_lbl.font_size = 18
@@ -218,6 +219,9 @@ func _build_automatic_mall_sliding_doors() -> void:
 		1.32,
 		2.35
 	)
+	if district_shared:
+		_create_mall_sliding_door("LobbyDropoffAutoDoor", Vector3(4.46, .027, -11.70),
+			false, 1.47, 2.55, 1.48, 2.27)
 
 
 func _create_mall_sliding_door(
@@ -564,9 +568,13 @@ func _build_room() -> void:
 	for cross_z in [-5.2, -1.2, 2.8]:
 		_slab_with_wells("Main Hall cross purlin", Vector3(13.6, 0.16, 0.18), Vector3(0.0, MAIN_HALL_CEILING_Y - 0.10, cross_z), IRON_BLACK, 0.52, false, LAYER_CEILING, [VISITOR_LIFT_WELL, STAFF_STAIR_WELL])
 
-	# North Back Wall
-	_box_layered("Back wall", Vector3(14.0, MAIN_HALL_CEILING_Y, 0.24), Vector3(0.0, MAIN_HALL_CEILING_Y * 0.5, -6.88), WALL, 0.88, true, LAYER_WALL)
-	_box_layered("Mezzanine rear brick accent", Vector3(13.4, 2.55, 0.04), Vector3(0.0, 4.58, -6.73), BRICK, 0.90, false, 0)
+	if district_shared:
+		for x: float in [-5.50, 5.50]:
+			_box_layered("Gallery opening stone pier", Vector3(3.0, MAIN_HALL_CEILING_Y, .24), Vector3(x, MAIN_HALL_CEILING_Y * .5, -6.88), WALL, .88, true, LAYER_WALL)
+		_box_layered("Gallery opening head beam", Vector3(8, .42, .24), Vector3(0, 5.79, -6.88), WOOD_OAK, .72, false, 0)
+	else:
+		_box_layered("Back wall", Vector3(14.0, MAIN_HALL_CEILING_Y, 0.24), Vector3(0.0, MAIN_HALL_CEILING_Y * 0.5, -6.88), WALL, 0.88, true, LAYER_WALL)
+		_box_layered("Mezzanine rear brick accent", Vector3(13.4, 2.55, 0.04), Vector3(0.0, 4.58, -6.73), BRICK, 0.90, false, 0)
 
 	# West Shared Wall with Coffee Academy
 	if district_shared:
@@ -1127,7 +1135,9 @@ func _build_second_floor() -> void:
 
 	# 4. Mezzanine Coworking Furniture
 	for index in range(4):
-		var x := -5.0 + index * 2.95
+		var x := (-5.0 if not district_shared else -5.95) + index * (2.95 if not district_shared else 3.88)
+		if district_shared and index in [1, 2]:
+			continue
 		_box_layered("Upper lounge banquette %d" % index, Vector3(1.85, 0.48, 0.74), Vector3(x, MEZZANINE_FLOOR_Y + 0.24, -5.85), EMERALD, 0.78, true, LAYER_FURNITURE)
 		_box_layered("Upper lounge back %d" % index, Vector3(1.85, 0.68, 0.16), Vector3(x, MEZZANINE_FLOOR_Y + 0.68, -6.16), EMERALD, 0.78, true, LAYER_FURNITURE)
 		_box_layered("Upper lounge table %d" % index, Vector3(1.24, 0.09, 0.72), Vector3(x, MEZZANINE_FLOOR_Y + 0.76, -4.85), WOOD_OAK, 0.58, true, LAYER_FURNITURE)

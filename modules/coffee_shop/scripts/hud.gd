@@ -9,6 +9,12 @@ const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const INTERACT_DISTANCE := 1.55
 const AUTO_DIRECTION_STOP_DISTANCE := 0.45
 const UI_FONT_SCALE := 1.2
+const CAMPUS_DESTINATIONS := {
+	"academy_zone": Vector3(-3.45, 0.027, -23.91),
+	"main_gate": Vector3(5.39, 0.06, 12.99),
+	"main_road": Vector3(12.72, 0.08, 17.9),
+	"parking": Vector3(0.0, 0.04, -36.0),
+}
 
 # Revamped Pre-Phase 5 Android Palette:
 # Dark Forest Green (#15261E, alpha 0.88), Emerald Green (#28724F), Soft Gold (#D4AF37), Ivory White (#F5F5F0)
@@ -102,6 +108,7 @@ class CafeMap extends Control:
 	var target_station := ""
 	var expanded := false
 	var map_floor := "ground_floor"
+	var campus := false
 
 	func _draw() -> void:
 		var map_rect := Rect2(Vector2(8, 8), size - Vector2(16, 16))
@@ -137,7 +144,7 @@ class CafeMap extends Control:
 		for area_id in AREA_POSITIONS:
 			if _floor_for_area(area_id) != map_floor:
 				continue
-			var point := _world_to_map(floor_rect, AREA_POSITIONS[area_id])
+			var point := _world_to_map(floor_rect, area_position(area_id, campus))
 			var marker := PackedVector2Array([
 				point + Vector2(0, -8),
 				point + Vector2(8, 0),
@@ -188,7 +195,7 @@ class CafeMap extends Control:
 		for area_id in AREA_POSITIONS:
 			if _floor_for_area(area_id) != map_floor:
 				continue
-			var distance := _world_to_map(floor_rect, AREA_POSITIONS[area_id]).distance_to(position)
+			var distance := _world_to_map(floor_rect, area_position(area_id, campus)).distance_to(position)
 			if distance < closest_distance:
 				closest_distance = distance
 				closest_id = str(area_id)
@@ -206,6 +213,8 @@ class CafeMap extends Control:
 		draw_rect(Rect2(first, second - first), color, true)
 
 	func _draw_ground_floor(rect: Rect2) -> void:
+		if campus:
+			_draw_world_box(rect, Vector2(-7,-31), Vector2(7,-7), Color("#998469"))
 		# Coffee Academy & Self-Service Room (-19..-7)
 		_draw_world_box(rect, Vector2(-19.0, -7.0), Vector2(-7.0, 5.0), Color(0.46, 0.45, 0.41, 0.96))
 		_draw_world_box(rect, Vector2(-17.3, -6.4), Vector2(-8.9, -5.5), Color(0.28, 0.19, 0.12))
@@ -219,6 +228,9 @@ class CafeMap extends Control:
 		_draw_world_box(rect, Vector2(2.94, -2.76), Vector2(5.46, -1.46), Color(0.45, 0.31, 0.19))
 
 	func _draw_mezzanine(rect: Rect2) -> void:
+		if campus:
+			_draw_world_box(rect, Vector2(-7,-31), Vector2(7,-7), Color("#b8a380"))
+			_draw_world_box(rect, Vector2(-3.4,-17), Vector2(3.4,-10), Color("#354b40"))
 		_draw_world_box(rect, Vector2(-7.0, -7.0), Vector2(7.0, 5.0), Color(0.14, 0.22, 0.18))
 		_draw_world_box(rect, Vector2(-6.76, -6.76), Vector2(6.76, -2.76), Color(0.72, 0.64, 0.50))
 		_draw_world_box(rect, Vector2(-6.76, -2.76), Vector2(2.94, -1.46), Color(0.72, 0.64, 0.50))
@@ -228,6 +240,18 @@ class CafeMap extends Control:
 			_draw_world_box(rect, Vector2(x - 0.9, -6.2), Vector2(x + 0.9, -5.4), EMERALD)
 
 	func _draw_garden(rect: Rect2) -> void:
+		if campus:
+			_draw_world_box(rect, Vector2(-19,5), Vector2(7,12.5), Color("#888171"))
+			_draw_world_box(rect, Vector2(-19,12.5), Vector2(7,19.5), Color("#477549"))
+			_draw_world_box(rect, Vector2(-7,-31), Vector2(7,5), Color("#60594d"))
+			_draw_world_box(rect, Vector2(-7,-36.5), Vector2(7,-31), Color("#477549"))
+			_draw_world_box(rect, Vector2(-24.4,-39.9), Vector2(-13,-24.8), Color("#60594d"))
+			_draw_world_box(rect, Vector2(-13,-30.28), Vector2(-7,-28.11), Color("#777065"))
+			_draw_world_box(rect, Vector2(-8.88,-48.7), Vector2(12.13,-36.5), Color("#373c3e"))
+			_draw_world_box(rect, Vector2(-12.53,-41.05), Vector2(-7.06,-15.60), Color("#555e63"))
+			_draw_world_box(rect, Vector2(7.03,-41.1), Vector2(12.1,16.34), Color("#555e63"))
+			_draw_world_box(rect, Vector2(13.3,-50), Vector2(21.3,21), Color("#292e30"))
+			return
 		# Rear Parking Lot (-19..+11.5, -21..-7)
 		_draw_world_box(rect, Vector2(-19.0, -21.0), Vector2(11.5, -7.0), Color(0.20, 0.22, 0.23))
 		# Building footprint reference
@@ -254,12 +278,16 @@ class CafeMap extends Control:
 	func _floor_for_position(position: Vector3) -> String:
 		if position.y > 1.0:
 			return "mezzanine"
-		if position.z > 5.0 or position.z < -7.0 or position.x > 7.0:
+		if position.z > 5.0 or position.z < (-31.0 if campus else -7.0) or position.x > 7.0:
 			return "garden"
 		return "ground_floor"
 
 	func _world_to_map(rect: Rect2, world_position: Vector3) -> Vector2:
 		var bounds: Rect2 = MAP_BOUNDS.get(map_floor, MAP_BOUNDS["ground_floor"])
+		if campus:
+			var north: float = -50.0 if map_floor == "garden" else -31.5
+			bounds.size.y += bounds.position.y - north
+			bounds.position.y = north
 		var scale := minf(rect.size.x / bounds.size.x, rect.size.y / bounds.size.y)
 		var fitted_size := bounds.size * scale
 		var offset := rect.position + (rect.size - fitted_size) * 0.5
@@ -267,6 +295,11 @@ class CafeMap extends Control:
 			(world_position.x - bounds.position.x) * scale,
 			(world_position.z - bounds.position.y) * scale
 		)
+
+	static func area_position(area_id: String, in_campus: bool) -> Vector3:
+		if in_campus and CAMPUS_DESTINATIONS.has(area_id):
+			return CAMPUS_DESTINATIONS[area_id]
+		return AREA_POSITIONS.get(area_id, Vector3.ZERO)
 
 
 var _barista: CharacterBody3D
@@ -481,6 +514,8 @@ func set_barista(barista: CharacterBody3D) -> void:
 		_phone_overlay.visibility_changed.connect(func() -> void: barista.set_controls_blocked(_phone_overlay.visible))
 	_barista = barista
 	_cafe = get_parent().get_node_or_null("CafeInterior") as CafeEnvironment
+	if is_instance_valid(_map_board):
+		_map_board.campus = _is_on_campus()
 	if not _barista.is_connected("sat_down", Callable(self, "_on_player_sat_down")):
 		_barista.connect("sat_down", Callable(self, "_on_player_sat_down"))
 	if not _barista.is_connected("stood_up", Callable(self, "_on_player_stood_up")):
@@ -1341,10 +1376,20 @@ func feedback_panel_layout(left: float, top: float, right: float, bottom: float)
 func _select_quick_zone(zone_id: String) -> void:
 	_quick_zone_override = zone_id
 	if not zone_id.is_empty() and is_instance_valid(_barista) and GameManager.ZONE_DESTINATIONS.has(zone_id):
-		var target: Vector3 = GameManager.ZONE_DESTINATIONS[zone_id]
+		var target: Vector3 = _zone_destination(zone_id)
 		_barista.call("set_move_target", target, 0.75)
 		_set_feedback("Berjalan menuju %s." % GameManager.ZONE_LABELS.get(zone_id, zone_id))
 	_update_action_state()
+
+
+func _zone_destination(zone_id: String) -> Vector3:
+	if _is_on_campus() and CAMPUS_DESTINATIONS.has(zone_id):
+		return CAMPUS_DESTINATIONS[zone_id]
+	return GameManager.ZONE_DESTINATIONS[zone_id]
+
+
+func _is_on_campus() -> bool:
+	return is_instance_valid(_cafe) and _cafe.district_shared
 
 
 func _toggle_queue() -> void:
@@ -2033,6 +2078,7 @@ func _show_full_map() -> void:
 
 	map_content.add_child(_label("Sentuh penanda pada peta untuk berpindah langsung.", 10, TEXT_MUTED))
 	_map_board = CafeMap.new()
+	_map_board.campus = _is_on_campus()
 	_map_board.expanded = true
 	_map_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_map_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2078,7 +2124,7 @@ func _teleport_to_area(area_id: String) -> void:
 		_close_phone()
 		_set_feedback("Area Coffee Academy & Self-Service khusus untuk pelanggan.")
 		return
-	var target: Vector3 = CafeMap.AREA_POSITIONS[area_id]
+	var target: Vector3 = CafeMap.area_position(area_id, _is_on_campus())
 	_barista.call("teleport_to", target)
 	_close_phone()
 	_set_feedback("Berpindah ke %s." % CafeMap.AREA_LABELS.get(area_id, "area"))
@@ -2565,7 +2611,7 @@ func _update_action_state() -> void:
 	if not is_instance_valid(_primary_button):
 		return
 	if not _quick_zone_override.is_empty() and GameManager.ZONE_DESTINATIONS.has(_quick_zone_override):
-		var ztarget: Vector3 = GameManager.ZONE_DESTINATIONS[_quick_zone_override]
+		var ztarget: Vector3 = _zone_destination(_quick_zone_override)
 		var zname: String = str(GameManager.ZONE_LABELS.get(_quick_zone_override, _quick_zone_override)).to_upper()
 		var zdist := _barista.global_position.distance_to(ztarget) if is_instance_valid(_barista) else 0.0
 		if zdist <= 1.25:
@@ -2833,7 +2879,7 @@ func _has_action() -> bool:
 func _on_primary_action() -> void:
 	if not _quick_zone_override.is_empty() and GameManager.ZONE_DESTINATIONS.has(_quick_zone_override):
 		if is_instance_valid(_barista):
-			var ztarget: Vector3 = GameManager.ZONE_DESTINATIONS[_quick_zone_override]
+			var ztarget: Vector3 = _zone_destination(_quick_zone_override)
 			_barista.call("set_move_target", ztarget, 0.75)
 			_set_station_expanded(false, true)
 			_set_feedback("Berjalan menuju %s." % GameManager.ZONE_LABELS.get(_quick_zone_override, "area"))

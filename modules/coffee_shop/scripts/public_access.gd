@@ -1,11 +1,20 @@
 extends Node3D
 
 const ACCESS := preload("res://world/assets/coffee_public_access.glb")
+const CAMPUS := preload("res://world/assets/coffee_campus.glb")
+const COURTYARD_WATER := preload("res://world/coffee_courtyard_water.gdshader")
 const STYLE := preload("res://interface/roleplay_theme.gd")
 const CHARACTER := preload("res://modules/coffee_shop/scripts/character_visual.gd")
-const FLOORS: Array[float] = [-3.18, 0.0, 3.20, 6.42]
-const TITLES: Array[String] = ["B1  ·  Parkir", "1  ·  Lobi", "2  ·  Mezzanine", "3  ·  Rooftop"]
+const FLOORS: Array[float] = [-3.18, 0.0, 3.20, 6.42, 9.72, 13.05]
+const TITLES: Array[String] = ["B1  ·  Parkir", "1  ·  Lobi", "2  ·  Galeri Pengunjung",
+	"3  ·  Ruang Staf", "4  ·  Galeri Inspeksi", "5  ·  Rooftop"]
 const LOBBY := 1
+const STAFF := 3
+const INSPECTION := 4
+const ROOFTOP := 5
+const PUBLIC_GALLERY := 2
+const HALL := Rect2(-7.05, -31.03, 14.10, 35.99)
+const BASEMENT_TUNNEL := Rect2(-12.53, -41.05, 5.91, 45.80)
 const CALL_POINT := Vector3(3.83, 0.0, 3.66)
 const CABIN_POINT := Vector3(5.62, 0.0, 3.66)
 const STAFF_STAIR := Vector3(-5.79, 3.20, -1.53)
@@ -31,9 +40,19 @@ var _visitor_in_lift: bool = false
 
 
 func _ready() -> void:
+	var campus: Node3D = CAMPUS.instantiate()
+	campus.name = "CoffeeCampus"
+	add_child(campus)
+	for prefix: String in ["CourtyardWater", "CourtyardFalls"]:
+		var water := ShaderMaterial.new()
+		water.shader = COURTYARD_WATER
+		water.set_shader_parameter("falling", prefix == "CourtyardFalls")
+		for surface: MeshInstance3D in campus.find_children(prefix + "*", "MeshInstance3D", true, false):
+			surface.material_override = water
+			surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var build: Node3D = ACCESS.instantiate()
 	add_child(build)
-	for object: Node in build.find_children("*", "StaticBody3D", true, false):
+	for object: Node in find_children("*", "StaticBody3D", true, false):
 		(object as StaticBody3D).collision_layer = 4
 		(object as StaticBody3D).collision_mask = 0
 	_cabin = build.get_node("PublicCabin") as Node3D
@@ -49,12 +68,31 @@ func _ready() -> void:
 		var leaf: Node3D = build.get_node(node_name) as Node3D
 		_install_blocker(leaf, Vector3(1.43 if node_name == "StaffStairDoor" else 1.20, 2.20, .105), Vector3(0, 1.10, 0))
 		_staff_doors.append(leaf)
-	_sign("LIFT PENGUNJUNG", Vector3(4.59, 2.75, CALL_POINT.z), -PI / 2)
+	_sign("LIFT COFFEE SHOP", Vector3(4.59, 2.75, CALL_POINT.z), -PI / 2)
 	_sign("TANGGA STAF  ↑", STAFF_STAIR + Vector3(0, 2.38, -.09), PI)
 	_sign("RUANG STAF", STAFF_ROOM + Vector3(0, 2.39, .12), 0.0)
-	_sign("ROOFTOP  ↑", Vector3(3.58, 8.72, 2.66), 0.0)
+	_sign("ROOFTOP", Vector3(3.58, 15.33, 2.66), 0.0)
 	_sign("PARKIR B1", Vector3(.60, -1.60, -6.60), 0.0)
-	for at: Vector3 in [Vector3(-3.8, -1.08, -.4), Vector3(3.0, -1.08, -.4), Vector3(3.61, 8.48, 3.72), Vector3(-3.9, 8.45, -4.11)]:
+	_sign("GERBANG KENDARAAN", Vector3(9.57, 4.08, 11.88), 0.0)
+	_sign("LOBI  ·  DROP-OFF   ↑", Vector3(7.59, 2.48, -7.23), 0.0)
+	_sign("PINTU LOBI", Vector3(4.50, 2.43, -11.70), PI / 2)
+	_sign("AKSES PEJALAN KAKI", Vector3(0, 1.65, 15.35), 0.0)
+	_sign("TAMAN AIR", Vector3(0, 2.72, -30.79), 0.0)
+	_sign("KELAS COFFEE ACADEMY", Vector3(-1.60, 2.54, -23.93), PI / 2)
+	_sign("BAR MANDIRI", Vector3(1.58, 2.54, -23.93), -PI / 2)
+	for lesson: Array in [[-5.37,"ASAL"],[-4.34,"CUPPING"],[-3.32,"RACIK"]]:
+		_sign(lesson[1], Vector3(lesson[0], 1.86, -29.96), 0.0)
+	_sign("KOLEKSI TUMBLER", Vector3(-6.26, 2.57, -10.92), PI / 2)
+	_sign("PARKIR MOBIL  ·  MOTOR", Vector3(9.72, 2.41, -37.73), 0.0)
+	var ramp_sign: Label3D = _sign("↓  RAMP PARKIR B1", Vector3(-9.78, 2.58, -41.17), deg_to_rad(75.0))
+	ramp_sign.name = "BasementRampSign"
+	ramp_sign.double_sided = false
+	_sign("LIFT  →", Vector3(-5.94, -1.04, -2.13), 0.0)
+	_sign("GALERI INSPEKSI  ·  JEMBATAN MANAGER", Vector3(-4.52, 12.45, -7.27), 0.0)
+	for at: Vector3 in [Vector3(-3.8, -1.08, -.4), Vector3(3.0, -1.08, -.4), Vector3(3.61, 15.33, 3.72),
+			Vector3(-3.9, 8.45, -4.11), Vector3(0, 5.97, -13.25), Vector3(0, 2.73, -22.0),
+			Vector3(0, 5.93, -25.1), Vector3(-3.81, 12.42, -14.0), Vector3(-3.81, 12.42, -26.7),
+			Vector3(-9.76,-.82,-11.9), Vector3(-9.76,-.83,-2.58), Vector3(0,5.01,-13.70)]:
 		var lamp := OmniLight3D.new()
 		lamp.position = at
 		lamp.omni_range = 8.8 if at.y < 0.0 else 4.8
@@ -72,7 +110,9 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(avatar):
 		return
-	var at: int = landing_near(avatar.global_position)
+	var position_now: Vector3 = avatar.global_position
+	avatar.tpp_wall_avoidance = position_now.y < -.6 and covers(position_now)
+	var at: int = landing_near(position_now)
 	_call_button.visible = not busy and not _panel.visible and at >= 0 and not avatar._block_manual_movement
 	_call_button.disabled = _visitor_in_lift
 	_call_button.text = "Lift digunakan" if _visitor_in_lift else "Panggil lift"
@@ -94,23 +134,30 @@ func landing_near(point: Vector3) -> int:
 
 
 func covers(point: Vector3) -> bool:
-	return point.x > -6.72 and point.x < 6.76 and point.z > -6.77 and point.z < 4.76 and point.y >= -3.31 and (point.y < -.6 or point.y >= 6.30)
+	var plan := Vector2(point.x, point.z)
+	if point.y < -.6 and BASEMENT_TUNNEL.has_point(plan):
+		return true
+	if absf(point.y - FLOORS[INSPECTION]) < .28 and Rect2(-13.08,-30.30,6.09,2.20).has_point(plan):
+		return true
+	return HALL.has_point(plan) and (point.y >= 2.93 or (point.y >= -3.31 and point.y < -.6))
 
 
 func room_label(point: Vector3) -> String:
 	if point.y < -.6:
 		return "Coffee Shop  ·  Parkir B1"
-	if point.x < -.9 and point.z < -1.93:
-		return "Coffee Shop  ·  Ruang Staf"
-	return "Coffee Shop  ·  Rooftop"
+	if point.y >= 12.90:
+		return "Coffee Shop  ·  Rooftop"
+	if point.y >= 9.56:
+		return "Coffee Shop  ·  Jembatan Manager" if point.x < -7.0 else "Coffee Shop  ·  Galeri Inspeksi"
+	if point.y >= 6.26:
+		return "Coffee Shop  ·  Lantai Staf"
+	return "Coffee Shop  ·  Galeri Pengunjung"
 
 
 func can_travel(from: int, to: int) -> bool:
-	if from == to:
+	if from == to or to < 0 or to >= FLOORS.size():
 		return false
-	if to == LOBBY:
-		return true
-	return not PlayerState.bartender_employed or not GameManager.shop_is_open
+	return to not in [STAFF, INSPECTION] or PlayerState.bartender_employed
 
 
 func request() -> bool:
@@ -197,12 +244,12 @@ func _dispatch_visitor() -> void:
 	_visitor_animation = CHARACTER.build(_visitor, false, randi())
 	await _walk_visitor(VISITOR_APPROACH)
 	if GameManager.shop_is_open:
-		var destination: int = 2 + randi_range(0, 1)
+		var destination: int = PUBLIC_GALLERY if randf() < .6 else ROOFTOP
 		await _carry_visitor(LOBBY, destination)
 		var landing: Vector3 = CALL_POINT + Vector3.UP * FLOORS[destination]
 		var tour: Array[Vector3] = [Vector3(3.72, 3.20, 3.22), Vector3(.85, 3.20, 3.22)]
-		if destination == 3:
-			tour = [Vector3(3.73, 6.42, .81), Vector3(5.72, 6.42, -.61)]
+		if destination == ROOFTOP:
+			tour = [Vector3(3.73, 13.05, .81), Vector3(5.72, 13.05, -.61)]
 		await _walk_visitor(tour)
 		await get_tree().create_timer(randf_range(8.0, 17.0)).timeout
 		tour.reverse()
@@ -282,7 +329,7 @@ func _install_blocker(owner_node: Node3D, size: Vector3, center: Vector3) -> voi
 	body.add_child(hitbox)
 
 
-func _sign(mark: String, point: Vector3, yaw: float) -> void:
+func _sign(mark: String, point: Vector3, yaw: float) -> Label3D:
 	var label := Label3D.new()
 	label.text = mark
 	label.position = point
@@ -292,6 +339,7 @@ func _sign(mark: String, point: Vector3, yaw: float) -> void:
 	label.outline_size = 6
 	label.modulate = STYLE.GOLD
 	add_child(label)
+	return label
 
 
 func _build_panel() -> void:
@@ -323,8 +371,8 @@ func _build_panel() -> void:
 	var controls := VBoxContainer.new()
 	controls.add_theme_constant_override("separation", 8)
 	card.add_child(controls)
-	controls.add_child(STYLE.label("Lift Pengunjung", 22, STYLE.PAPER, true))
-	controls.add_child(STYLE.label("Staf naik setelah kedai tutup.", 16, STYLE.PAPER))
+	controls.add_child(STYLE.label("Lift Coffee Shop", 22, STYLE.PAPER, true))
+	controls.add_child(STYLE.label("Lantai 3 dan 4 khusus staf.", 16, STYLE.PAPER))
 	for index: int in range(TITLES.size()):
 		var button: Button = STYLE.button(TITLES[index], travel.bind(index), true)
 		button.custom_minimum_size.y = 42

@@ -82,11 +82,13 @@ func _run() -> void:
 			var arrived: bool = await _walk_to(avatar, point)
 			if not _expect(arrived, "Player can walk to %s (from %s)" % [point, avatar.position]):
 				return
+		if not _verify_campus_collision(city) or not _verify_campus_car_clearance(city) or not await _verify_basement_ramp(city, avatar, world):
+			return
 		if not await _verify_public_lift(city, avatar, world):
 			return
 		for point: Vector3 in [Vector3(-5.69, 0, 3.91), Vector3(-5.74, 0, .52), Vector3(-5.73, 0, -.38)]:
 			if not _expect(await _walk_to(avatar, world.CAFE_SITE + point),
-					"Player reaches Bu Ratna by the Academy door at %s, from %s" % [point, avatar.global_position]):
+					"Player reaches Bu Ratna by the west gallery door at %s, from %s" % [point, avatar.global_position]):
 				return
 		city._interact()
 		var orientation: Node3D = city._orientation
@@ -105,9 +107,9 @@ func _run() -> void:
 		conversation._options_box.get_child(0).pressed.emit()
 		if not _expect(await _wait_for_dialog(orientation), "Bu Ratna leads the player to the meeting room"):
 			return
-		if not _expect(orientation.busy and absf(avatar.global_position.y - orientation.THIRD) < 0.1
+		if not _expect(orientation.busy and absf(avatar.global_position.y - orientation.FOURTH) < 0.1
 				and avatar.global_position.distance_to(orientation.CHAIR) < 0.2 and root.get_camera_3d() == orientation._meeting_camera,
-				"The contract is offered upstairs after the lift"):
+				"The contract is offered on floor four after the lift and bridge"):
 			return
 		conversation._options_box.get_child(0).pressed.emit()
 		if not _expect(conversation._prompt.text == "Tanda tangan kontrak?" and not state.bartender_employed,
@@ -132,8 +134,8 @@ func _run() -> void:
 				and world.active_zone == state.CAFE_ZONE and city._sign_board.text == "OPEN",
 				"The shift opens the embedded shop with the same city scene and avatar"):
 			return
-		if not _expect(not city._public_access.can_travel(1, 3) and city._public_access.can_travel(3, 1),
-				"On-shift staff leave the public lift for guests and can always return to the lobby"):
+		if not _expect(city._public_access.can_travel(1, 3) and city._public_access.can_travel(1, 4),
+				"On-shift staff can use the elevator for the staff and inspection floors"):
 			return
 		var apron: MeshInstance3D = avatar._visual_root.find_child("GreenApron*", true, false) as MeshInstance3D
 		if not _expect(avatar._uniform_active and is_instance_valid(apron),
@@ -230,7 +232,7 @@ func _run() -> void:
 		if not _expect(city._public_access.can_travel(1, 0) and city._orientation._manager_returning,
 				"Staff regain lift access after closing and Bu Ratna patrols in the afternoon"):
 			return
-		if not await _verify_staff_stair(city, avatar, world):
+		if not await _verify_staff_stair(city, avatar, world) or not await _verify_staff_lift(city, avatar, world):
 			return
 		for point: Vector3 in [Vector3(0, 0, 4.16), Vector3(0, 0, 6.7)]:
 			if not _expect(await _walk_to(avatar, world.CAFE_SITE + point), "The player can leave the front door on foot"):
@@ -276,7 +278,10 @@ func _verify_public_lift(city: Node3D, avatar: CharacterBody3D, world: Node) -> 
 			return false
 	if not _expect(access.request(), "A visitor can open the elevator floor selector"):
 		return false
-	for index: int in [0, 2, 3, 1]:
+	if not _expect(access._floor_buttons[3].disabled and access._floor_buttons[4].disabled
+			and not access._floor_buttons[5].disabled, "Visitors can reach the rooftop, with staff and inspection stops restricted"):
+		return false
+	for index: int in [0, 2, 5, 1]:
 		await access.travel(index)
 		await _physics_frames(8)
 		if not _expect(access.floor_index == index and avatar.is_on_floor()
@@ -290,8 +295,8 @@ func _verify_public_lift(city: Node3D, avatar: CharacterBody3D, world: Node) -> 
 				walk = [at + Vector3.LEFT * 2.2, at]
 			2:
 				walk = [Vector3(3.80, 3.20, 3.22), Vector3(-3.95, 3.20, 3.22), Vector3(3.80, 3.20, 3.22), at]
-			3:
-				walk = [Vector3(3.76, 6.42, .58), Vector3(.3, 6.42, -.25), Vector3(3.76, 6.42, .58), at]
+			5:
+				walk = [Vector3(3.76, 13.05, .58), Vector3(.3, 13.05, -.25), Vector3(3.76, 13.05, .58), at]
 				if not _expect(absf(access._staff_doors[1].position.y - access.STAFF_ROOM.y) < .02,
 						"Rooftop is reached through the public corridor while the staff room stays locked"):
 					return false
@@ -302,6 +307,157 @@ func _verify_public_lift(city: Node3D, avatar: CharacterBody3D, world: Node) -> 
 	for point: Vector3 in [Vector3(3.78, 0, 2.23), Vector3(.8, 0, 2.25), Vector3(0, 0, 3.91)]:
 		if not _expect(await _walk_to(avatar, world.CAFE_SITE + point), "Return from lift to entrance"):
 			return false
+	return true
+
+
+func _verify_campus_collision(city: Node3D) -> bool:
+	var space: PhysicsDirectSpaceState3D = city.get_world_3d().direct_space_state
+	var paths: Array[PackedVector3Array] = [
+		PackedVector3Array([Vector3(8.28,1.15,11.52), Vector3(8.28,1.15,-39)]),
+		PackedVector3Array([Vector3(10.92,1.15,-39), Vector3(10.92,1.15,11.52)]),
+		PackedVector3Array([Vector3(8.23,1.15,15.13), Vector3(14.8,1.15,15.13)]),
+		PackedVector3Array([Vector3(0,1.15,-5.8), Vector3(0,1.15,-32.5)]),
+		PackedVector3Array([Vector3(3.29,.55,-4.6), Vector3(3.29,.55,-8.24)]),
+		PackedVector3Array([Vector3(0,1.15,-23.91), Vector3(-3.47,1.15,-23.91)]),
+		PackedVector3Array([Vector3(0,1.15,-23.91), Vector3(4.35,1.15,-23.91)]),
+		PackedVector3Array([Vector3(7.88,1.15,-11.70), Vector3(3.55,1.15,-11.70)]),
+		PackedVector3Array([Vector3(0,4.35,-5.8), Vector3(0,4.35,-9.2)]),
+		PackedVector3Array([Vector3(-5.56,10.85,-5), Vector3(-5.56,10.85,-29.2)]),
+		PackedVector3Array([Vector3(-5.56,10.85,-29.2), Vector3(-12.63,10.85,-29.2)]),
+	]
+	for path: PackedVector3Array in paths:
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(path[0], path[1], 20))
+		if not _expect(hit.is_empty(), "Walkway or drive lane from %s to %s stays clear: %s" % [path[0], path[1], hit.get("collider")]):
+			return false
+	var locked: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(-12.56,10.86,-29.2), Vector3(-13.62,10.86,-29.2), 4))
+	return _expect(not locked.is_empty(), "The bridge connects to a physically locked Manager entrance")
+
+
+func _car_clearance_shape(profile: PackedVector2Array, bottom: float, top: float) -> ConvexPolygonShape3D:
+	var vertices := PackedVector3Array()
+	for point: Vector2 in profile:
+		vertices.append(Vector3(point.x, bottom, point.y))
+		vertices.append(Vector3(point.x, top, point.y))
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = vertices
+	return hull
+
+
+func _verify_campus_car_clearance(city: Node3D) -> bool:
+	var arrivals: Node3D = city._arrivals
+	var space: PhysicsDirectSpaceState3D = city.get_world_3d().direct_space_state
+	var hulls: Array[ConvexPolygonShape3D] = [
+		_car_clearance_shape(PackedVector2Array([Vector2(-.74,-2.08), Vector2(.74,-2.08), Vector2(.884,-1.88),
+			Vector2(.907,-1.31), Vector2(.908,1.27), Vector2(.857,1.89), Vector2(.73,2.08),
+			Vector2(-.73,2.08), Vector2(-.857,1.89), Vector2(-.908,1.27), Vector2(-.907,-1.31), Vector2(-.884,-1.88)]), .235, .91),
+		_car_clearance_shape(PackedVector2Array([Vector2(-.74,-1.69), Vector2(.74,-1.69), Vector2(.76,.94), Vector2(-.76,.94)]), .91, 1.55),
+		_car_clearance_shape(PackedVector2Array([Vector2(-1.033,.63), Vector2(1.033,.63), Vector2(1.033,.85), Vector2(-1.033,.85)]), .91, 1.11),
+	]
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.collision_mask = 20
+	var car_forward := Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+	for trip: String in ["dropoff", "parking", "basement"]:
+		var path: PathFollow3D = arrivals._campus_follower("ClearanceCheck", arrivals._campus_points(trip))
+		if trip == "basement":
+			path.rotation_mode = PathFollow3D.ROTATION_XYZ
+		var route: Path3D = path.get_parent() as Path3D
+		var length: float = route.curve.get_baked_length()
+		var last_heading := Vector3.ZERO
+		for index: int in range(ceili(length / .10) + 1):
+			path.progress = minf(index * .10, length)
+			query.transform = path.global_transform * car_forward
+			var heading: Vector3 = query.transform.basis.z
+			if index > 0 and not _expect(last_heading.angle_to(heading) < deg_to_rad(6.5),
+					"The %s car follows a continuous turn at %s" % [trip, path.global_position]):
+				route.queue_free()
+				return false
+			last_heading = heading
+			for hull: ConvexPolygonShape3D in hulls:
+				query.shape = hull
+				var hits: Array[Dictionary] = space.intersect_shape(query, 1)
+				if not hits.is_empty():
+					_expect(false, "The %s car clips %s at %s" % [trip, hits[0].collider.name, path.global_position])
+					route.queue_free()
+					return false
+		route.queue_free()
+	return true
+
+
+func _verify_basement_ramp(city: Node3D, avatar: CharacterBody3D, world: Node) -> bool:
+	var space: PhysicsDirectSpaceState3D = city.get_world_3d().direct_space_state
+	var sign: Label3D = city._public_access.get_node("BasementRampSign")
+	var parking_side := Vector3(0, 1.56, -41.95) - sign.global_position
+	if not _expect(sign.global_basis.z.dot(parking_side.normalized()) > .85 and not sign.double_sided,
+			"The front of the B1 ramp sign faces the rear parking approach"):
+		return false
+	for x: float in [-10.95,-8.48]:
+		for sample: Vector2 in [Vector2(-36,-.60), Vector2(-28.55,-1.56), Vector2(-20,-2.67)]:
+			var from := Vector3(x,.52,sample.x)
+			var to := Vector3(x,-3.5,sample.x)
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 4))
+			if not _expect(not hit.is_empty() and absf((hit.get("position", from) as Vector3).y-sample.y) < .1,
+					"Basement lanes remain open to the sloping surface at %s rather than hitting the district ground" % from):
+				return false
+	var saved := avatar.global_position
+	var yaw := avatar.rotation.y
+	avatar.teleport_to(Vector3(-10.45,.08,-42.48))
+	await _physics_frames(8)
+	for point: Vector3 in [Vector3(-10.45,-.60,-36), Vector3(-10.45,-3.12,-15.9),
+			Vector3(-10.45,-3.13,-2.11), Vector3(3.83,-3.13,-2.11), Vector3(3.83,-3.13,3.66)]:
+		if not _expect(await _walk_to(avatar, world.CAFE_SITE + point) and absf(avatar.global_position.y-point.y) < .18,
+				"Player can walk from parking through the ramp into B1 at %s (player at %s)" % [point, avatar.global_position]):
+			return false
+	var camera_mode: String = avatar.get_camera_view_mode()
+	var camera_zoom: float = avatar._camera_distance
+	var camera_pitch: float = avatar._camera_pitch
+	avatar.teleport_to(Vector3(6.12, -3.13, -1.85))
+	avatar._camera_pitch = 0.0
+	avatar.apply_camera_settings({"view_mode": "third_person_follow", "zoom_distance": 3.0})
+	avatar.restore_heading(-PI / 2)
+	await _physics_frames(36)
+	if not _expect(avatar.tpp_wall_avoidance and avatar._camera_clearance(Vector3.FORWARD, 3.0) < .70
+			and avatar._effective_camera_distance > 1.9 and is_equal_approx(avatar._camera_yaw, -PI / 2),
+			"B1 chase camera finds room along the wall while keeping the player's steering heading"):
+		return false
+	avatar.teleport_to(Vector3(0.0, -3.13, -1.85))
+	await _physics_frames(36)
+	if not _expect(is_zero_approx(avatar._tpp_wall_yaw) and avatar._effective_camera_distance > 2.8,
+			"B1 chase camera returns to the selected orbit in the open aisle"):
+		return false
+	avatar._camera_pitch = camera_pitch
+	avatar.apply_camera_settings({"view_mode": camera_mode, "zoom_distance": camera_zoom})
+	avatar.teleport_to(saved)
+	avatar.restore_heading(yaw)
+	await _physics_frames(4)
+	return true
+
+
+func _verify_staff_lift(city: Node3D, avatar: CharacterBody3D, world: Node) -> bool:
+	var access: Node3D = city._public_access
+	var saved: Vector3 = avatar.global_position
+	var yaw: float = avatar.rotation.y
+	avatar.teleport_to(access.CALL_POINT + Vector3.UP * .05)
+	await _physics_frames(8)
+	for index: int in [3, 4]:
+		await access.travel(index)
+		await _physics_frames(8)
+		if not _expect(access.floor_index == index and avatar.is_on_floor(), "Staff lift has a walkable landing on %s" % access.TITLES[index]):
+			return false
+	if not _expect(await _walk_to(avatar, world.CAFE_SITE + Vector3(3.7,9.72,-3.1))
+			and await _walk_to(avatar, world.CAFE_SITE + Vector3(-5.56,9.72,-3.1))
+			and await _walk_to(avatar, world.CAFE_SITE + Vector3(-5.56,9.72,-29.2))
+			and await _walk_to(avatar, world.CAFE_SITE + Vector3(-12.61,9.72,-29.2))
+			and avatar.is_on_floor(), "Staff can walk across the inspection gallery and the bridge"):
+		return false
+	world.save_checkpoint()
+	var state: Node = root.get_node("PlayerState")
+	if not _expect(state.last_zone_id == state.CITY_ZONE and absf(state.last_position.y - 9.72) < .16,
+			"Upper floor checkpoints stay within the supported city snapshot schema"):
+		return false
+	avatar.teleport_to(saved)
+	avatar.restore_heading(yaw)
+	await _physics_frames(4)
 	return true
 
 

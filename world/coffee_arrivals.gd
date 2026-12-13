@@ -8,9 +8,31 @@ const SCOOTER := preload("res://assets/vehicle/motorcycles/city_scooter/scooter.
 const RIDER := preload("res://assets/vehicle/motorcycles/city_scooter/rider.glb")
 const APPROACHES: Array[Array] = [
 	[Vector3(-16,.04,19.6), Vector3(-13.1,.04,16.8), Vector3(-13.1,.04,11.25), Vector3(-1.7,.04,11.25)],
-	[Vector3(12.35,.04,25.0), Vector3(12.35,.04,12.65), Vector3(8.0,.04,12.65), Vector3(7.8,.04,6.1)],
-	[Vector3(12.35,.04,-19.0), Vector3(12.35,.04,6.0), Vector3(7.8,.04,6.0)],
+	[Vector3(12.82,.07,25.0), Vector3(12.82,.07,18.0), Vector3(5.2,.07,18.0), Vector3(0,.07,18.0), Vector3(0,.07,12.88), Vector3(-1.7,.04,11.25)],
+	[Vector3(12.85,.07,-19.0), Vector3(12.85,.07,17.75), Vector3(4.9,.07,17.75), Vector3(0,.07,17.75), Vector3(0,.07,12.88), Vector3(-1.7,.04,11.25)],
 ]
+const CAMPUS_ENTRANCE: Array[Vector3] = [
+	Vector3(15.29,.073,26.0), Vector3(15.29,.073,20.0), Vector3(13.70,.078,16.38),
+	Vector3(10.70,.083,15.96), Vector3(8.77,.083,13.38), Vector3(8.66,.083,9.15),
+]
+const CAMPUS_EXIT: Array[Vector3] = [
+	Vector3(10.52,.083,10.85), Vector3(10.52,.083,12.65), Vector3(11.65,.083,15.02),
+	Vector3(14.55,.075,15.72), Vector3(17.31,.073,16.11), Vector3(19.27,.073,18.74),
+	Vector3(19.27,.073,25.0), Vector3(19.27,.073,43.0),
+]
+const PARKING_TURN: Array[Vector3] = [
+	Vector3(8.36,.083,-33.50), Vector3(7.54,.083,-36.52), Vector3(5.04,.083,-37.79),
+	Vector3(1.65,.083,-37.79), Vector3(0,.083,-37.79), Vector3(-1.60,.083,-38.37),
+	Vector3(-2.28,.083,-39.97), Vector3(-1.62,.083,-41.53), Vector3(0,.083,-42.17),
+]
+const DROPOFF_STOP := Vector3(6.46, .083, -11.50)
+const BASEMENT_STOP := Vector3(-3.72, -3.15, -2.46)
+const REAR_EXIT: Array[Vector3] = [
+	Vector3(5.31,.083,-42.17), Vector3(7.81,.083,-42.02), Vector3(9.64,.083,-40.73),
+	Vector3(10.49,.083,-38.38), Vector3(10.52,.083,-34.0),
+]
+const CAMPUS_TRIPS: Array[String] = ["parking", "basement", "dropoff", "parking", "basement", "dropoff"]
+const CAMPUS_CROSSING := Rect2(11.2, 6.4, 12.2, 40.5)
 const APPROACH_SPEED := 2.1
 const COLORS: Array[Color] = [Color("#77796c"), Color("#426071"), Color("#c2beb4"), Color("#6b3530"), Color("#353e46")]
 const MOTOR_COLORS: Array[Color] = [Color("#b42e26"), Color("#b4bdb9"), Color("#203348"), Color("#2b3a34"), Color("#745573")]
@@ -28,6 +50,11 @@ var _customer_timer: Timer
 var _car_timer: Timer
 var _motor_timer: Timer
 var _pedestrian_timer: Timer
+var _campus_timer: Timer
+var _campus_vehicle: PathFollow3D
+var _campus_trip: int = 0
+var _gate_reserved: bool = false
+var _street_traffic: Dictionary[PathFollow3D, Vector3] = {}
 var _active_motorcycles: int = 0
 var _pedestrians: int = 0
 var _next_northbound: bool = false
@@ -45,6 +72,9 @@ func _ready() -> void:
 	_car_timer = _timer(_dispatch_car)
 	_motor_timer = _timer(_dispatch_motor)
 	_pedestrian_timer = _timer(_dispatch_pedestrian)
+	_campus_timer = _timer(_dispatch_campus_traffic)
+	_campus_timer.start(4.4)
+	_populate_campus_parking()
 	_car_timer.start(5.0)
 	_dispatch_motor()
 	_dispatch_pedestrian()
@@ -81,8 +111,7 @@ func _walk_in(route_id: int) -> void:
 	guest.set_weather_arrival_gear(cafe._weather_state)
 	guest.set_physics_process(false)
 	guest._set_walking(true)
-	if route_id == 0:
-		path.append(Vector3(-1.65,.04,6.0))
+	path.append(Vector3(-1.65,.04,6.0))
 	path.append(Vector3(0,.04,6.0))
 	path.append(Vector3(0,.04,5.45))
 	await _walk_path(guest, path)
@@ -109,6 +138,9 @@ func _walk_path(guest: CharacterBody3D, points: PackedVector3Array) -> void:
 
 
 func _dispatch_car() -> void:
+	if _gate_reserved:
+		_car_timer.start(.75)
+		return
 	var from_north: bool = _rng.randf() < .5
 	var lane: float = 19.27 if from_north else 15.35
 	var eastbound: bool = _rng.randf() < .5
@@ -129,19 +161,216 @@ func _dispatch_car() -> void:
 	follower.rotation_mode = PathFollow3D.ROTATION_Y
 	follower.loop = false
 	route.add_child(follower)
-	var car: Node3D = EXTERIOR._build_low_poly_car("Mobil distrik", COLORS[_rng.randi_range(0, COLORS.size()-1)], _rng.randf() < .35)
+	var car: Node3D = EXTERIOR.build_car("Mobil distrik", COLORS[_rng.randi_range(0, COLORS.size()-1)], _rng.randf() < .35)
 	car.rotation.y = PI if from_north else 0.0
 	follower.add_child(car)
 	var length: float = curve.get_baked_length()
 	follower.progress = 0.0 if from_north else length
 	var speed: float = _rng.randf_range(5.8, 7.8)
+	_track_street_motion(follower, speed if from_north else -speed)
 	var drive: Tween = create_tween()
-	drive.tween_property(follower, "progress", length if from_north else 0.0, length / speed)
+	drive.tween_method(_vehicle_progress(follower, car), follower.progress, length if from_north else 0.0, length / speed)
 	drive.tween_callback(route.queue_free)
 	_car_timer.start(_rng.randf_range(12.5, 24.0))
 
 
+func _dispatch_campus_traffic() -> void:
+	_campus_timer.start(_rng.randf_range(11.0, 19.0))
+	if is_instance_valid(_campus_vehicle):
+		return
+	var trip: String = CAMPUS_TRIPS[_campus_trip]
+	var bike: bool = _campus_trip % 2 == 1
+	_campus_trip = (_campus_trip + 1) % CAMPUS_TRIPS.size()
+	var stop: Vector3 = PARKING_TURN[4] if bike else PARKING_TURN[3]
+	if trip == "dropoff":
+		stop = DROPOFF_STOP
+	elif trip == "basement":
+		stop = BASEMENT_STOP
+	_campus_vehicle = _campus_follower("CampusMotorcycle" if bike else "CampusCar", _campus_points(trip))
+	_campus_vehicle.set_meta("destination", trip)
+	if trip == "basement":
+		_campus_vehicle.rotation_mode = PathFollow3D.ROTATION_XYZ
+	var vehicle: Node3D
+	if bike:
+		vehicle = SCOOTER.instantiate()
+		vehicle.add_child(RIDER.instantiate())
+		_repaint_motor(vehicle, MOTOR_COLORS[_rng.randi_range(0, MOTOR_COLORS.size()-1)])
+	else:
+		vehicle = EXTERIOR.build_car("Mobil Tamu", COLORS[_rng.randi_range(0, COLORS.size()-1)], trip == "basement")
+	vehicle.rotation.y = PI
+	_campus_vehicle.add_child(vehicle)
+	var road: Path3D = _campus_vehicle.get_parent() as Path3D
+	var distance: float = road.curve.get_baked_length()
+	var stop_progress: float = road.curve.get_closest_offset(stop)
+	var inside: float = road.curve.get_closest_offset(CAMPUS_ENTRANCE.back())
+	var exit_gate: float = road.curve.get_closest_offset(CAMPUS_EXIT.front())
+	var advance: Callable = _vehicle_progress(_campus_vehicle, vehicle, not bike)
+	vehicle.hide()
+	await _wait_for_gate(inside / 3.7)
+	vehicle.show()
+	await _drive_campus(advance, 0.0, inside, 3.7)
+	_gate_reserved = false
+	await _drive_campus(advance, inside, stop_progress, 3.7)
+	await get_tree().create_timer(5.4 if trip == "dropoff" else 7.8, false).timeout
+	await _drive_campus(advance, stop_progress, exit_gate, 3.7)
+	await _wait_for_gate((distance - exit_gate) / 4.5)
+	await _drive_campus(advance, exit_gate, distance, 4.5)
+	_gate_reserved = false
+	_campus_vehicle = null
+	road.queue_free()
+
+
+func _campus_points(trip: String) -> Array[Vector3]:
+	var points: Array[Vector3] = CAMPUS_ENTRANCE.duplicate()
+	if trip == "dropoff":
+		points.append_array([Vector3(8.36,.083,-6.54), Vector3(7.80,.083,-8.87), DROPOFF_STOP,
+			Vector3(7.83,.083,-14.03), Vector3(8.48,.083,-16.36), Vector3(8.36,.083,-21.14)])
+		points.append_array(PARKING_TURN)
+	elif trip == "basement":
+		points.append_array([Vector3(8.36,.083,-36.05), Vector3(7.62,.083,-39.20),
+			Vector3(5.20,.083,-41.67), Vector3(2.42,.083,-42.24), Vector3(-7.74,.083,-42.24),
+			Vector3(-9.51,.083,-41.82), _ramp_position(-10.51,-40.59), _ramp_position(-10.75,-38.00),
+			_ramp_position(-10.75,-16.04), Vector3(-10.75,-3.15,-5.34),
+			Vector3(-9.88,-3.15,-3.40), Vector3(-8.02,-3.15,-2.46), BASEMENT_STOP,
+			Vector3(1.52,-3.15,-2.46), Vector3(3.18,-3.15,-1.83), Vector3(3.88,-3.15,-.21),
+			Vector3(3.04,-3.15,1.49), Vector3(1.38,-3.15,1.94), Vector3(-6.00,-3.15,1.94),
+			Vector3(-7.77,-3.15,1.12), Vector3(-8.73,-3.15,-.98), Vector3(-8.82,-3.15,-4.10),
+			_ramp_position(-8.83,-16.04), _ramp_position(-8.97,-37.55),
+			_ramp_position(-9.10,-39.46), _ramp_position(-9.01,-40.95),
+			Vector3(-8.49,.083,-41.86), Vector3(-7.23,.083,-42.26), Vector3(-4.83,.083,-42.17)])
+	else:
+		points.append_array(PARKING_TURN)
+	points.append_array(REAR_EXIT)
+	points.append_array(CAMPUS_EXIT)
+	return points
+
+
+func _drive_campus(advance: Callable, start: float, finish: float, speed: float) -> void:
+	var motion: Tween = _campus_vehicle.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	motion.tween_method(advance, start, finish, (finish - start) / speed)
+	await motion.finished
+
+
+func _wait_for_gate(seconds: float) -> void:
+	_gate_reserved = true
+	while _street_conflicts(seconds + .65):
+		await get_tree().create_timer(.18, false).timeout
+
+
+func _street_conflicts(seconds: float) -> bool:
+	for follower: PathFollow3D in _street_traffic:
+		var window: Vector3 = _street_traffic[follower]
+		var current: float = follower.progress
+		var upcoming: float = current + window.z * seconds
+		if maxf(current, upcoming) >= window.x and minf(current, upcoming) <= window.y:
+			return true
+	return false
+
+
+func _track_street_motion(follower: PathFollow3D, speed: float) -> void:
+	var road: Path3D = follower.get_parent() as Path3D
+	var points: PackedVector3Array = road.curve.get_baked_points()
+	var first := INF
+	var last := -INF
+	var distance := 0.0
+	for index: int in range(1, points.size()):
+		var step: float = points[index].distance_to(points[index - 1])
+		if CAMPUS_CROSSING.has_point(Vector2(points[index].x, points[index].z)):
+			first = minf(first, distance)
+			last = distance + step
+		distance += step
+	if first <= last:
+		_street_traffic[follower] = Vector3(first, last, speed)
+		follower.tree_exiting.connect(func() -> void: _street_traffic.erase(follower), CONNECT_ONE_SHOT)
+
+
+func _vehicle_progress(follower: PathFollow3D, vehicle: Node3D, steer: bool = false) -> Callable:
+	var wheels: Array[Node3D] = []
+	for wheel_name: String in ["WheelFrontLeft", "WheelFrontRight", "WheelRearLeft", "WheelRearRight"]:
+		var wheel: Node3D = vehicle.find_child(wheel_name, true, false) as Node3D
+		if wheel != null:
+			wheels.append(wheel)
+	var origin: float = follower.progress
+	var radius: float = 1.0 if wheels.is_empty() else wheels[0].position.y
+	var road: Path3D = follower.get_parent() as Path3D
+	return func(progress: float) -> void:
+		follower.progress = progress
+		var steering := _wheel_steering(road.curve, progress) if steer else 0.0
+		var roll := fposmod(absf(progress - origin) / radius, TAU)
+		for wheel: Node3D in wheels:
+			var steer_angle: float = steering if String(wheel.name).begins_with("WheelFront") else 0.0
+			wheel.rotation = Vector3(roll, steer_angle, 0.0)
+
+
+func _wheel_steering(curve: Curve3D, progress: float) -> float:
+	var start: float = maxf(0, progress - .72)
+	var finish: float = minf(curve.get_baked_length(), progress + .72)
+	var from: Vector3 = curve.sample_baked_with_rotation(start).basis.z
+	var to: Vector3 = curve.sample_baked_with_rotation(finish).basis.z
+	from.y = 0
+	to.y = 0
+	var turn: float = from.signed_angle_to(to, Vector3.UP)
+	return clampf(atan2(2.50 * turn, finish - start), deg_to_rad(-34.0), deg_to_rad(34.0))
+
+
+func _ramp_position(x: float, z: float) -> Vector3:
+	return Vector3(x, lerpf(.083, -3.15, inverse_lerp(-41.05, -16.04, z)), z)
+
+
+func _campus_follower(label: String, points: Array[Vector3]) -> PathFollow3D:
+	var curve := Curve3D.new()
+	curve.bake_interval = .12
+	for index: int in range(points.size()):
+		var point: Vector3 = points[index]
+		var before: Vector3 = point - points[maxi(0, index - 1)]
+		var after: Vector3 = points[mini(points.size() - 1, index + 1)] - point
+		var tangent: Vector3 = (before.normalized() + after.normalized()).normalized()
+		curve.add_point(point, -tangent * minf(2.4, before.length() / 3.0),
+			tangent * minf(2.4, after.length() / 3.0))
+	var route := Path3D.new()
+	route.name = label
+	route.curve = curve
+	add_child(route)
+	var follower := PathFollow3D.new()
+	follower.rotation_mode = PathFollow3D.ROTATION_Y
+	follower.loop = false
+	route.add_child(follower)
+	return follower
+
+
+func _populate_campus_parking() -> void:
+	for index: int in range(3):
+		var is_suv: bool = index == 1
+		var parked: Node3D = EXTERIOR.build_car("Mobil parkir", COLORS[index], is_suv)
+		parked.position = Vector3([-6.24, -3.38, 2.38][index], .068, -45.73)
+		parked.rotation.y = PI
+		add_child(parked)
+		_parking_collider(parked, Vector3(1.84, 1.55 if is_suv else 1.45, 4.12))
+	for x: float in [-6.68, -4.76]:
+		var motor: Node3D = SCOOTER.instantiate()
+		motor.position = Vector3(x, .068, -38.05)
+		motor.rotation.y = PI
+		add_child(motor)
+		_parking_collider(motor, Vector3(.68,.85,1.73))
+
+
+func _parking_collider(vehicle: Node3D, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 16
+	body.collision_mask = 0
+	vehicle.add_child(body)
+	var collider := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	collider.shape = box
+	collider.position.y = size.y * .5
+	body.add_child(collider)
+
+
 func _dispatch_motor() -> void:
+	if _gate_reserved:
+		_motor_timer.start(.75)
+		return
 	var minute: int = PlayerState.world_minute
 	var busy_road: bool = (minute >= 420 and minute < 555) or (minute >= 960 and minute < 1140)
 	_motor_timer.start(_rng.randf_range(2.4, 4.6) if busy_road else _rng.randf_range(4.8, 8.2))
@@ -166,6 +395,7 @@ func _dispatch_motor() -> void:
 			wheels.append(model.find_child(wheel_name, true, false) as Node3D)
 		var length: float = (route.get_parent() as Path3D).curve.get_baked_length()
 		var speed: float = _rng.randf_range(7.1, 10.0)
+		_track_street_motion(route, speed)
 		_active_motorcycles += 1
 		var ride := create_tween()
 		ride.tween_method(func(distance: float) -> void:

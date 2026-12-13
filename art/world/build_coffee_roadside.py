@@ -100,12 +100,14 @@ for z in range(-64,25,3):
 for x in (13.36,21.24):
     for index in range(74):
         z = -64.4 + index*1.16
+        if x < 14 and 12.15 < z < 17.45:
+            continue
         block("Alternating painted edge curb",x,.074,z,.139,.127,1.14,cream if index%2 == 0 else charcoal,.012)
 for section in range(12):
     z = -52.0 + section*5.2
     block("Turquoise shoulder line",13.62,.025,z,.10,.008,4.94,teal,.002)
 
-for x, za, zb in [(23.79,-55,23),(10.88,-55,-23)]:
+for x, za, zb in [(23.79,-55,23),(10.88,-62,-49.2)]:
     block("Green verge",x,.046,(za+zb)/2,1.6,.115,zb-za,soil,.025)
     for z in range(int(za)+1,int(zb),4):
         if rng.random() > .22:
@@ -125,7 +127,7 @@ for n in range(5):
     for x in (23.58,28.63):
         block("Viaduct concrete parapet",x,7.40,z,.23,.88,15.0,cement,.035)
 
-for x,z,h in [(11.1,-48,5.5),(10.7,-37,6.9),(11.0,-27,5.8),
+for x,z,h in [(11.1,-53.0,5.5),(12.25,-25.4,6.9),(12.25,-11.3,5.8),
               (22.83,-20,5.36),(22.84,-10.9,5.65),(22.9,.1,5.1),(22.87,10.2,5.63),(22.85,20.5,5.65),
               (30.7,-45,6.4),(31.2,-30,7.0),(31,-16,6.8),(31.4,.3,7.8),(31,13.2,6.0)]:
     tree(x,z,h)

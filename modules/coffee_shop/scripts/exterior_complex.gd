@@ -72,7 +72,7 @@ static func build_phase2_academy_and_self_service(env: Node3D, manager_lift: boo
 	# Wall signage "COFFEE ACADEMY"
 	var academy_sign := Label3D.new()
 	academy_sign.name = "CoffeeAcademyWallTitle"
-	academy_sign.text = "COFFEE ACADEMY"
+	academy_sign.text = "GALERI KOPI" if manager_lift else "COFFEE ACADEMY"
 	academy_sign.position = Vector3(-13.0, 3.55, -6.70)
 	academy_sign.font_size = 46
 	academy_sign.pixel_size = 0.006
@@ -80,6 +80,10 @@ static func build_phase2_academy_and_self_service(env: Node3D, manager_lift: boo
 	academy_sign.outline_size = 3
 	academy_sign.outline_modulate = Color(0.92, 0.86, 0.72)
 	env.add_child(academy_sign)
+	if manager_lift:
+		for z: float in [-5.15, -1.65, 2.62]:
+			_add_garden_bench(env, "Bangku galeri", Vector3(-17.22,0,z), PI / 2)
+		return
 
 	# 2. Zona Coffee Academy (Barista Training Counter + Rear Espresso Workbench + Educational Boards)
 	# Rear Barista Espresso Workbench (Z = -5.95, X in [-17.4, -8.8]) with 3 Commercial Espresso Machines & Grinders
@@ -435,7 +439,7 @@ static func build_phase4_gate_road_and_parking(env: Node3D, district_traffic: bo
 			follow.progress = (lane_length / 3.0) * float(car_slot) + float(lane_idx) * 6.5
 			road_path.add_child(follow)
 			var car_idx := lane_idx * 3 + car_slot
-			var car_node := _build_low_poly_car("TrafficCar_%d" % car_idx, car_palette[car_idx % car_palette.size()], car_idx % 2 == 1)
+			var car_node := build_car("TrafficCar_%d" % car_idx, car_palette[car_idx % car_palette.size()], car_idx % 2 == 1)
 			# PathFollow3D faces -Z along forward tangent in Godot; orient car cleanly along travel direction
 			car_node.rotation.y = PI
 			follow.add_child(car_node)
@@ -487,23 +491,50 @@ static func build_phase4_gate_road_and_parking(env: Node3D, district_traffic: bo
 		var pyaw: float = parked_specs[p_idx][1]
 		var pcol: Color = parked_specs[p_idx][2]
 		var is_suv: bool = parked_specs[p_idx][3]
-		var parked_car := _build_low_poly_car("ParkedCustomerCar_%d" % p_idx, pcol, is_suv)
+		var parked_car := build_car("ParkedCustomerCar_%d" % p_idx, pcol, is_suv)
 		parked_car.position = ppos
 		parked_car.rotation.y = pyaw
 		env.add_child(parked_car)
+		var roof_height := 1.55 if is_suv else 1.45
 		var car_col := StaticBody3D.new()
 		car_col.name = "ParkedCarCollision_%d" % p_idx
 		car_col.collision_layer = LAYER_FURNITURE
-		car_col.position = ppos + Vector3(0, 0.72, 0)
+		car_col.position = ppos + Vector3(0, roof_height * .5, 0)
 		car_col.rotation.y = pyaw
 		var cshape := CollisionShape3D.new()
 		var cbox := BoxShape3D.new()
-		cbox.size = Vector3(1.86, 1.44, 4.1)
+		cbox.size = Vector3(1.86, roof_height, 4.1)
 		cshape.shape = cbox
 		car_col.add_child(cshape)
 		env.add_child(car_col)
 
 	return traffic_cars
+
+
+static var _car_paints: Dictionary[Color, StandardMaterial3D] = {}
+
+
+static func build_car(car_name: String, body_color: Color, is_suv: bool) -> Node3D:
+	var model_path := "res://assets/vehicle/cars/city_crossover/city_crossover.glb" if is_suv else \
+			"res://assets/vehicle/cars/urban_hatch/urban_hatch.glb"
+	if not ResourceLoader.exists(model_path, "PackedScene"):
+		return _build_low_poly_car(car_name, body_color, is_suv)
+	var asset: PackedScene = load(model_path) as PackedScene
+	var car: Node3D = asset.instantiate() as Node3D
+	car.name = car_name
+	var body: MeshInstance3D = car.find_child("Body", true, false) as MeshInstance3D
+	if body == null or body.mesh == null:
+		return car
+	for surface: int in range(body.mesh.get_surface_count()):
+		var material: StandardMaterial3D = body.mesh.surface_get_material(surface) as StandardMaterial3D
+		if material != null and material.resource_name == "Car body paint":
+			if not _car_paints.has(body_color):
+				var paint: StandardMaterial3D = material.duplicate() as StandardMaterial3D
+				paint.albedo_color = body_color
+				_car_paints[body_color] = paint
+			body.set_surface_override_material(surface, _car_paints[body_color])
+			break
+	return car
 
 
 static func _build_low_poly_car(car_name: String, body_color: Color, is_suv: bool) -> Node3D:

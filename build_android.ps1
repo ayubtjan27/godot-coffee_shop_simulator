@@ -120,11 +120,13 @@ if ($RebuildAssets) {
     Invoke-RoleplayBlender $blender 'art/avatar/build_dialogue_portraits.py'
     Invoke-RoleplayBlender $blender 'art/world/build_coffee_manager_suite.py'
     Invoke-RoleplayBlender $blender 'art/world/build_coffee_public_access.py'
+    Invoke-RoleplayBlender $blender 'art/world/build_coffee_campus.py'
     Invoke-RoleplayBlender $blender 'art/world/build_coffee_roadside.py'
     Invoke-RoleplayBlender $blender 'art/world/build_district.py' @('--', '--export-only')
     Invoke-RoleplayBlender $blender 'art/world/build_galaxy_roads.py'
     Invoke-RoleplayBlender $blender 'art/world/build_melati_neighborhood.py'
     Invoke-RoleplayBlender $blender 'art/vehicle/build_city_scooter.py'
+    Invoke-RoleplayBlender $blender 'art/vehicle/build_city_cars.py'
 }
 
 Write-Host 'Godot mengimpor aset proyek'

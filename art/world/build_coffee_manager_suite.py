@@ -130,7 +130,9 @@ def frame(name,x,y,z,width):
     cube(name+" Header",(x,y+2.30,z),(.24,.12,width+.15),brass,.014)
 
 
-lower, upper = 3.20, 6.42
+lower, upper = 3.20, 9.72
+suite_offset = -26.11
+annex_offset = -4.0
 front, rear = 1.28, -7.24
 room_east, room_west = -9.03, -20.42
 room_mid, room_depth = (front+rear)/2, front-rear
@@ -141,13 +143,16 @@ floor_x = (room_east+room_west)/2
 
 cube("Manager marble foundation",(floor_x,upper-.10,room_mid),(floor_w,.20,room_depth),limestone,collision=True)
 cube("Manager floating ceiling",(floor_x,upper+wall_height+.08,room_mid),(floor_w+.16,.18,room_depth+.17),plaster,collision=True)
-for z in [front,rear]:
-    cube("Suite outer wall",(floor_x,y_mid,z),(floor_w,wall_height,.21),plaster,collision=True)
+cube("Suite front wall",(floor_x,y_mid,front),(floor_w,wall_height,.21),plaster,collision=True)
+for a,b in [(room_west,-17.40),(-15.68,room_east)]:
+    cube("Suite north wall",((a+b)/2,y_mid,rear),(b-a,wall_height,.21),plaster,collision=True)
 cube("Suite west wall",(room_west,y_mid,room_mid),(.20,wall_height,room_depth),walnut,collision=True)
 for z in (-6.67, -.91):
     cube("West wing cantilever beam",(-19.66,upper-.22,z),(1.68,.24,.22),dark,.024)
 for begin,end in [(rear,-3.98),(-2.20,front)]:
     cube("Lift lobby east wall",(room_east,y_mid,(begin+end)/2),(.20,wall_height,end-begin),plaster,collision=True)
+door("ManagerSuiteDoor",room_east,upper,-3.09,1.75,walnut)
+frame("Residence bridge door",room_east,upper,-3.09,1.75)
 
 door_positions = [-6.52,-3.09,.12]
 partition_x = -12.72
@@ -229,6 +234,59 @@ cube("Meeting pendant opal light",(table_x,upper+2.65,table_z),(1.73,.112,.24),l
 cube("Contract portfolio",(-15.68,upper+.82,-3.74),(.34,.033,.225),dark,.018)
 cube("Contract page",(-15.68,upper+.84,-3.74),(.292,.006,.189),paper,.004)
 
+# Extend the private anteroom into a hotel-style residence beside the meeting suite.
+residence_end = -13.80
+residence_mid = (rear+residence_end)/2
+cube("Residence honed limestone floor",(floor_x,upper-.10,residence_mid),(floor_w,.20,rear-residence_end),limestone,collision=True)
+cube("Residence ceiling raft",(floor_x,upper+wall_height+.08,residence_mid),(floor_w,.18,rear-residence_end),plaster,collision=True)
+for x in (room_east,room_west):
+    cube("Residence long wall",(x,y_mid,residence_mid),(.20,wall_height,rear-residence_end),plaster,collision=True)
+cube("Residence north wall",(floor_x,y_mid,residence_end),(floor_w,wall_height,.18),plaster,collision=True)
+cube("Residence wool rug",(-15.65,upper+.014,-10.39),(6.3,.028,4.56),carpet,.018)
+cube("King bed upholstered plinth",(-18.16,upper+.25,-11.88),(2.27,.50,2.42),walnut,.080,collision=True)
+cube("King bed mattress",(-18.16,upper+.55,-11.91),(2.18,.28,2.27),linen,.14)
+cube("Panelled headboard",(-18.16,upper+.95,-13.16),(2.75,1.31,.20),walnut,.065,collision=True)
+cube("Turned-down woven coverlet",(-18.16,upper+.696,-11.50),(2.14,.055,1.30),carpet,.045)
+for x in (-18.72,-17.59):
+    cube("Feather pillow",(x,upper+.75,-12.67),(.90,.18,.51),linen,.11)
+for x in (-19.67,-16.64):
+    cube("Residence bedside table",(x,upper+.35,-12.59),(.59,.70,.51),walnut,.052,collision=True)
+    round_part("Brass reading lamp",(x,upper+.88,-12.59),.14,.34,light)
+cube("Daybed",(-11.01,upper+.38,-11.17),(1.02,.76,2.61),linen,.14,collision=True)
+cube("Daybed walnut spine",(-10.57,upper+.64,-11.17),(.23,.57,2.63),walnut,.061)
+for z in (-11.98,-10.55):
+    cube("Down daybed cushion",(-10.77,upper+.82,z),(.29,.41,.43),carpet,.08)
+cube("Residence writing console",(-12.33,upper+.45,-13.10),(2.47,.90,.60),walnut,.055,collision=True)
+cube("Residence wardrobe",(-9.58,upper+1.09,-9.61),(.91,2.18,2.16),walnut,.042,collision=True)
+cube("Residence pendant",(-15.79,upper+2.71,-10.12),(1.59,.094,.58),light,.045)
+for index in range(19):
+    cube("Residence headboard backdrop",(-20.06+index*.216,upper+1.51,-13.64),
+         (.093,2.72,.115),oiled,.014)
+cube("Residence timber screen",(-14.38,upper+.50,-12.75),(.16,1.0,1.71),walnut,.034,collision=True)
+for index in range(7):
+    cube("Residence screen vertical battens",(-14.38,upper+1.75,-13.47+index*.24),
+         (.13,1.57,.072),oiled,.016)
+round_part("Residence lounge side table",(-11.81,upper+.425,-10.13),.385,.09,limestone)
+round_part("Residence lounge side table stem",(-11.81,upper+.21,-10.13),.117,.37,brass)
+cube("Residence low lounge table",(-12.63,upper+.34,-11.23),(.74,.098,1.46),limestone,.05,collision=True)
+cube("Residence television",(-13.23,upper+1.50,-13.62),(1.84,1.03,.10),dark,.050)
+cube("Residence television glass",(-13.23,upper+1.51,-13.55),(1.73,.93,.040),glass,.032)
+for level in (0.0,3.24,6.48):
+    center = (front+residence_end)/2
+    cube("Annex floor slab",(floor_x,level+.03,center),(floor_w,.22,front-residence_end),limestone,collision=True)
+    for x in (room_east,room_west):
+        cube("Annex volcanic stone facade",(x,level+1.65,center),(.23,3.24,front-residence_end),plaster,collision=True)
+    for z in (front,residence_end):
+        cube("Annex end facade",(floor_x,level+1.65,z),(floor_w,3.24,.23),plaster,collision=True)
+    for index in range(31):
+        z = residence_end+.24+index*.475
+        cube("Annex ventilated teak screen",(room_east+.23,level+1.76,z),(.19,2.59,.102),oiled,.032)
+
+for obj in bpy.context.scene.objects:
+    if obj.parent is None:
+        obj.location.x += annex_offset
+        obj.location.y -= suite_offset
+
 # Lift cabin. Its floor and rails move together as the Cabin node.
 shaft_x,shaft_z=-8.05,-3.09
 cabin=group("Cabin",(shaft_x,lower,shaft_z))
@@ -246,11 +304,12 @@ for tag,dy,dx,dz,dims,mat in [
 for y,z in [(lower,-4.11),(lower,-2.07)]:
     cube("Elevator shaft wall",(shaft_x,(lower+upper+2.4)/2,z),(2.00,upper+2.4-lower,.14),dark,collision=True)
 door("ManagerLowerDoor",-7.04,lower,shaft_z,1.64,walnut)
-door("LiftUpperDoor",-9.02,upper,shaft_z,1.64,steel)
+door("LiftUpperDoor",-7.04,upper,shaft_z,1.64,steel)
 frame("Manager entrance",-7.04,lower,shaft_z,1.64)
-frame("Upper lift opening",-9.02,upper,shaft_z,1.64)
-cube("Lower shaft back enclosure",(-9.02,4.52,shaft_z),(.12,2.52,1.94),dark,collision=True)
-cube("Upper shaft east enclosure",(-7.06,7.61,shaft_z),(.12,2.38,1.94),dark,collision=True)
+frame("Upper lift opening",-7.04,upper,shaft_z,1.64)
+cube("Shaft back enclosure",(-9.02,(lower+upper+2.40)/2,shaft_z),(.13,upper+2.40-lower,1.94),dark,collision=True)
+cube("Sealed shaft at floor three",(-7.04,(lower+2.36+upper)/2,shaft_z),(.13,upper-lower-2.36,1.94),dark,collision=True)
+cube("Manager shaft roof",(-8.04,upper+2.65,shaft_z),(2.09,.20,2.05),dark,collision=True)
 cube("Ground level lift supports",(-8.10,1.57,-4.09),(1.99,3.14,.14),plaster,collision=True)
 
 bpy.ops.export_scene.gltf(filepath=str(OUT), export_format="GLB", export_apply=True, export_animations=False)

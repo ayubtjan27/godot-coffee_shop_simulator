@@ -7,17 +7,23 @@ const CONVERSATION := preload("res://interface/conversation_panel.gd")
 const SHIFTS := preload("res://global/bartender_schedule.gd")
 const SUITE := "res://world/assets/coffee_manager_suite.glb"
 const RECEPTION := Vector3(-6.10, 0.02, -0.48)
-const CASHIER := Vector3(-2.70, 0.02, -1.72)
+const CASHIER := Vector3(-2.70, 0.02, -2.69)
 const SECOND := 3.20
 const THIRD := 6.42
+const FOURTH := 9.72
+const SUITE_OFFSET := -26.11
+const ANNEX_OFFSET := -4.0
 const LIFT_X := -8.04
 const LIFT_Z := -3.09
 const LOWER_APPROACH := Vector3(-6.10, SECOND, LIFT_Z)
-const LOUNGE_ENTRY := Vector3(-10.28, THIRD, LIFT_Z)
-const MEETING_ENTRY := Vector3(-13.48, THIRD, LIFT_Z)
-const CHAIR := Vector3(-15.65, THIRD, -2.80)
-const TABLE := Vector3(-16.94, THIRD, -3.42)
-const MEETING_HOST := Vector3(-13.70, THIRD, -4.62)
+const LOUNGE_ENTRY := Vector3(-10.28 + ANNEX_OFFSET, FOURTH, LIFT_Z + SUITE_OFFSET)
+const MEETING_ENTRY := Vector3(-13.48 + ANNEX_OFFSET, FOURTH, LIFT_Z + SUITE_OFFSET)
+const CHAIR := Vector3(-15.65 + ANNEX_OFFSET, FOURTH, -2.80 + SUITE_OFFSET)
+const TABLE := Vector3(-16.94 + ANNEX_OFFSET, FOURTH, -3.42 + SUITE_OFFSET)
+const MEETING_HOST := Vector3(-13.70 + ANNEX_OFFSET, FOURTH, -4.62 + SUITE_OFFSET)
+const UPPER_APPROACH := Vector3(-5.56, FOURTH, LIFT_Z)
+const GALLERY_TURN := Vector3(-5.56, FOURTH, LIFT_Z + SUITE_OFFSET)
+const BRIDGE_APPROACH := Vector3(-8.61 + ANNEX_OFFSET, FOURTH, LIFT_Z + SUITE_OFFSET)
 const STAIRS: Array[Vector3] = [
 	Vector3(-5.75, .02, .56), Vector3(4.7, .02, .58), Vector3(4.7, .02, 1.18), Vector3(6.11, .02, 1.27),
 	Vector3(6.11, 1.60, -2.11), Vector3(2.65, 3.20, -2.11),
@@ -31,7 +37,11 @@ const RECEPTION_PATH: Array[Vector3] = [
 	Vector3(-3.1,.02,-2.55), Vector3(-5.7,.02,-2.50), Vector3(-5.7,.02,.60),
 	RECEPTION,
 ]
-const ACADEMY_WALK: Array[Vector3] = [Vector3(-6.05,.02,1.98), Vector3(-7.72,.02,1.98), Vector3(-8.52,.02,2.67)]
+const ACADEMY_WALK: Array[Vector3] = [
+	Vector3(-5.72,.027,-3.05), Vector3(-5.72,.027,-4.55), Vector3(3.29,.027,-4.60),
+	Vector3(3.29,.027,-8.24), Vector3(0,.027,-8.83), Vector3(0,.027,-23.90),
+	Vector3(-3.0,.027,-23.90),
+]
 const FORECOURT_WALK: Array[Vector3] = [Vector3(-5.65,.02,.51), Vector3(0,.02,.58), Vector3(0,.02,6.2),
 	Vector3(7.65,.02,6.35), Vector3(8.14,.02,10.85), Vector3(12.2,.03,10.95)]
 const STAFF_WALK: Array[Vector3] = [Vector3(-5.79,SECOND,-2.11), Vector3(-5.79,SECOND,-1.90),
@@ -54,6 +64,7 @@ var _subtitle: Label
 var _saved_camera: String
 var _lower_door: Node3D
 var _upper_door: Node3D
+var _suite_door: Node3D
 var _meeting_door: Node3D
 var _meeting_camera: Camera3D
 var _cabin_floor: AnimatableBody3D
@@ -69,6 +80,7 @@ func _ready() -> void:
 		(node as StaticBody3D).collision_layer = 4
 	_lower_door = _install_door("ManagerLowerDoor", 1.64)
 	_upper_door = _install_door("LiftUpperDoor", 1.64)
+	_suite_door = _install_door("ManagerSuiteDoor", 1.75)
 	_meeting_door = _install_door("MeetingDoor", 1.39)
 	_install_door("PrivateDoor", 1.15)
 	_install_door("OfficeDoor", 1.15)
@@ -85,16 +97,18 @@ func _ready() -> void:
 	_animation = APPEARANCE.build_manager(manager)
 	_label_3d(manager, "Bu Ratna  ·  Kepala Toko", Vector3(0,2.02,0), 0)
 	_label_3d(self, "MANAGER", Vector3(-6.675,5.55,LIFT_Z), PI/2)
-	_label_3d(self, "RUANG PERTEMUAN", Vector3(-12.56,8.69,-3.09), PI/2)
-	_label_3d(self, "KAMAR PRIBADI", Vector3(-12.56,8.69,-6.52), PI/2)
-	_label_3d(self, "RUANG KERJA", Vector3(-12.56,8.69,.12), PI/2)
-	_add_light(Vector3(-11.25,8.50,-2.45), 1.02, 5.5)
-	_add_light(Vector3(-16.17,8.55,-3.32), 1.12, 5.3)
+	_label_3d(self, "RESIDENCE MANAGER", Vector3(-8.88+ANNEX_OFFSET,FOURTH+2.28,LIFT_Z+SUITE_OFFSET), PI/2)
+	_label_3d(self, "RUANG PERTEMUAN", Vector3(-12.56+ANNEX_OFFSET,FOURTH+2.27,-3.09+SUITE_OFFSET), PI/2)
+	_label_3d(self, "KAMAR PRIBADI", Vector3(-12.56+ANNEX_OFFSET,FOURTH+2.27,-6.52+SUITE_OFFSET), PI/2)
+	_label_3d(self, "RUANG KERJA", Vector3(-12.56+ANNEX_OFFSET,FOURTH+2.27,.12+SUITE_OFFSET), PI/2)
+	_add_light(Vector3(-11.25+ANNEX_OFFSET,FOURTH+2.08,-2.45+SUITE_OFFSET), 1.02, 5.5)
+	_add_light(Vector3(-16.17+ANNEX_OFFSET,FOURTH+2.13,-3.32+SUITE_OFFSET), 1.12, 5.3)
+	_add_light(Vector3(-15.79+ANNEX_OFFSET,FOURTH+2.63,-10.12+SUITE_OFFSET), 1.12, 6.3)
 	_meeting_camera = Camera3D.new()
-	_meeting_camera.position = Vector3(-19.74,8.18,-5.19)
+	_meeting_camera.position = Vector3(-19.74+ANNEX_OFFSET,FOURTH+1.76,-5.19+SUITE_OFFSET)
 	_meeting_camera.fov = 67.0
 	add_child(_meeting_camera)
-	_meeting_camera.look_at(Vector3(-15.91,7.27,-2.97))
+	_meeting_camera.look_at(Vector3(-15.91+ANNEX_OFFSET,FOURTH+.85,-2.97+SUITE_OFFSET))
 	_build_ui()
 	PlayerState.minute_advanced.connect(_patrol_tick)
 
@@ -103,7 +117,7 @@ func start_interview() -> void:
 	if busy or _manager_returning or PlayerState.bartender_employed or not is_instance_valid(avatar):
 		return
 	var returning: bool = PlayerState.is_bartender_contract_signed
-	var intro: String = "Selamat datang kembali. Kita bisa memperbarui kontrak kerja Anda di ruang pertemuan." if returning else "Selamat datang. Kalau Anda ingin melamar sebagai bartender, mari bicara di ruang pertemuan saya di lantai tiga."
+	var intro: String = "Selamat datang kembali. Kita bisa memperbarui kontrak kerja Anda di ruang pertemuan." if returning else "Selamat datang. Kalau Anda ingin melamar sebagai bartender, mari bicara di ruang pertemuan saya di lantai empat."
 	_dialog("Lamaran Bartender", intro, "Ikuti Bu Ratna", _walk_to_office, true)
 
 
@@ -144,9 +158,13 @@ func _walk_to_office() -> void:
 	await _slide(_lower_door, false)
 	await _ride(true)
 	await _slide(_upper_door, true)
-	await _walk([LOUNGE_ENTRY])
+	await _walk([UPPER_APPROACH])
 	await _slide(_upper_door, false)
-	_subtitle.text = "Bu Ratna mengantar Anda ke ruang pertemuan."
+	_subtitle.text = "Ikuti Bu Ratna melalui galeri dan jembatan menuju ruang pertemuan."
+	await _walk([GALLERY_TURN, BRIDGE_APPROACH])
+	await _slide(_suite_door, true)
+	await _walk([LOUNGE_ENTRY])
+	await _slide(_suite_door, false)
 	await _slide(_meeting_door, true)
 	await _walk([MEETING_ENTRY, CHAIR])
 	await _slide(_meeting_door, false)
@@ -188,8 +206,12 @@ func _return_downstairs(briefing: bool) -> void:
 	await _slide(_meeting_door, true)
 	await _walk([MEETING_ENTRY, LOUNGE_ENTRY])
 	await _slide(_meeting_door, false)
+	await _slide(_suite_door, true)
+	await _walk([BRIDGE_APPROACH])
+	await _slide(_suite_door, false)
+	await _walk([GALLERY_TURN, UPPER_APPROACH])
 	await _slide(_upper_door, true)
-	await _walk([Vector3(LIFT_X, THIRD, LIFT_Z)])
+	await _walk([Vector3(LIFT_X, FOURTH, LIFT_Z)])
 	await _slide(_upper_door, false)
 	await _ride(false)
 	await _slide(_lower_door, true)
@@ -285,11 +307,19 @@ func _inspect_manager_suite() -> void:
 	await _slide(_lower_door, false)
 	await _ride(true, false)
 	await _slide(_upper_door, true)
-	await _move_manager([LOUNGE_ENTRY])
+	await _move_manager([UPPER_APPROACH])
 	await _slide(_upper_door, false)
+	await _move_manager([GALLERY_TURN, BRIDGE_APPROACH])
+	await _slide(_suite_door, true)
+	await _move_manager([LOUNGE_ENTRY])
+	await _slide(_suite_door, false)
 	await _pause_patrol("Meninjau ruang Kepala Toko")
+	await _slide(_suite_door, true)
+	await _move_manager([BRIDGE_APPROACH])
+	await _slide(_suite_door, false)
+	await _move_manager([GALLERY_TURN, UPPER_APPROACH])
 	await _slide(_upper_door, true)
-	await _move_manager([Vector3(LIFT_X, THIRD, LIFT_Z)])
+	await _move_manager([Vector3(LIFT_X, FOURTH, LIFT_Z)])
 	await _slide(_upper_door, false)
 	await _ride(false, false)
 	await _slide(_lower_door, true)
@@ -371,9 +401,9 @@ func _walk(points: Array[Vector3]) -> void:
 
 func _ride(up: bool, escort: bool = true) -> void:
 	if escort:
-		_subtitle.text = "Lift menuju lantai %d." % (3 if up else 2)
+		_subtitle.text = "Lift menuju lantai %d." % (4 if up else 2)
 	var start: float = _cabin.position.y
-	var stop: float = THIRD if up else SECOND
+	var stop: float = FOURTH if up else SECOND
 	var avatar_start: Vector3 = avatar.global_position
 	var npc_start: Vector3 = manager.global_position
 	var motion: Tween = create_tween()

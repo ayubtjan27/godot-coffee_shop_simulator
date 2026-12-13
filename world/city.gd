@@ -67,7 +67,14 @@ func _ready() -> void:
 	avatar.name = "Player"
 	avatar.city_mode = true
 	avatar.unified_district = true
-	avatar.position = WorldManager.arrival_position + WorldManager.CAFE_SITE if WorldManager.active_zone == PlayerState.CAFE_ZONE else WorldManager.arrival_position
+	var local_arrival: Vector3 = WorldManager.arrival_position + WorldManager.CAFE_SITE if WorldManager.active_zone == PlayerState.CAFE_ZONE else WorldManager.arrival_position
+	var old_cafe_point: Vector3 = local_arrival - WorldManager.CAFE_SITE
+	var in_hall: bool = PUBLIC_ACCESS.HALL.has_point(Vector2(old_cafe_point.x, old_cafe_point.z))
+	var old_suite_bounds := Rect2(-21, -7.4, 14, 8.8)
+	var old_manager_suite: bool = old_cafe_point.y >= 6.25 and old_cafe_point.y < 7.0 and old_suite_bounds.has_point(Vector2(old_cafe_point.x, old_cafe_point.z))
+	if old_manager_suite or (in_hall and old_cafe_point.y >= 6.25 and old_cafe_point.y < 12.90 and not PlayerState.bartender_employed):
+		local_arrival = WorldManager.CAFE_SITE + WorldManager.CAFE_ARRIVAL
+	avatar.position = local_arrival
 	avatar.walk_speed = 4.15
 	avatar.run_speed = 7.4
 	add_child(avatar)
@@ -118,10 +125,10 @@ func _physics_process(delta: float) -> void:
 		WorldManager.respawn()
 		return
 	if _public_access.busy:
-		_location.text = "Coffee Shop  ·  Lift Pengunjung"
+		_location.text = "Coffee Shop  ·  Lift"
 		return
 	if _orientation.busy:
-		var floor_number: int = 3 if avatar.global_position.y >= 6.0 else (2 if avatar.global_position.y >= 3.0 else 1)
+		var floor_number: int = clampi(1 + floori((avatar.global_position.y + .13) / 3.23), 1, 4)
 		_location.text = "Coffee Shop  ·  Lantai %d" % floor_number
 		return
 	if WorldManager.changing_zone or _orientation.dialog_visible():
@@ -350,7 +357,7 @@ func _sync_district_location() -> void:
 	var zone: String = PlayerState.CITY_ZONE
 	var at: Vector3 = avatar.global_position
 	var public_floor: bool = _public_access.covers(at)
-	var cafe_interior: bool = at.z < 4.85 and at.z > -7.0 and at.x > -19.0 and at.x < 7.0
+	var cafe_interior: bool = PUBLIC_ACCESS.HALL.has_point(Vector2(at.x, at.z)) or (at.z < 4.85 and at.z > -7.0 and at.x > -19.0 and at.x < -7.0)
 	var near_shop: bool = cafe_interior or at.distance_to(Vector3(0, .02, 5.75)) < 4.0
 	if near_shop != _near_shop:
 		_near_shop = near_shop
@@ -366,6 +373,12 @@ func _sync_district_location() -> void:
 	_location.text = "Central Hall" if zone == PlayerState.HUB_ZONE else ("Coffee Shop" if cafe_interior else "Distrik Pusat")
 	if public_floor:
 		_location.text = _public_access.room_label(at)
+	elif Rect2(-8.88, -48.7, 21.01, 12.18).has_point(Vector2(at.x, at.z)):
+		_location.text = "Coffee Shop  ·  Parkir Belakang"
+	elif Rect2(-7.28, -36.52, 14.30, 5.52).has_point(Vector2(at.x, at.z)):
+		_location.text = "Coffee Shop  ·  Taman Air"
+	elif cafe_interior and at.z < -20.55 and at.y < 1.0:
+		_location.text = "Coffee Shop  ·  Academy & Bar Mandiri"
 	if zone == PlayerState.CITY_ZONE and MELATI_BOUNDARY.has_point(Vector2(avatar.position.x, avatar.position.z)):
 		_location.text = "Jalan Melati"
 	var carrying_order: bool = GameManager.stage != "waiting" or not GameManager.pickup_orders.is_empty()
